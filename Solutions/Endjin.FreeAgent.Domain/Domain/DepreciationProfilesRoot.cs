@@ -20,5 +20,5 @@ public record DepreciationProfilesRoot
     /// A list of <see cref="Domain.DepreciationProfile"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("depreciation_profiles")]
-    public List<DepreciationProfile> DepreciationProfiles { get; init; } = [];
+    public List<DepreciationProfile> DepreciationProfiles { get; init => field = value ?? []; } = [];
 }

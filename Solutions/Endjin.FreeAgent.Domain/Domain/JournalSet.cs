@@ -100,7 +100,7 @@ public record JournalSet
     /// </value>
     [JsonPropertyName("journal_entries")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableList<JournalEntry> JournalEntries { get; init; } = [];
+    public ImmutableList<JournalEntry> JournalEntries { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the bank account data for opening balances.

@@ -27,7 +27,7 @@ public record CategoriesRoot
     /// A list of <see cref="Category"/> objects for administrative expenses (nominal codes 200-399).
     /// </value>
     [JsonPropertyName("admin_expenses_categories")]
-    public List<Category> AdminExpensesCategories { get; init; } = [];
+    public List<Category> AdminExpensesCategories { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the collection of cost of sales categories from the API response.
@@ -36,7 +36,7 @@ public record CategoriesRoot
     /// A list of <see cref="Category"/> objects for cost of sales (nominal codes 096-199).
     /// </value>
     [JsonPropertyName("cost_of_sales_categories")]
-    public List<Category> CostOfSalesCategories { get; init; } = [];
+    public List<Category> CostOfSalesCategories { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the collection of income categories from the API response.
@@ -45,7 +45,7 @@ public record CategoriesRoot
     /// A list of <see cref="Category"/> objects for income (nominal codes 001-049).
     /// </value>
     [JsonPropertyName("income_categories")]
-    public List<Category> IncomeCategories { get; init; } = [];
+    public List<Category> IncomeCategories { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the collection of general categories from the API response.
@@ -54,5 +54,5 @@ public record CategoriesRoot
     /// A list of <see cref="Category"/> objects for general categories (assets, liabilities, equity).
     /// </value>
     [JsonPropertyName("general_categories")]
-    public List<Category> GeneralCategories { get; init; } = [];
+    public List<Category> GeneralCategories { get; init => field = value ?? []; } = [];
 }

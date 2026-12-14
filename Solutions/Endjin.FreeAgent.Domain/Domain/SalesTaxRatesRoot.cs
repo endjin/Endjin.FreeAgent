@@ -20,5 +20,5 @@ public record SalesTaxRatesRoot
     /// A list of <see cref="SalesTaxRate"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("sales_tax_rates")]
-    public List<SalesTaxRate> SalesTaxRates { get; init; } = [];
+    public List<SalesTaxRate> SalesTaxRates { get; init => field = value ?? []; } = [];
 }

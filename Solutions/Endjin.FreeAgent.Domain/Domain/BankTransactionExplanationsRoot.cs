@@ -20,5 +20,5 @@ public record BankTransactionExplanationsRoot
     /// A list of <see cref="BankTransactionExplanation"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("bank_transaction_explanations")]
-    public List<BankTransactionExplanation> BankTransactionExplanations { get; init; } = [];
+    public List<BankTransactionExplanation> BankTransactionExplanations { get; init => field = value ?? []; } = [];
 }

@@ -20,5 +20,5 @@ public record InvoicesRoot
     /// A list of <see cref="Invoice"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("invoices")]
-    public List<Invoice> Invoices { get; init; } = [];
+    public List<Invoice> Invoices { get; init => field = value ?? []; } = [];
 }

@@ -278,5 +278,5 @@ public record Estimate
     /// </value>
     [JsonPropertyName("estimate_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableArray<EstimateItem> EstimateItems { get; init; } = [];
+    public ImmutableArray<EstimateItem> EstimateItems { get; init => field = value.IsDefault ? [] : value; } = [];
 }

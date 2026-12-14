@@ -22,5 +22,5 @@ public record EcMossSalesTaxRatesRoot
     /// country and date combination.
     /// </value>
     [JsonPropertyName("sales_tax_rates")]
-    public List<EcMossSalesTaxRate> SalesTaxRates { get; init; } = [];
+    public List<EcMossSalesTaxRate> SalesTaxRates { get; init => field = value ?? []; } = [];
 }
