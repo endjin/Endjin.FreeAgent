@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -1202,4 +1203,29 @@ public class ExpensesTests
         this.messageHandler?.Dispose();
     }
 
+    [TestMethod]
+    public async Task GetByIdAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.expenses.GetByIdAsync("12345", cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.expenses.DeleteAsync("12345", cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }
