@@ -616,4 +616,94 @@ public class TasksTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
     }
+
+    [TestMethod]
+    public async Task CreateAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.tasks.CreateAsync(NewTask(project: new Uri("https://api.freeagent.com/v2/projects/1"))));
+    }
+
+    [TestMethod]
+    public async Task UpdateTaskAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.tasks.UpdateTaskAsync(NewTask(url: new Uri("https://api.freeagent.com/v2/tasks/1"))));
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.tasks.DeleteAsync("1"));
+    }
+
+    [TestMethod]
+    public async Task UpdateTaskAsync_AfterProjectListWasCached_NextProjectListIsFetchedAgain()
+    {
+        Uri project = new("https://api.freeagent.com/v2/projects/1");
+        this.messageHandler.Response = TaskJson("{\"tasks\":[]}");
+        await this.tasks.GetAllByProjectUrlAsync(project);
+
+        this.messageHandler.Response = TaskJson(SingleTaskJson);
+        await this.tasks.UpdateTaskAsync(NewTask(url: new Uri("https://api.freeagent.com/v2/tasks/1")));
+
+        this.messageHandler.Response = TaskJson("{\"tasks\":[" + TaskItemJson + "]}");
+        IEnumerable<TaskItem> result = await this.tasks.GetAllByProjectUrlAsync(project);
+
+        result.Count().ShouldBe(1);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task UpdateTaskAsync_AfterTaskWasCached_NextGetByIdIsFetchedAgain()
+    {
+        this.messageHandler.Response = TaskJson(SingleTaskJson);
+        await this.tasks.GetByIdAsync("1");
+
+        await this.tasks.UpdateTaskAsync(NewTask(url: new Uri("https://api.freeagent.com/v2/tasks/1")));
+
+        this.messageHandler.Response = TaskJson("{\"task\":{\"name\":\"Renamed\",\"is_billable\":true,\"status\":\"Active\"}}");
+        TaskItem result = await this.tasks.GetByIdAsync("1");
+
+        result.Name.ShouldBe("Renamed");
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    private const string TaskItemJson = "{\"name\":\"Design\",\"is_billable\":true,\"status\":\"Active\"}";
+
+    private const string SingleTaskJson = "{\"task\":" + TaskItemJson + "}";
+
+    /// <summary>
+    /// Lists tasks, runs a write, lists again, and checks that the second list was not served from the cache.
+    /// </summary>
+    private async Task ListWriteListAsync(Func<Task> write)
+    {
+        // Arrange
+        this.messageHandler.Response = TaskJson("{\"tasks\":[]}");
+        await this.tasks.GetAllAsync(view: "all");
+
+        this.messageHandler.Response = TaskJson(SingleTaskJson);
+        await write();
+
+        this.messageHandler.Response = TaskJson("{\"tasks\":[" + TaskItemJson + "]}");
+
+        // Act
+        IEnumerable<TaskItem> result = await this.tasks.GetAllAsync(view: "all");
+
+        // Assert
+        result.Count().ShouldBe(1);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    private static TaskItem NewTask(Uri? project = null, Uri? url = null) => new()
+    {
+        Name = "Design",
+        IsBillable = true,
+        Status = "Active",
+        Project = project,
+        Url = url,
+    };
+
+    private static HttpResponseMessage TaskJson(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
 }
