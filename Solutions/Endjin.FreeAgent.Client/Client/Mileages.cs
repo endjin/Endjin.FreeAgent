@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -44,29 +45,27 @@ public class Mileages
     /// Creates a new mileage claim in FreeAgent.
     /// </summary>
     /// <param name="mileage">The <see cref="Mileage"/> object containing the mileage claim details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Mileage"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="mileage"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/mileages to create a new mileage claim. The cache is invalidated
     /// to ensure subsequent queries return up-to-date data.
     /// </remarks>
-    public async Task<Mileage> CreateAsync(Mileage mileage)
+    public async Task<Mileage> CreateAsync(Mileage mileage, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mileage);
-        await this.client.InitializeAndAuthorizeAsync();
 
         MileageRoot data = new() { Mileage = mileage };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(new Uri(this.client.ApiBaseUrl, "/v2/mileages"), content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/mileages"), data, cancellationToken).ConfigureAwait(false);
 
-        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove("mileages_all");
 
@@ -79,19 +78,18 @@ public class Mileages
     /// <param name="userId">Optional user ID to filter mileage claims by specific user.</param>
     /// <param name="fromDate">Optional start date to filter mileage claims from this date onwards.</param>
     /// <param name="toDate">Optional end date to filter mileage claims up to this date.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Mileage"/> objects matching the specified filters.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/mileages with optional query parameters (user, from_date, to_date) and caches
     /// the result for 5 minutes. Different filter combinations create separate cache entries.
     /// </remarks>
-    public async Task<IEnumerable<Mileage>> GetAllAsync(string? userId = null, DateOnly? fromDate = null, DateOnly? toDate = null)
+    public async Task<IEnumerable<Mileage>> GetAllAsync(string? userId = null, DateOnly? fromDate = null, DateOnly? toDate = null, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         List<string> queryParams = [];
         if (!string.IsNullOrWhiteSpace(userId))
         {
@@ -121,11 +119,10 @@ public class Mileages
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        MileagesRoot? root = await response.Content.ReadFromJsonAsync<MileagesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        MileagesRoot? root = await response.Content.ReadFromJsonAsync<MileagesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<Mileage> mileages = root?.Mileages ?? [];
 
@@ -138,20 +135,20 @@ public class Mileages
     /// Retrieves a specific mileage claim by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the mileage claim to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Mileage"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no mileage claim with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/mileages/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Mileage> GetByIdAsync(string id)
+    public async Task<Mileage> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await this.client.InitializeAndAuthorizeAsync();
 
         string cacheKey = $"mileage_{id}";
 
@@ -160,10 +157,9 @@ public class Mileages
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
 
-        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         Mileage? mileage = root?.Mileage;
 
@@ -182,31 +178,29 @@ public class Mileages
     /// </summary>
     /// <param name="id">The unique identifier of the mileage claim to update.</param>
     /// <param name="mileage">The <see cref="Mileage"/> object containing the updated mileage claim details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Mileage"/> object as returned by the API.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="mileage"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/mileages/{id} to update the mileage claim. The cache entries for this
     /// mileage claim and all mileage queries are invalidated after a successful update.
     /// </remarks>
-    public async Task<Mileage> UpdateAsync(string id, Mileage mileage)
+    public async Task<Mileage> UpdateAsync(string id, Mileage mileage, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(mileage);
-        await this.client.InitializeAndAuthorizeAsync();
 
         MileageRoot data = new() { Mileage = mileage };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), data, cancellationToken).ConfigureAwait(false);
 
-        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"mileage_{id}");
         this.cache.Remove("mileages_all");
@@ -218,20 +212,19 @@ public class Mileages
     /// Deletes a mileage claim from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the mileage claim to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/mileages/{id} to delete the mileage claim. The cache entries for this
     /// mileage claim and all mileage queries are invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await this.client.InitializeAndAuthorizeAsync();
 
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"mileage_{id}");
         this.cache.Remove("mileages_all");

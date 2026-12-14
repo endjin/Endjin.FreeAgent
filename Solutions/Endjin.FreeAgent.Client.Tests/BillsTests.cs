@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -709,5 +710,36 @@ public class BillsTests
         result.Reference.ShouldBe("BILL-001");
         result.RebilledOnInvoiceItem.ShouldNotBeNull();
         result.RebilledOnInvoiceItem.ShouldBe(new Uri("https://api.freeagent.com/v2/invoice_items/999"));
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.bills.GetAllAsync(cancellationToken: cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+        Bill bill = new() { Reference = "BILL-001" };
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.bills.UpdateAsync("456", bill, cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
     }
 }

@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -48,11 +49,12 @@ public class HirePurchases
     /// <summary>
     /// Retrieves all hire purchases from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="HirePurchase"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/hire_purchases and caches the result for 5 minutes.
@@ -61,10 +63,8 @@ public class HirePurchases
     /// This endpoint is only available for UK companies. Non-UK companies will receive an error response.
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<HirePurchase>> GetAllAsync()
+    public async Task<IEnumerable<HirePurchase>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         string cacheKey = "hire_purchases_all";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<HirePurchase>? cached))
@@ -72,10 +72,9 @@ public class HirePurchases
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/hire_purchases")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/hire_purchases"), cancellationToken).ConfigureAwait(false);
 
-        HirePurchasesRoot? root = await response.Content.ReadFromJsonAsync<HirePurchasesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        HirePurchasesRoot? root = await response.Content.ReadFromJsonAsync<HirePurchasesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<HirePurchase> hirePurchases = root?.HirePurchases ?? [];
 
@@ -88,12 +87,13 @@ public class HirePurchases
     /// Retrieves a specific hire purchase by its ID.
     /// </summary>
     /// <param name="id">The ID of the hire purchase to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="HirePurchase"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/hire_purchases/:id.
@@ -102,11 +102,9 @@ public class HirePurchases
     /// This endpoint is only available for UK companies. Non-UK companies will receive an error response.
     /// </para>
     /// </remarks>
-    public async Task<HirePurchase> GetByIdAsync(string id)
+    public async Task<HirePurchase> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
 
         string cacheKey = $"hire_purchase_{id}";
 
@@ -115,12 +113,11 @@ public class HirePurchases
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{id}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{id}"), cancellationToken).ConfigureAwait(false);
 
         HirePurchaseRoot? root = await response.Content.ReadFromJsonAsync<HirePurchaseRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         HirePurchase hirePurchase = root?.HirePurchase ?? throw new InvalidOperationException("Response did not contain a hire purchase.");
 

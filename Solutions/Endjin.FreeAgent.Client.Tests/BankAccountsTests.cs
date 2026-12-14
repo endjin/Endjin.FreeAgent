@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -279,5 +280,58 @@ public class BankAccountsTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenDeleteRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_accounts/123");
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.bankAccounts.GetByIdAsync("123", cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+        BankAccount inputAccount = new() { Type = "StandardBankAccount", Name = "Business Current Account" };
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.bankAccounts.CreateAsync(inputAccount, cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_UnprocessableEntity_ThrowsFreeAgentApiExceptionWithErrors()
+    {
+        // Arrange
+        const string errorBody = "{\"errors\":[{\"message\":\"Name can't be blank\"},{\"message\":\"Type is invalid\"}]}";
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(errorBody, Encoding.UTF8, "application/json")
+        };
+        BankAccount inputAccount = new() { Type = "Unknown" };
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.bankAccounts.CreateAsync(inputAccount));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        exception.Errors.ShouldBe(["Name can't be blank", "Type is invalid"]);
+        exception.ResponseBody.ShouldBe(errorBody);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 }

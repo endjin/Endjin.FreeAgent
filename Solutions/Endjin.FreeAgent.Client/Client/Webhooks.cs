@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -42,31 +43,28 @@ public class Webhooks
     /// Creates a new webhook in FreeAgent.
     /// </summary>
     /// <param name="webhook">The <see cref="Webhook"/> object containing the webhook details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Webhook"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="webhook"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/webhooks to create a new webhook subscription. The cache is invalidated
     /// to ensure subsequent queries return up-to-date data.
     /// </remarks>
-    public async Task<Webhook> CreateAsync(Webhook webhook)
+    public async Task<Webhook> CreateAsync(Webhook webhook, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(webhook);
-        await this.client.InitializeAndAuthorizeAsync();
 
         WebhookRoot data = new() { Webhook = webhook };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"),
-            content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PostJsonAsync(
+            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"), data, cancellationToken).ConfigureAwait(false);
 
-        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove("webhooks_all");
 
@@ -76,15 +74,16 @@ public class Webhooks
     /// <summary>
     /// Retrieves all webhooks from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="Webhook"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/webhooks and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Webhook>> GetAllAsync()
+    public async Task<IEnumerable<Webhook>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = "webhooks_all";
 
@@ -93,13 +92,10 @@ public class Webhooks
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"));
-        response.EnsureSuccessStatusCode();
-
-        WebhooksRoot? root = await response.Content.ReadFromJsonAsync<WebhooksRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        WebhooksRoot? root = await response.Content.ReadFromJsonAsync<WebhooksRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<Webhook> webhooks = root?.Webhooks ?? [];
 
@@ -112,17 +108,18 @@ public class Webhooks
     /// Retrieves a specific webhook by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the webhook to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Webhook"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no webhook with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/webhooks/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Webhook> GetByIdAsync(string id)
+    public async Task<Webhook> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -133,12 +130,9 @@ public class Webhooks
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"));
-        response.EnsureSuccessStatusCode();
-
-        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         Webhook? webhook = root?.Webhook;
 
@@ -157,32 +151,29 @@ public class Webhooks
     /// </summary>
     /// <param name="id">The unique identifier of the webhook to update.</param>
     /// <param name="webhook">The <see cref="Webhook"/> object containing the updated webhook details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Webhook"/> object as returned by the API.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="webhook"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/webhooks/{id} to update the webhook. The cache entries for this
     /// webhook and all webhook queries are invalidated after a successful update.
     /// </remarks>
-    public async Task<Webhook> UpdateAsync(string id, Webhook webhook)
+    public async Task<Webhook> UpdateAsync(string id, Webhook webhook, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(webhook);
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         WebhookRoot data = new() { Webhook = webhook };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), data, cancellationToken).ConfigureAwait(false);
 
-        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"webhook_{id}");
         this.cache.Remove("webhooks_all");
@@ -194,21 +185,19 @@ public class Webhooks
     /// Deletes a webhook from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the webhook to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/webhooks/{id} to delete the webhook subscription. The cache entries
     /// for this webhook and all webhook queries are invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"webhook_{id}");
         this.cache.Remove("webhooks_all");

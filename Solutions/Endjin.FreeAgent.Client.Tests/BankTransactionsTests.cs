@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -719,5 +720,34 @@ public class BankTransactionsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsync_UnauthorizedThenOk_ResendsTheMultipartStatement()
+    {
+        // Arrange
+        Uri bankAccountUri = new("https://api.freeagent.com/v2/bank_accounts/123");
+        byte[] statementData = Encoding.UTF8.GetBytes("OFX DATA HERE");
+
+        BankTransactionsRoot responseRoot = new() { BankTransactions = [new() { Description = "From statement" }] };
+        string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
+
+        this.messageHandler.SetupResponseSequence(
+            "/v2/bank_transactions/statement",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseJson, Encoding.UTF8, "application/json") });
+
+        // Act
+        IEnumerable<BankTransaction> result = await this.bankTransactions.UploadStatementAsync(bankAccountUri, statementData, "statement.ofx");
+
+        // Assert
+        result.Single().Description.ShouldBe("From statement");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        HttpRequestMessage replay = this.messageHandler.GetRequest(1)!;
+        replay.Content!.Headers.ContentType!.MediaType.ShouldBe("multipart/form-data");
+        string replayBody = await replay.Content.ReadAsStringAsync();
+        replayBody.ShouldContain("name=statement");
+        replayBody.ShouldContain("filename=statement.ofx");
+        replayBody.ShouldContain("OFX DATA HERE");
     }
 }

@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -83,28 +84,25 @@ public class Properties
     /// Creates a new property in FreeAgent.
     /// </summary>
     /// <param name="property">The <see cref="Property"/> object containing the property details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Property"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/properties to create a new property. The cache is invalidated
     /// after a successful creation.
     /// </remarks>
-    public async Task<Property> CreateAsync(Property property)
+    public async Task<Property> CreateAsync(Property property, CancellationToken cancellationToken = default)
     {
         PropertyRoot root = new() { Property = property };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate all property-related caches since the new property may be included in various cached queries
         this.InvalidateAllPropertiesCaches();
@@ -115,23 +113,24 @@ public class Properties
     /// <summary>
     /// Retrieves all properties from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Property"/> objects in the FreeAgent account.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/properties, handles pagination automatically, and caches the
     /// result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Property>> GetAllAsync()
+    public async Task<IEnumerable<Property>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = PropertiesEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Property>? results))
         {
             List<PropertiesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<PropertiesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint))
+                new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Properties)];
@@ -145,26 +144,25 @@ public class Properties
     /// Retrieves a specific property by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the property to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Property"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no property with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/properties/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Property> GetByIdAsync(string id)
+    public async Task<Property> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{PropertiesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Property? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            PropertyRoot? root = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            PropertyRoot? root = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Property;
             this.SetCache(cacheKey, results);
@@ -178,28 +176,25 @@ public class Properties
     /// </summary>
     /// <param name="id">The unique identifier of the property to update.</param>
     /// <param name="property">The <see cref="Property"/> object containing the updated property details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Property"/> object with the latest server values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/properties/{id} to update the property. The cache is
     /// invalidated after a successful update.
     /// </remarks>
-    public async Task<Property> UpdateAsync(string id, Property property)
+    public async Task<Property> UpdateAsync(string id, Property property, CancellationToken cancellationToken = default)
     {
         PropertyRoot root = new() { Property = property };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate all property-related caches since the updated property may be included in various cached queries
         this.InvalidateAllPropertiesCaches();
@@ -211,17 +206,16 @@ public class Properties
     /// Deletes a property from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the property to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/properties/{id} to delete the property. The cache is
     /// invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all property-related caches since the deleted property may have been included in various cached queries
         this.InvalidateAllPropertiesCaches();

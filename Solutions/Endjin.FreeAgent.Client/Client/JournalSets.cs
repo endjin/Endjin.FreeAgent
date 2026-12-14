@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -50,11 +51,12 @@ public class JournalSets
     /// <param name="toDate">Optional filter to retrieve only journal sets dated on or before this date.</param>
     /// <param name="tag">Optional filter to retrieve only journal sets with this application tag.</param>
     /// <param name="updatedSince">Optional filter to retrieve only journal sets updated after this timestamp (ISO 8601 format).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="JournalSet"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/journal_sets with the specified query parameters and handles pagination automatically.
     /// </remarks>
@@ -62,7 +64,8 @@ public class JournalSets
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         string? tag = null,
-        DateTimeOffset? updatedSince = null)
+        DateTimeOffset? updatedSince = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [];
 
@@ -89,7 +92,7 @@ public class JournalSets
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
 
         List<JournalSetsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<JournalSetsRoot>(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}{queryString}"))
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}{queryString}"), cancellationToken)
             .ConfigureAwait(false);
 
         return [.. response.SelectMany(x => x.JournalSets)];
@@ -99,25 +102,22 @@ public class JournalSets
     /// Retrieves a specific journal set by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the journal set to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="JournalSet"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no journal set with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/journal_sets/{id}.
     /// </remarks>
-    public async Task<JournalSet> GetByIdAsync(string id)
+    public async Task<JournalSet> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
-
-        JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.JournalSet ?? throw new InvalidOperationException($"Journal set with ID {id} not found.");
     }
@@ -125,26 +125,23 @@ public class JournalSets
     /// <summary>
     /// Retrieves the opening balances journal set from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// opening balances <see cref="JournalSet"/> object.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the opening balances cannot be retrieved.</exception>
     /// <remarks>
     /// This method calls GET /v2/journal_sets/opening_balances to retrieve the special journal set
     /// used for migrating opening balances into FreeAgent.
     /// </remarks>
-    public async Task<JournalSet> GetOpeningBalancesAsync()
+    public async Task<JournalSet> GetOpeningBalancesAsync(CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/opening_balances"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/opening_balances")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
-
-        JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.JournalSet ?? throw new InvalidOperationException("Failed to retrieve opening balances.");
     }
@@ -153,31 +150,26 @@ public class JournalSets
     /// Creates a new journal set in FreeAgent.
     /// </summary>
     /// <param name="journalSet">The <see cref="JournalSet"/> object containing the journal set details and entries to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="JournalSet"/> object with server-assigned values (e.g., URL).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/journal_sets. The journal set must contain balanced journal entries
     /// where total debits equal total credits. Journal sets are used for manual accounting adjustments
     /// and corrections that cannot be made through standard transactions.
     /// </remarks>
-    public async Task<JournalSet> CreateAsync(JournalSet journalSet)
+    public async Task<JournalSet> CreateAsync(JournalSet journalSet, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         JournalSetRoot root = new() { JournalSet = journalSet };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, JournalSetsEndPoint),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, JournalSetsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.JournalSet ?? throw new InvalidOperationException("Failed to deserialize journal set response.");
     }
@@ -187,11 +179,12 @@ public class JournalSets
     /// </summary>
     /// <param name="id">The unique identifier of the journal set to update.</param>
     /// <param name="journalSet">The <see cref="JournalSet"/> object containing the updated journal set details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="JournalSet"/> object as returned by the API.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -203,20 +196,14 @@ public class JournalSets
     /// for the entries to be removed. Tagged journal sets cannot be edited by users in the FreeAgent app.
     /// </para>
     /// </remarks>
-    public async Task<JournalSet> UpdateAsync(string id, JournalSet journalSet)
+    public async Task<JournalSet> UpdateAsync(string id, JournalSet journalSet, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         JournalSetRoot root = new() { JournalSet = journalSet };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.JournalSet ?? throw new InvalidOperationException("Failed to deserialize journal set response.");
     }
@@ -225,19 +212,17 @@ public class JournalSets
     /// Deletes a journal set from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the journal set to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/journal_sets/{id} to delete the journal set and all its associated
     /// journal entries.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
     }
 }
