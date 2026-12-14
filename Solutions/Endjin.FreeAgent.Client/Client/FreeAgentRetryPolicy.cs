@@ -26,16 +26,34 @@ namespace Endjin.FreeAgent.Client;
 /// They carry no request method, so <see cref="ForMethod"/> restricts them to GET and HEAD.
 /// </para>
 /// <para>
+/// A response whose <c>Retry-After</c> header asks for longer than <see cref="MaxRetryAfter"/>
+/// (60 seconds by default) is not retried, whatever its status: the <see cref="FreeAgentApiException"/>
+/// is thrown at once, with <see cref="FreeAgentApiException.RetryAfter"/> set, so the caller decides
+/// when to try again instead of the call waiting, perhaps for an hour.
+/// </para>
+/// <para>
 /// Every other exception, including any 4xx response other than 408 and 429, is not retried.
 /// </para>
 /// </remarks>
 internal sealed class FreeAgentRetryPolicy : IRetryPolicy
 {
+    /// <summary>
+    /// The default for <see cref="MaxRetryAfter"/>: 60 seconds.
+    /// </summary>
+    internal static readonly TimeSpan DefaultMaxRetryAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Gets or sets the longest <c>Retry-After</c> delay the client waits out before retrying.
+    /// </summary>
+    /// <value>Defaults to <see cref="DefaultMaxRetryAfter"/>. A longer <c>Retry-After</c> is not retried.</value>
+    internal TimeSpan MaxRetryAfter { get; set; } = DefaultMaxRetryAfter;
+
     /// <inheritdoc/>
     public bool CanRetry(Exception exception)
     {
         return exception switch
         {
+            FreeAgentApiException { RetryAfter: TimeSpan retryAfter } when retryAfter > this.MaxRetryAfter => false,
             FreeAgentApiException apiException => IsRetryableStatus(apiException.Method, apiException.StatusCode),
             HttpRequestException { StatusCode: null } => true,
             TaskCanceledException { InnerException: TimeoutException } => true,

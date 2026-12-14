@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Buffers;
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
@@ -30,6 +31,8 @@ public class FreeAgentApiException : HttpRequestException
     /// The maximum number of characters of the response body kept in <see cref="ResponseBody"/>.
     /// </summary>
     internal const int MaxResponseBodyLength = 64 * 1024;
+
+    private const int ReadChunkLength = 4096;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FreeAgentApiException"/> class.
@@ -232,20 +235,29 @@ public class FreeAgentApiException : HttpRequestException
             Encoding encoding = GetEncoding(content.Headers.ContentType?.CharSet);
             using StreamReader reader = new(stream, encoding, detectEncodingFromByteOrderMarks: true);
 
-            char[] buffer = new char[MaxResponseBodyLength];
-            int total = 0;
-            while (total < buffer.Length)
+            // Read in small pooled chunks, so an empty or short body does not cost a 64K-character buffer.
+            char[] chunk = ArrayPool<char>.Shared.Rent(ReadChunkLength);
+            try
             {
-                int read = await reader.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false);
-                if (read == 0)
+                StringBuilder body = new();
+                while (body.Length < MaxResponseBodyLength)
                 {
-                    break;
+                    int toRead = Math.Min(ReadChunkLength, MaxResponseBodyLength - body.Length);
+                    int read = await reader.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    body.Append(chunk, 0, read);
                 }
 
-                total += read;
+                return body.Length == 0 ? null : body.ToString();
             }
-
-            return total == 0 ? null : new string(buffer, 0, total);
+            finally
+            {
+                ArrayPool<char>.Shared.Return(chunk);
+            }
         }
     }
 

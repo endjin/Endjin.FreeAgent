@@ -265,20 +265,58 @@ public class ClientBaseRequestPipelineTests
     }
 
     [TestMethod]
-    public async Task ExecuteRequestAndFollowLinksAsync_NeverInitializedClient_SendsTheBearerToken()
+    public async Task ExecuteRequestAndFollowLinksAsync_ProviderTokenChangedAfterInitialization_SendsTheCurrentToken()
     {
-        // Arrange
+        // Arrange: the provider renews the token on its own (for example when its cached token expires)
+        // after the client was initialized. Previously, requests kept sending the token fixed into
+        // DefaultRequestHeaders at initialization.
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("{\"contacts\":[]}", System.Text.Encoding.UTF8, "application/json"),
         };
+        await this.freeAgentClient.InitializeAndAuthorizeAsync();
+        this.authenticationProvider.GetAccessTokenAsync(false, Arg.Any<CancellationToken>()).Returns("renewed-token");
 
         // Act
         List<ContactsRoot> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ContactsRoot>(this.ContactsUri);
 
         // Assert
         pages.Count.ShouldBe(1);
-        this.messageHandler.LastRequest!.Headers.Authorization!.Parameter.ShouldBe(OldToken);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.LastRequest!.Headers.Authorization!.Parameter.ShouldBe("renewed-token");
+    }
+
+    [TestMethod]
+    public async Task GetAsync_ManyConcurrentUnauthorized_RefreshTheTokenOnce()
+    {
+        // Arrange: a provider whose token changes on each forced refresh, and a strict server that
+        // rejects the expired first token and accepts only the provider's newest one. All calls get a
+        // 401 with the first token before any of them refreshes.
+        const int callers = 10;
+        RotatingAuthenticationProvider provider = new();
+        StrictServerHandler handler = new(provider, holdUntil: callers);
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
+        FreeAgentClient client = new(provider, this.cache, factory, this.loggerFactory)
+        {
+            RetryStrategyFactory = () => new Count(1),
+        };
+        await client.InitializeAndAuthorizeAsync();
+        Uri uri = new(client.ApiBaseUrl, ContactsPath);
+
+        // Act
+        HttpResponseMessage[] responses = await Task.WhenAll(
+            Enumerable.Range(0, callers).Select(_ => client.GetAsync(uri, CancellationToken.None)));
+
+        // Assert
+        responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.OK);
+        provider.ForcedRefreshCount.ShouldBe(1);
+        handler.CallCount.ShouldBe(callers * 2);
+
+        foreach (HttpResponseMessage response in responses)
+        {
+            response.Dispose();
+        }
     }
 
     private Uri ContactsUri => new(this.freeAgentClient.ApiBaseUrl, ContactsPath);
@@ -295,6 +333,74 @@ public class ClientBaseRequestPipelineTests
             "DELETE" => this.freeAgentClient.DeleteAsync(this.ContactsUri, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(method)),
         };
+    }
+
+    /// <summary>
+    /// A provider that serializes refreshes and issues a new token on each forced refresh.
+    /// </summary>
+    private sealed class RotatingAuthenticationProvider : IAuthenticationProvider
+    {
+        public const string ExpiredToken = "token-0";
+
+        private readonly SemaphoreSlim gate = new(1, 1);
+        private int forcedRefreshCount;
+        private string currentToken = ExpiredToken;
+
+        public int ForcedRefreshCount => Volatile.Read(ref this.forcedRefreshCount);
+
+        public string CurrentToken => Volatile.Read(ref this.currentToken);
+
+        public async Task<string> GetAccessTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default)
+        {
+            await this.gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (forceRefresh)
+                {
+                    int refreshes = Interlocked.Increment(ref this.forcedRefreshCount);
+                    await Task.Delay(10, cancellationToken);
+                    Volatile.Write(ref this.currentToken, $"token-{refreshes}");
+                }
+
+                return this.CurrentToken;
+            }
+            finally
+            {
+                this.gate.Release();
+            }
+        }
+    }
+
+    /// <summary>
+    /// A thread-safe server that accepts only the provider's newest token. The first
+    /// <c>holdUntil</c> requests are held until all of them have arrived, so they all carry the same token.
+    /// </summary>
+    private sealed class StrictServerHandler(RotatingAuthenticationProvider provider, int holdUntil) : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource allArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int callCount;
+
+        public int CallCount => Volatile.Read(ref this.callCount);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            int call = Interlocked.Increment(ref this.callCount);
+            if (call <= holdUntil)
+            {
+                if (call == holdUntil)
+                {
+                    this.allArrived.SetResult();
+                }
+
+                await this.allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+
+            // The provider's first token has expired; after that, only the newest token is valid.
+            string? token = request.Headers.Authorization?.Parameter;
+            return token != RotatingAuthenticationProvider.ExpiredToken && token == provider.CurrentToken
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }
     }
 
     /// <summary>
