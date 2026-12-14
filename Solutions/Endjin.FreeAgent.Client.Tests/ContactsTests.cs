@@ -6,6 +6,9 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+
+using Corvus.Retry.Strategies;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -441,4 +444,125 @@ public class ContactsTests
         this.messageHandler?.Dispose();
     }
 
+    [TestMethod]
+    public async Task GetByIdAsync_UninitializedClient_SendsTheBearerToken()
+    {
+        // Arrange
+        FreeAgentClient client = this.CreateUninitializedClient(out _);
+        Contacts uninitializedContacts = new(client, new MemoryCache(new MemoryCacheOptions()));
+        this.messageHandler.Response = CreateContactResponse("12345");
+
+        // Act
+        Contact result = await uninitializedContacts.GetByIdAsync("12345");
+
+        // Assert
+        result.FirstName.ShouldBe("Ada");
+        client.IsInitialized.ShouldBeTrue();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.LastRequest!.Headers.Authorization!.Scheme.ShouldBe("Bearer");
+        this.messageHandler.LastRequest.Headers.Authorization.Parameter.ShouldBe("old-token");
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_UnauthorizedThenOk_RefreshesTheTokenAndReturnsTheContact()
+    {
+        // Arrange
+        FreeAgentClient client = this.CreateUninitializedClient(out IAuthenticationProvider authenticationProvider);
+        Contacts uninitializedContacts = new(client, new MemoryCache(new MemoryCacheOptions()));
+        this.messageHandler.SetupResponseSequence(
+            "/v2/contacts/12345",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            CreateContactResponse("12345"));
+
+        // Act
+        Contact result = await uninitializedContacts.GetByIdAsync("12345");
+
+        // Assert
+        result.FirstName.ShouldBe("Ada");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        await authenticationProvider.Received(1).GetAccessTokenAsync(true, Arg.Any<CancellationToken>());
+        this.messageHandler.GetRequest(1)!.Headers.Authorization!.Parameter.ShouldBe("new-token");
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.contacts.GetByIdAsync("12345", cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.contacts.CreateAsync(new Contact { FirstName = "Ada" }, cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_UnprocessableEntity_ThrowsFreeAgentApiExceptionWithTheErrors()
+    {
+        // Arrange
+        const string errorBody = """{"errors":[{"message":"First name can't be blank"},{"message":"Email is invalid"}]}""";
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(errorBody, Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.contacts.CreateAsync(new Contact { Email = "not-an-email" }));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        exception.Errors.ShouldBe(["First name can't be blank", "Email is invalid"]);
+        exception.ResponseBody.ShouldBe(errorBody);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    private static HttpResponseMessage CreateContactResponse(string id)
+    {
+        ContactRoot root = new()
+        {
+            Contact = new Contact
+            {
+                FirstName = "Ada",
+                LastName = "Lovelace",
+                Url = new Uri($"https://api.freeagent.com/v2/contacts/{id}")
+            }
+        };
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json")
+        };
+    }
+
+    private FreeAgentClient CreateUninitializedClient(out IAuthenticationProvider authenticationProvider)
+    {
+        IAuthenticationProvider provider = Substitute.For<IAuthenticationProvider>();
+        provider.GetAccessTokenAsync(false, Arg.Any<CancellationToken>()).Returns("old-token");
+        provider.GetAccessTokenAsync(true, Arg.Any<CancellationToken>()).Returns("new-token");
+        authenticationProvider = provider;
+
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(this.messageHandler, disposeHandler: false));
+
+        // Deliberately not initialized: the request pipeline must initialize the client itself.
+        return new FreeAgentClient(provider, this.cache, factory, this.loggerFactory)
+        {
+            RetryStrategyFactory = () => new Count(1),
+        };
+    }
 }

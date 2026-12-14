@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -80,12 +81,13 @@ public class Users
     /// <summary>
     /// Retrieves all active employees from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a list of
     /// <see cref="User"/> objects with role <see cref="Role.Employee"/> and Hidden set to false,
     /// ordered by last name.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/users, handles pagination automatically, filters for active employees,
@@ -95,13 +97,13 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<IList<User>> GetAllActiveEmployeesAsync()
+    public async Task<IList<User>> GetAllActiveEmployeesAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{UsersEndPoint}/employees/active";
 
         if (!this.cache.TryGetValue(cacheKey, out IList<User>? results))
         {
-            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint)).ConfigureAwait(false);
+            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Employee }).OrderBy(x => x.LastName)];
@@ -114,11 +116,12 @@ public class Users
     /// <summary>
     /// Retrieves all active directors from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="User"/> objects with role <see cref="Role.Director"/> and Hidden set to false.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/users, handles pagination automatically, filters for active directors,
@@ -128,13 +131,13 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<User>> GetAllDirectorsAsync()
+    public async Task<IEnumerable<User>> GetAllDirectorsAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{UsersEndPoint}/directors/active";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
         {
-            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint)).ConfigureAwait(false);
+            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Director })];
@@ -152,11 +155,12 @@ public class Users
     /// "all" (all users, default), "staff" (all staff), "active_staff" (active staff only),
     /// "advisors" (all advisors), "active_advisors" (active advisors only).
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="User"/> objects in the FreeAgent account matching the specified view.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/users with an optional view query parameter, handles pagination automatically,
@@ -166,7 +170,7 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<User>> GetAllUsersAsync(string? view = null)
+    public async Task<IEnumerable<User>> GetAllUsersAsync(string? view = null, CancellationToken cancellationToken = default)
     {
         string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={view}";
         string cacheKey = $"{UsersEndPoint}{queryString}";
@@ -174,7 +178,7 @@ public class Users
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}{queryString}")).ConfigureAwait(false);
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Users)];
             this.SetCache(cacheKey, results);
@@ -187,11 +191,12 @@ public class Users
     /// Retrieves a specific user by their ID from FreeAgent.
     /// </summary>
     /// <param name="userId">The unique identifier of the user to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="User"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no user with the specified ID is found.</exception>
     /// <remarks>
     /// <para>
@@ -201,13 +206,13 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<User> GetByIdAsync(string userId)
+    public async Task<User> GetByIdAsync(string userId, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{UsersEndPoint}/{userId}";
 
         if (!this.cache.TryGetValue(cacheKey, out User? results))
         {
-            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}")).ConfigureAwait(false);
+            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
 
             results = response.First().User;
             this.SetCache(cacheKey, results);
@@ -219,11 +224,12 @@ public class Users
     /// <summary>
     /// Retrieves the currently authenticated user's profile from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="User"/> object for the authenticated user.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -233,18 +239,16 @@ public class Users
     /// Minimum Access Level: Time (level 1).
     /// </para>
     /// </remarks>
-    public async Task<User> GetCurrentUserAsync()
+    public async Task<User> GetCurrentUserAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{UsersEndPoint}/me";
 
         if (!this.cache.TryGetValue(cacheKey, out User? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            UserRoot? root = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            UserRoot? root = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.User;
             this.SetCache(cacheKey, results);
@@ -257,11 +261,12 @@ public class Users
     /// Creates a new user in FreeAgent.
     /// </summary>
     /// <param name="user">The <see cref="User"/> object containing the user details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="User"/> object with server-assigned values (e.g., URL, timestamps).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -272,18 +277,16 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<User> CreateAsync(User user)
+    public async Task<User> CreateAsync(User user, CancellationToken cancellationToken = default)
     {
         UserRoot root = new() { User = user };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint),
-            content).ConfigureAwait(false);
+            root,
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate all user-related caches since the new user may appear in various cached queries
         this.InvalidateAllUsersCaches();
@@ -296,11 +299,12 @@ public class Users
     /// </summary>
     /// <param name="userId">The unique identifier of the user to update.</param>
     /// <param name="user">The <see cref="User"/> object containing the updated user details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="User"/> object with the latest server values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -311,18 +315,16 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task<User> UpdateAsync(string userId, User user)
+    public async Task<User> UpdateAsync(string userId, User user, CancellationToken cancellationToken = default)
     {
         UserRoot root = new() { User = user };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"),
-            content).ConfigureAwait(false);
+            root,
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate all user-related caches since the updated user may be included in various cached queries
         this.InvalidateAllUsersCaches();
@@ -334,11 +336,12 @@ public class Users
     /// Updates the currently authenticated user's profile in FreeAgent.
     /// </summary>
     /// <param name="user">The <see cref="User"/> object containing the updated profile details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="User"/> object with the latest server values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -349,18 +352,16 @@ public class Users
     /// Minimum Access Level: Time (level 1).
     /// </para>
     /// </remarks>
-    public async Task<User> UpdateCurrentUserAsync(User user)
+    public async Task<User> UpdateCurrentUserAsync(User user, CancellationToken cancellationToken = default)
     {
         UserRoot root = new() { User = user };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me"),
-            content).ConfigureAwait(false);
+            root,
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate all user-related caches since the updated user may be included in various cached queries
         this.InvalidateAllUsersCaches();
@@ -372,8 +373,9 @@ public class Users
     /// Deletes a user from FreeAgent.
     /// </summary>
     /// <param name="userId">The unique identifier of the user to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls DELETE /v2/users/{userId} to delete the user. The cache is invalidated
@@ -383,12 +385,10 @@ public class Users
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
     /// </remarks>
-    public async Task DeleteAsync(string userId)
+    public async Task DeleteAsync(string userId, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all user-related caches since the deleted user may have been included in various cached queries
         this.InvalidateAllUsersCaches();
