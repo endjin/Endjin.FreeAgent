@@ -3,7 +3,6 @@
 // </copyright>
 
 using System.Reflection;
-using System.Reflection.Emit;
 
 namespace Endjin.FreeAgent.Client.Tests;
 
@@ -15,25 +14,29 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// <remarks>
 /// <para>
 /// A resource class that read or wrote <see cref="IMemoryCache"/> directly could cache a value without a
-/// generation (so no write would expire it) or serve a value whose generation has been invalidated.
+/// generation (so no write would expire it) or serve a value whose generation has been invalidated. It
+/// gets its generation from <see cref="ClientBase.GetCacheGeneration{TResource}(IMemoryCache)"/> with its
+/// own type, which decides whether it shares the generation every write expires.
 /// </para>
 /// <para>
 /// A read must pass <see cref="CacheGeneration.Set{T}(string, T, CancellationToken, TimeSpan?, TimeSpan?)"/>
-/// a token loaded from a local (or, in an async method, a state machine field) that was assigned the result
-/// of <see cref="CacheGeneration.Capture"/>, and that assignment must come before the method's first request.
-/// A token captured after the request, or any other token such as the caller's cancellation token, would
-/// let a result fetched before a write be cached after it. The test finds the token argument by walking
-/// back from the call over the arguments that follow it, using each instruction's stack effect.
+/// a token that, followed back through every local, argument and state machine field it can have been
+/// copied through (see <see cref="IlFlow"/>), can only have come from <see cref="CacheGeneration.Capture"/>
+/// calls made before the method's first request. A token captured after the request, recaptured after
+/// it, or replaced by another token such as the caller's cancellation token, would let a result fetched
+/// before a write be cached after it. A captured token must not be kept in a field of the resource class:
+/// two calls running at once would share it. Copies, named arguments in any order and conditional
+/// arguments are followed. A <c>Set</c> in a lambda or local function is rejected even when it is
+/// correct, because the token comes from a closure the check does not follow; call <c>Set</c> in the
+/// method that captured the token.
 /// </para>
 /// <para>
 /// A write is a call to a <see cref="ClientBase"/> method that sends a POST, PUT or DELETE, or to an action
-/// helper, which may send a GET that changes state. Its task must reach
-/// <see cref="CacheGeneration.InvalidateAfterAsync{T}(Task{T})"/> before it is awaited: after the send,
-/// the IL must reach a call to that method before any <c>ConfigureAwait</c>, <c>GetAwaiter</c>,
-/// <c>ret</c> or <c>throw</c>. So a ternary that picks one of two sends for one call, or a task stored in a
-/// local and passed in later, is accepted. A send in a local function whose task the local function
-/// returns or awaits is checked at the local function's call sites instead. A send in a lambda is not
-/// followed, because a delegate can be called from anywhere; the resource classes have none.
+/// helper, which may send a GET that changes state. The task each write returns must itself be passed to
+/// <see cref="CacheGeneration.InvalidateAfterAsync{T}(Task{T})"/>, directly, through a local, or as one
+/// arm of a conditional, and must not be awaited any other way. A local function that returns or awaits a
+/// write's task is itself treated as a write, and checked at its call sites. A write in a lambda is
+/// rejected, because a delegate can be called from anywhere; the resource classes have none.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -60,7 +63,8 @@ public class CacheConventionTests
         List<string> failures = [.. ClientIl.ResourceTypes
             .SelectMany(ClientIl.MethodsIncludingNested)
             .SelectMany(m => ClientIl.Calls(m)
-                .Where(c => BannedCacheTypes.Contains(c.DeclaringType) || c is ConstructorInfo { DeclaringType: var t } && t == typeof(CacheGeneration))
+                .Where(c => BannedCacheTypes.Contains(c.DeclaringType)
+                    || (c.DeclaringType == typeof(CacheGeneration) && (c is ConstructorInfo || c.Name == nameof(CacheGeneration.For))))
                 .Select(c => $"{ClientIl.Describe(m)} calls {c.DeclaringType!.Name}.{c.Name}"))
             .Distinct()
             .Order()];
@@ -86,7 +90,7 @@ public class CacheConventionTests
     [TestMethod]
     public void ResourceClasses_UseTheirOwnCacheGeneration()
     {
-        // Act: a class that asked for another class's generation would expire, and be expired by, the wrong writes.
+        // Act: a class that asked for another class's generation could be treated as reference data, or not, wrongly.
         List<string> failures = [];
         foreach (Type type in ClientIl.ResourceTypes)
         {
@@ -117,24 +121,33 @@ public class CacheConventionTests
         // Act
         foreach (MethodBase method in ClientIl.ResourceTypes.SelectMany(ClientIl.MethodsIncludingNested))
         {
-            List<ClientIl.Instruction> instructions = [.. ClientIl.Instructions(method)];
-            Dictionary<string, int> captured = CaptureSlots(method, instructions);
-            int firstSend = instructions.FindIndex(i => IsRequest(method, i));
+            IlFlow flow = IlFlow.Of(method);
+            int firstRequest = Enumerable.Range(0, flow.Instructions.Count).FirstOrDefault(i => IsRequest(flow.Called(i)), int.MaxValue);
 
-            for (int index = 0; index < instructions.Count; index++)
+            foreach ((string field, IlFlow.Value value) in flow.StoresIntoFields())
             {
-                if (Called(method, instructions[index]) is not MethodInfo { Name: nameof(CacheGeneration.Set) } set || set.DeclaringType != typeof(CacheGeneration))
+                if (flow.Origins(value).Any(o => IsCapture(flow, o)))
+                {
+                    failures.Add($"{ClientIl.Describe(method)}: a captured generation is kept in {field}");
+                }
+            }
+
+            for (int index = 0; index < flow.Instructions.Count; index++)
+            {
+                if (flow.Called(index) is not MethodInfo { Name: nameof(CacheGeneration.Set) } set || set.DeclaringType != typeof(CacheGeneration))
                 {
                     continue;
                 }
 
                 setCalls++;
-                string? slot = TokenArgumentSlot(method, instructions, index, set.GetParameters().Length - 3);
-                if (slot is null || !captured.TryGetValue(slot, out int capturedAt))
+                IlFlow.Value? token = flow.Argument(index, 3);
+                HashSet<string> origins = token is null ? ["unknown"] : flow.Origins(token);
+                List<string> notCaptured = [.. origins.Where(o => !IsCapture(flow, o))];
+                if (notCaptured.Count > 0)
                 {
-                    failures.Add($"{ClientIl.Describe(method)}: Set is not given a token from CacheGeneration.Capture");
+                    failures.Add($"{ClientIl.Describe(method)}: Set is given a token that may not come from CacheGeneration.Capture ({string.Join(", ", notCaptured)})");
                 }
-                else if (firstSend >= 0 && capturedAt > firstSend)
+                else if (origins.Any(o => IlFlow.CallIndex(o) > firstRequest))
                 {
                     failures.Add($"{ClientIl.Describe(method)}: the generation is captured after the request");
                 }
@@ -142,7 +155,7 @@ public class CacheConventionTests
         }
 
         // Assert
-        failures.ShouldBeEmpty();
+        failures.Distinct().ShouldBeEmpty();
         setCalls.ShouldBeGreaterThan(80, "The test should have found the resource classes' cached reads.");
     }
 
@@ -150,7 +163,7 @@ public class CacheConventionTests
     public void Writes_InvalidateTheCacheGeneration()
     {
         // Arrange
-        List<MethodBase> methods = [.. ClientIl.ResourceTypes.SelectMany(ClientIl.MethodsIncludingNested)];
+        List<IlFlow> flows = [.. ClientIl.ResourceTypes.SelectMany(ClientIl.MethodsIncludingNested).Select(IlFlow.Of)];
         HashSet<MethodBase> localFunctionSends = [];
         List<string> failures;
         HashSet<Type> writingClasses;
@@ -163,30 +176,50 @@ public class CacheConventionTests
             failures = [];
             writingClasses = [];
 
-            foreach (MethodBase method in methods)
+            foreach (IlFlow flow in flows)
             {
-                List<ClientIl.Instruction> instructions = [.. ClientIl.Instructions(method)];
-                for (int index = 0; index < instructions.Count; index++)
+                HashSet<string> invalidated = [];
+                HashSet<string> awaited = [];
+                for (int index = 0; index < flow.Instructions.Count; index++)
                 {
-                    if (Called(method, instructions[index]) is not MethodBase called || !(IsWriteSend(called) || localFunctionSends.Contains(called)))
+                    if (flow.Called(index) is not MethodBase called)
                     {
                         continue;
                     }
 
-                    writingClasses.Add(ClientIl.OuterType(method.DeclaringType!));
-                    if (ReachesInvalidateAfter(method, instructions, index))
+                    if (IsInvalidateAfter(called) && flow.Argument(index, 1) is IlFlow.Value write)
+                    {
+                        invalidated.UnionWith(flow.Origins(write));
+                    }
+                    else if (called.Name is "ConfigureAwait" or "GetAwaiter" && flow.Argument(index, 0) is IlFlow.Value awaitedTask)
+                    {
+                        awaited.UnionWith(flow.Origins(awaitedTask));
+                    }
+                }
+
+                for (int index = 0; index < flow.Instructions.Count; index++)
+                {
+                    if (flow.Called(index) is not MethodBase called || !(IsWriteSend(called) || localFunctionSends.Contains(called)))
                     {
                         continue;
                     }
 
-                    MethodBase owner = ClientIl.Owner(method);
+                    writingClasses.Add(ClientIl.OuterType(flow.Method.DeclaringType!));
+                    string send = $"call:{index}";
+                    if (invalidated.Contains(send) && !awaited.Contains(send))
+                    {
+                        continue;
+                    }
+
+                    MethodBase owner = ClientIl.Owner(flow.Method);
                     if (ClientIl.IsLocalFunction(owner))
                     {
                         localFunctionSends.Add(owner);
                     }
                     else
                     {
-                        failures.Add($"{ClientIl.Describe(method)}: {called.Name}");
+                        string problem = invalidated.Contains(send) ? "is also awaited outside InvalidateAfterAsync" : "is not passed to InvalidateAfterAsync";
+                        failures.Add($"{ClientIl.Describe(flow.Method)}: {called.Name} {problem}");
                     }
                 }
             }
@@ -195,7 +228,7 @@ public class CacheConventionTests
 
         // Assert
         failures.Distinct().ShouldBeEmpty(
-            $"These writes are not passed to CacheGeneration.InvalidateAfterAsync:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Distinct().Order())}");
+            $"These writes do not invalidate the cache generation:{Environment.NewLine}{string.Join(Environment.NewLine, failures.Distinct().Order())}");
         writingClasses.Count.ShouldBe(
             ExpectedWritingClassCount,
             $"Classes that write:{Environment.NewLine}{string.Join(", ", writingClasses.Select(t => t.Name).Order())}");
@@ -229,84 +262,17 @@ public class CacheConventionTests
     private static bool IsInvalidateAfter(MethodBase method) =>
         method.DeclaringType == typeof(CacheGeneration) && method.Name == nameof(CacheGeneration.InvalidateAfterAsync);
 
-    private static MethodBase? Called(MethodBase method, ClientIl.Instruction instruction) =>
-        instruction.OpCode.OperandType == OperandType.InlineMethod ? ClientIl.ResolveMethod(method, instruction.Operand) : null;
+    private static bool IsCapture(IlFlow flow, string origin) =>
+        IlFlow.CallIndex(origin) is int index and >= 0
+        && flow.Called(index) is MethodInfo { Name: nameof(CacheGeneration.Capture) } capture
+        && capture.DeclaringType == typeof(CacheGeneration);
 
     /// <summary>
-    /// Gets whether an instruction sends a request: a <see cref="ClientBase"/> method that returns a task, or
+    /// Gets whether a call sends a request: a <see cref="ClientBase"/> method that returns a task, or
     /// another resource method that does (which sends one in turn).
     /// </summary>
-    private static bool IsRequest(MethodBase method, ClientIl.Instruction instruction) =>
-        Called(method, instruction) is MethodInfo called
-        && typeof(Task).IsAssignableFrom(called.ReturnType)
-        && (called.DeclaringType == typeof(ClientBase) || ClientIl.ResourceTypes.Contains(called.DeclaringType));
-
-    /// <summary>
-    /// Gets the locals and fields assigned the result of <see cref="CacheGeneration.Capture"/>, with the index
-    /// of the first such assignment.
-    /// </summary>
-    private static Dictionary<string, int> CaptureSlots(MethodBase method, List<ClientIl.Instruction> instructions)
-    {
-        Dictionary<string, int> slots = [];
-        for (int index = 0; index + 1 < instructions.Count; index++)
-        {
-            if (Called(method, instructions[index]) is MethodInfo { Name: nameof(CacheGeneration.Capture) } capture
-                && capture.DeclaringType == typeof(CacheGeneration)
-                && ClientIl.Slot(method, instructions[index + 1], store: true) is string slot)
-            {
-                slots.TryAdd(slot, index);
-            }
-        }
-
-        return slots;
-    }
-
-    /// <summary>
-    /// Finds the instruction that pushed a call's token argument, given how many arguments follow it, and
-    /// returns the local or field it loads.
-    /// </summary>
-    private static string? TokenArgumentSlot(MethodBase method, List<ClientIl.Instruction> instructions, int callIndex, int argumentsAfter)
-    {
-        int needed = argumentsAfter;
-        for (int index = callIndex - 1; index >= 0; index--)
-        {
-            (int pops, int pushes) = ClientIl.StackEffect(method, instructions[index]);
-            needed -= pushes;
-            if (needed < 0)
-            {
-                return ClientIl.Slot(method, instructions[index], store: false);
-            }
-
-            needed += pops;
-        }
-
-        return null;
-    }
-
-    private static bool ReachesInvalidateAfter(MethodBase method, List<ClientIl.Instruction> instructions, int sendIndex)
-    {
-        for (int index = sendIndex + 1; index < instructions.Count; index++)
-        {
-            ClientIl.Instruction instruction = instructions[index];
-            if (instruction.OpCode == OpCodes.Ret || instruction.OpCode == OpCodes.Throw)
-            {
-                return false;
-            }
-
-            if (Called(method, instruction) is MethodBase called)
-            {
-                if (IsInvalidateAfter(called))
-                {
-                    return true;
-                }
-
-                if (called.Name is "ConfigureAwait" or "GetAwaiter")
-                {
-                    return false;
-                }
-            }
-        }
-
-        return false;
-    }
+    private static bool IsRequest(MethodBase? called) =>
+        called is MethodInfo method
+        && typeof(Task).IsAssignableFrom(method.ReturnType)
+        && (method.DeclaringType == typeof(ClientBase) || ClientIl.ResourceTypes.Contains(method.DeclaringType));
 }

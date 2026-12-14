@@ -189,6 +189,7 @@ internal static class ClientIl
         int position = 0;
         while (position < il.Length)
         {
+            int offset = position;
             short value = il[position++];
             if (value == 0xFE)
             {
@@ -206,8 +207,18 @@ internal static class ClientIl
                 _ => 0,
             };
 
-            yield return new Instruction(opCode, operand);
-            position += operandSize;
+            int next = position + operandSize;
+            int[] targets = opCode.OperandType switch
+            {
+                OperandType.ShortInlineBrTarget => [next + (sbyte)il[position]],
+                OperandType.InlineBrTarget => [next + operand],
+                OperandType.InlineSwitch => [.. Enumerable.Range(0, BitConverter.ToInt32(il, position))
+                    .Select(i => next + BitConverter.ToInt32(il, position + 4 + (4 * i)))],
+                _ => [],
+            };
+
+            yield return new Instruction(opCode, operand, offset, targets);
+            position = next;
         }
     }
 
@@ -386,5 +397,7 @@ internal static class ClientIl
     /// </summary>
     /// <param name="OpCode">The opcode.</param>
     /// <param name="Operand">The integer or metadata token operand, or 0 if it has neither.</param>
-    internal readonly record struct Instruction(OpCode OpCode, int Operand);
+    /// <param name="Offset">The instruction's offset in the method's IL.</param>
+    /// <param name="Targets">The offsets a branch or switch instruction can jump to; otherwise empty.</param>
+    internal readonly record struct Instruction(OpCode OpCode, int Operand, int Offset, int[] Targets);
 }
