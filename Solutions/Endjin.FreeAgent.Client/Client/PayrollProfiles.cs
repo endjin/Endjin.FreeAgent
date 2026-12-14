@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -50,18 +51,17 @@ public class PayrollProfiles
     /// Retrieves all payroll profiles for a specific tax year.
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="PayrollProfile"/> objects for the specified tax year.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll_profiles/{year} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<PayrollProfile>> GetAllAsync(int year)
+    public async Task<IEnumerable<PayrollProfile>> GetAllAsync(int year, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         string cacheKey = $"payroll_profiles_{year}";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<PayrollProfile>? cached))
@@ -69,12 +69,11 @@ public class PayrollProfiles
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}"), cancellationToken).ConfigureAwait(false);
 
         PayrollProfilesRoot? root = await response.Content.ReadFromJsonAsync<PayrollProfilesRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<PayrollProfile> profiles = root?.Profiles ?? [];
 
@@ -88,29 +87,27 @@ public class PayrollProfiles
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
     /// <param name="userUrl">The URL of the user whose payroll profile to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="PayrollProfile"/> objects for the specified user in the tax year.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="userUrl"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll_profiles/{year}?user={url} to retrieve the payroll profile
     /// for a specific user. Results are not cached as they are typically requested on-demand.
     /// </remarks>
-    public async Task<IEnumerable<PayrollProfile>> GetByUserAsync(int year, Uri userUrl)
+    public async Task<IEnumerable<PayrollProfile>> GetByUserAsync(int year, Uri userUrl, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userUrl);
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         string encodedUserUrl = Uri.EscapeDataString(userUrl.ToString());
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"), cancellationToken).ConfigureAwait(false);
 
         PayrollProfilesRoot? root = await response.Content.ReadFromJsonAsync<PayrollProfilesRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.Profiles ?? [];
     }

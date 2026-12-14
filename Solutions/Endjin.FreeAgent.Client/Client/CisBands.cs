@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -55,11 +56,12 @@ public class CisBands
     /// <summary>
     /// Retrieves all available Construction Industry Scheme deduction bands from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CisBand"/> objects representing the available CIS deduction bands.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/cis_bands and caches the result for 24 hours. The standard bands include:
@@ -80,17 +82,15 @@ public class CisBands
     /// return an error.
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<CisBand>> GetAvailableBandsAsync()
+    public async Task<IEnumerable<CisBand>> GetAvailableBandsAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = CisBandsEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CisBand>? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, CisBandsEndPoint)).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, CisBandsEndPoint), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CisBandsResponse? cisBandsResponse = await response.Content.ReadFromJsonAsync<CisBandsResponse>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CisBandsResponse? cisBandsResponse = await response.Content.ReadFromJsonAsync<CisBandsResponse>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = cisBandsResponse?.AvailableBands ?? [];
             this.cache.Set(cacheKey, results, cacheEntryOptions);

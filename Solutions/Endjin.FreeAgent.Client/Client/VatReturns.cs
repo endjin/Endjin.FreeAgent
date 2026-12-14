@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -47,11 +48,12 @@ public class VatReturns
     /// <summary>
     /// Retrieves all VAT returns from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="VatReturn"/> objects for all VAT periods.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/vat_returns, handles pagination automatically, and caches the
@@ -61,13 +63,13 @@ public class VatReturns
     /// Minimum Access Level: Tax, Accounting &amp; Users
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<VatReturn>> GetAllAsync()
+    public async Task<IEnumerable<VatReturn>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = VatReturnsEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<VatReturn>? results))
         {
-            List<VatReturnsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<VatReturnsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, VatReturnsEndPoint)).ConfigureAwait(false);
+            List<VatReturnsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<VatReturnsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, VatReturnsEndPoint), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.VatReturns)];
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -80,11 +82,12 @@ public class VatReturns
     /// Retrieves a specific VAT return by its period end date from FreeAgent.
     /// </summary>
     /// <param name="id">The period end date of the VAT return (e.g., "2024-03-31").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="VatReturn"/> object with all VAT return details.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the VAT return is not found or cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -94,17 +97,15 @@ public class VatReturns
     /// Minimum Access Level: Tax, Accounting &amp; Users
     /// </para>
     /// </remarks>
-    public async Task<VatReturn> GetByIdAsync(string id)
+    public async Task<VatReturn> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{VatReturnsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out VatReturn? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.VatReturn;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -117,11 +118,12 @@ public class VatReturns
     /// Marks a VAT return as filed with HMRC.
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the VAT return to mark as filed (e.g., "2024-03-31").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the filed status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -132,15 +134,13 @@ public class VatReturns
     /// Minimum Access Level: Full Access
     /// </para>
     /// </remarks>
-    public async Task<VatReturn> MarkAsFiledAsync(string periodEndsOn)
+    public async Task<VatReturn> MarkAsFiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_filed"),
-            null).ConfigureAwait(false);
+            null, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
@@ -154,11 +154,12 @@ public class VatReturns
     /// Marks a VAT return as unfiled with HMRC.
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the VAT return to mark as unfiled (e.g., "2024-03-31").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the unfiled status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -169,15 +170,13 @@ public class VatReturns
     /// Minimum Access Level: Full Access
     /// </para>
     /// </remarks>
-    public async Task<VatReturn> MarkAsUnfiledAsync(string periodEndsOn)
+    public async Task<VatReturn> MarkAsUnfiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_unfiled"),
-            null).ConfigureAwait(false);
+            null, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
@@ -192,11 +191,12 @@ public class VatReturns
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the VAT return (e.g., "2024-03-31").</param>
     /// <param name="paymentDate">The payment due date to mark as paid (e.g., "2024-05-07").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -207,15 +207,13 @@ public class VatReturns
     /// Minimum Access Level: Tax, Accounting &amp; Users
     /// </para>
     /// </remarks>
-    public async Task<VatReturn> MarkPaymentAsPaidAsync(string periodEndsOn, string paymentDate)
+    public async Task<VatReturn> MarkPaymentAsPaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_paid"),
-            null).ConfigureAwait(false);
+            null, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
@@ -230,11 +228,12 @@ public class VatReturns
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the VAT return (e.g., "2024-03-31").</param>
     /// <param name="paymentDate">The payment due date to mark as unpaid (e.g., "2024-05-07").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -245,15 +244,13 @@ public class VatReturns
     /// Minimum Access Level: Tax, Accounting &amp; Users
     /// </para>
     /// </remarks>
-    public async Task<VatReturn> MarkPaymentAsUnpaidAsync(string periodEndsOn, string paymentDate)
+    public async Task<VatReturn> MarkPaymentAsUnpaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid"),
-            null).ConfigureAwait(false);
+            null, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
