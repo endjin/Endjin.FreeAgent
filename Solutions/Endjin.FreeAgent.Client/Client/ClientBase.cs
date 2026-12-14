@@ -411,24 +411,67 @@ public abstract class ClientBase
     /// </summary>
     /// <typeparam name="TBody">The type of the body.</typeparam>
     /// <param name="uri">The absolute request URI.</param>
-    /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
+    /// <param name="body">
+    /// The body. It is serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> once, before the first
+    /// attempt, and every attempt sends those same bytes.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
     /// <seealso cref="SendAsync"/>
-    internal Task<HttpResponseMessage> PostJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Post, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), cancellationToken);
+    internal async Task<HttpResponseMessage> PostJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
+    {
+        Func<HttpContent?> contentFactory = CreateJsonContentFactory(body);
+        return await this.SendAsync(HttpMethod.Post, uri, contentFactory, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Sends a PUT request with a JSON body through the request pipeline.
     /// </summary>
     /// <typeparam name="TBody">The type of the body.</typeparam>
     /// <param name="uri">The absolute request URI.</param>
-    /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
+    /// <param name="body">
+    /// The body. It is serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> once, before the first
+    /// attempt, and every attempt sends those same bytes.
+    /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
     /// <seealso cref="SendAsync"/>
-    internal Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Put, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), cancellationToken);
+    internal async Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
+    {
+        Func<HttpContent?> contentFactory = CreateJsonContentFactory(body);
+        return await this.SendAsync(HttpMethod.Put, uri, contentFactory, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Serializes a JSON body once, and returns a factory that wraps those bytes in new content for each attempt.
+    /// </summary>
+    /// <typeparam name="TBody">The declared type of the body, which selects the serialization contract.</typeparam>
+    /// <param name="body">The body.</param>
+    /// <returns>A factory that returns new content holding the same bytes each time it is called.</returns>
+    /// <remarks>
+    /// <para>
+    /// <see cref="JsonContent"/> serializes while the request is sent, so content built per attempt would
+    /// serialize the body again for each retry and 401 replay. A body that holds a one-shot
+    /// <see cref="IEnumerable{T}"/> would then be sent empty on the replay, and a body that the caller changed
+    /// after the call started would be sent changed. Serializing once prevents both.
+    /// </para>
+    /// <para>
+    /// The bytes and the <c>Content-Type</c> header (<c>application/json; charset=utf-8</c>) are the same as
+    /// those of <c>JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions)</c>. Unlike
+    /// <see cref="JsonContent"/>, this content has a known length, so it is sent with <c>Content-Length</c>.
+    /// </para>
+    /// </remarks>
+    private static Func<HttpContent?> CreateJsonContentFactory<TBody>(TBody body)
+    {
+        byte[] utf8Json = JsonSerializer.SerializeToUtf8Bytes(body, typeof(TBody), SharedJsonOptions.SourceGenOptions);
+
+        return () =>
+        {
+            ByteArrayContent content = new(utf8Json);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+            return content;
+        };
+    }
 
     /// <summary>
     /// Gets the token to replay a request with after it was rejected with 401.
