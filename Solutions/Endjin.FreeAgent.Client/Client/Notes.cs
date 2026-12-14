@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -82,23 +83,24 @@ public class Notes
     /// Retrieves all notes associated with a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUrl">The URL of the project to retrieve notes for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="NoteItem"/> objects for the specified project.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/notes?project={projectUrl}, handles pagination automatically, and caches the
     /// result indefinitely. The cache is keyed by the full URL including the project parameter.
     /// </remarks>
-    public async Task<IEnumerable<NoteItem>> GetAllByProjectUrlAsync(Uri projectUrl)
+    public async Task<IEnumerable<NoteItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
         string urlSegment = $"{NotesEndPoint}?project={projectUrl}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
         {
-            List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
             this.SetCache(cacheKey, results);
@@ -111,23 +113,24 @@ public class Notes
     /// Retrieves all notes associated with a specific contact from FreeAgent.
     /// </summary>
     /// <param name="contactUrl">The URL of the contact to retrieve notes for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="NoteItem"/> objects for the specified contact.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/notes?contact={contactUrl}, handles pagination automatically, and caches the
     /// result indefinitely. The cache is keyed by the full URL including the contact parameter.
     /// </remarks>
-    public async Task<IEnumerable<NoteItem>> GetAllByContactUrlAsync(Uri contactUrl)
+    public async Task<IEnumerable<NoteItem>> GetAllByContactUrlAsync(Uri contactUrl, CancellationToken cancellationToken = default)
     {
         string urlSegment = $"{NotesEndPoint}?contact={contactUrl}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
         {
-            List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
             this.SetCache(cacheKey, results);
@@ -140,26 +143,25 @@ public class Notes
     /// Retrieves a specific note by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the note to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="NoteItem"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no note with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/notes/{id} and caches the result indefinitely.
     /// </remarks>
-    public async Task<NoteItem> GetByIdAsync(string id)
+    public async Task<NoteItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{NotesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out NoteItem? result))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             result = root?.Note;
             this.SetCache(cacheKey, result);
@@ -173,28 +175,25 @@ public class Notes
     /// </summary>
     /// <param name="projectUrl">The URL of the project to attach the note to.</param>
     /// <param name="note">The <see cref="NoteItem"/> object containing the note details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="NoteItem"/> object with server-assigned values (e.g., ID, URL, timestamps).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/notes?project={projectUrl} to create a new note. The cache is
     /// invalidated after a successful creation.
     /// </remarks>
-    public async Task<NoteItem> CreateForProjectAsync(Uri projectUrl, NoteItem note)
+    public async Task<NoteItem> CreateForProjectAsync(Uri projectUrl, NoteItem note, CancellationToken cancellationToken = default)
     {
         NoteRoot root = new() { Note = note };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={projectUrl}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={projectUrl}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();
 
@@ -206,28 +205,25 @@ public class Notes
     /// </summary>
     /// <param name="contactUrl">The URL of the contact to attach the note to.</param>
     /// <param name="note">The <see cref="NoteItem"/> object containing the note details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="NoteItem"/> object with server-assigned values (e.g., ID, URL, timestamps).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/notes?contact={contactUrl} to create a new note. The cache is
     /// invalidated after a successful creation.
     /// </remarks>
-    public async Task<NoteItem> CreateForContactAsync(Uri contactUrl, NoteItem note)
+    public async Task<NoteItem> CreateForContactAsync(Uri contactUrl, NoteItem note, CancellationToken cancellationToken = default)
     {
         NoteRoot root = new() { Note = note };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={contactUrl}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={contactUrl}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();
 
@@ -239,27 +235,24 @@ public class Notes
     /// </summary>
     /// <param name="id">The unique identifier of the note to update.</param>
     /// <param name="note">The <see cref="NoteItem"/> object containing the updated note details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="NoteItem"/> object with the latest server values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/notes/{id} to update the note. The cache is invalidated after a successful update.
     /// </remarks>
-    public async Task<NoteItem> UpdateAsync(string id, NoteItem note)
+    public async Task<NoteItem> UpdateAsync(string id, NoteItem note, CancellationToken cancellationToken = default)
     {
         NoteRoot root = new() { Note = note };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();
 
@@ -270,16 +263,15 @@ public class Notes
     /// Deletes a note from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the note to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/notes/{id} to delete the note. The cache is invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();
     }

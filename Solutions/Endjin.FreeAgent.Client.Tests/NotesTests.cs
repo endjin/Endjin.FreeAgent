@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -469,5 +470,35 @@ public class NotesTests
         this.cache?.Dispose();
         this.httpClient?.Dispose();
         this.messageHandler?.Dispose();
+    }
+
+    [TestMethod]
+    public async Task GetAllByProjectUrlAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.notes.GetAllByProjectUrlAsync(new Uri("https://api.freeagent.com/v2/projects/1"), cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_PreCancelledToken_ThrowsWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.notes.DeleteAsync("1", cts.Token));
+
+        // Assert
+        this.messageHandler.ShouldNotHaveBeenCalled();
     }
 }
