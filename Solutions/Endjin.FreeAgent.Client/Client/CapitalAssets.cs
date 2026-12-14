@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -45,21 +46,21 @@ public class CapitalAssets
         this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
     }
 
-
     /// <summary>
     /// Retrieves all capital assets from FreeAgent.
     /// </summary>
     /// <param name="view">Optional filter for asset status: "all", "disposed", or "disposable". If not specified, returns all assets.</param>
     /// <param name="includeHistory">If <c>true</c>, includes the lifecycle event history for each asset. Defaults to <c>false</c>.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="CapitalAsset"/> objects matching the filter criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/capital_assets with optional query parameters and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<CapitalAsset>> GetAllAsync(string? view = null, bool includeHistory = false)
+    public async Task<IEnumerable<CapitalAsset>> GetAllAsync(string? view = null, bool includeHistory = false, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"capital_assets_view_{view ?? "all"}_history_{includeHistory}";
 
@@ -67,8 +68,6 @@ public class CapitalAssets
         {
             return cached!;
         }
-
-        await this.client.InitializeAndAuthorizeAsync();
 
         string url = "/v2/capital_assets";
         List<string> queryParams = [];
@@ -88,10 +87,9 @@ public class CapitalAssets
             url += "?" + string.Join("&", queryParams);
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        CapitalAssetsRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CapitalAssetsRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<CapitalAsset> assets = root?.CapitalAssets ?? [];
 
@@ -105,17 +103,18 @@ public class CapitalAssets
     /// </summary>
     /// <param name="id">The unique identifier of the capital asset to retrieve.</param>
     /// <param name="includeHistory">If <c>true</c>, includes the lifecycle event history for the asset. Defaults to <c>false</c>.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CapitalAsset"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no capital asset with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/capital_assets/{id} with optional query parameters and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<CapitalAsset> GetByIdAsync(string id, bool includeHistory = false)
+    public async Task<CapitalAsset> GetByIdAsync(string id, bool includeHistory = false, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -126,18 +125,15 @@ public class CapitalAssets
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = $"/v2/capital_assets/{id}";
         if (includeHistory)
         {
             url += "?include_history=true";
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        CapitalAssetRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CapitalAssetRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         CapitalAsset? asset = (root?.CapitalAsset) ?? throw new InvalidOperationException($"Capital asset {id} not found");
 
         this.cache.Set(cacheKey, asset, TimeSpan.FromMinutes(5));

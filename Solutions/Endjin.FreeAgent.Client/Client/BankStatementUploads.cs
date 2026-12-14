@@ -5,6 +5,7 @@
 using System.IO;
 using System.Text;
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -60,10 +61,11 @@ public class BankStatementUploads
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="statementData">The statement file content as a base64-encoded string.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementData"/> is null, empty, or whitespace, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
     /// <remarks>
     /// This method posts the statement to the FreeAgent API endpoint /v2/bank_transactions/statement.
     /// The statement data should be base64-encoded before passing it to this method. After a successful
@@ -71,10 +73,8 @@ public class BankStatementUploads
     /// The API will parse the statement and create bank transaction records that can then be explained using
     /// the <see cref="BankTransactionExplanations"/> API.
     /// </remarks>
-    public async Task<BankStatementUploadResponse> UploadStatementAsync(Uri bankAccountUrl, string statementData, string fileType)
+    public async Task<BankStatementUploadResponse> UploadStatementAsync(Uri bankAccountUrl, string statementData, string fileType, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         if (string.IsNullOrWhiteSpace(statementData))
         {
             throw new ArgumentException("Statement data cannot be empty", nameof(statementData));
@@ -96,12 +96,12 @@ public class BankStatementUploads
         BankStatementUploadRoot root = new() { Statement = upload };
         string json = JsonSerializer.Serialize(root, SharedJsonOptions.Instance);
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.client.PostAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/bank_transactions/statement"),
-            new StringContent(json, Encoding.UTF8, "application/json"));
-        response.EnsureSuccessStatusCode();
+            () => new StringContent(json, Encoding.UTF8, "application/json"),
+            cancellationToken).ConfigureAwait(false);
 
-        BankStatementUploadResponseRoot? result = await response.Content.ReadFromJsonAsync<BankStatementUploadResponseRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BankStatementUploadResponseRoot? result = await response.Content.ReadFromJsonAsync<BankStatementUploadResponseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Clear bank transactions cache since we've imported new ones
         this.ClearBankTransactionCache();
@@ -114,17 +114,18 @@ public class BankStatementUploads
     /// </summary>
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="filePath">The full path to the statement file. Must have an .ofx, .qif, or .csv extension.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="FileNotFoundException">Thrown when the file specified by <paramref name="filePath"/> does not exist.</exception>
     /// <exception cref="ArgumentException">Thrown when the file does not have a supported extension (.ofx, .qif, or .csv).</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
     /// <remarks>
     /// This method reads the file content, converts it to a base64-encoded string, and calls
     /// <see cref="UploadStatementAsync"/> to perform the upload. The file type is automatically
     /// determined from the file extension.
     /// </remarks>
-    public async Task<BankStatementUploadResponse> UploadStatementFromFileAsync(Uri bankAccountUrl, string filePath)
+    public async Task<BankStatementUploadResponse> UploadStatementFromFileAsync(Uri bankAccountUrl, string filePath, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(filePath))
         {
@@ -137,10 +138,10 @@ public class BankStatementUploads
             throw new ArgumentException("File must have .ofx, .qif, or .csv extension", nameof(filePath));
         }
 
-        byte[] fileBytes = await File.ReadAllBytesAsync(filePath);
+        byte[] fileBytes = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
         string base64Content = Convert.ToBase64String(fileBytes);
 
-        return await UploadStatementAsync(bankAccountUrl, base64Content, extension);
+        return await UploadStatementAsync(bankAccountUrl, base64Content, extension, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -149,16 +150,17 @@ public class BankStatementUploads
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="statementBytes">The statement file content as a byte array.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementBytes"/> is null or empty, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
     /// <remarks>
     /// This method converts the byte array to a base64-encoded string and calls
     /// <see cref="UploadStatementAsync"/> to perform the upload. This is useful when you have
     /// statement data in memory or received from a network source.
     /// </remarks>
-    public async Task<BankStatementUploadResponse> UploadStatementFromBytesAsync(Uri bankAccountUrl, byte[] statementBytes, string fileType)
+    public async Task<BankStatementUploadResponse> UploadStatementFromBytesAsync(Uri bankAccountUrl, byte[] statementBytes, string fileType, CancellationToken cancellationToken = default)
     {
         if (statementBytes == null || statementBytes.Length == 0)
         {
@@ -166,7 +168,7 @@ public class BankStatementUploads
         }
 
         string base64Content = Convert.ToBase64String(statementBytes);
-        return await UploadStatementAsync(bankAccountUrl, base64Content, fileType);
+        return await UploadStatementAsync(bankAccountUrl, base64Content, fileType, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -175,16 +177,17 @@ public class BankStatementUploads
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="statementStream">The statement file content as a readable stream.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementStream"/> is null or not readable, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
     /// <remarks>
     /// This method reads the stream into memory, converts it to a byte array, and calls
     /// <see cref="UploadStatementFromBytesAsync"/> to perform the upload. This is useful when
     /// working with file uploads from web forms or other streaming sources.
     /// </remarks>
-    public async Task<BankStatementUploadResponse> UploadStatementFromStreamAsync(Uri bankAccountUrl, Stream statementStream, string fileType)
+    public async Task<BankStatementUploadResponse> UploadStatementFromStreamAsync(Uri bankAccountUrl, Stream statementStream, string fileType, CancellationToken cancellationToken = default)
     {
         if (statementStream == null || !statementStream.CanRead)
         {
@@ -192,10 +195,10 @@ public class BankStatementUploads
         }
 
         using MemoryStream memoryStream = new();
-        await statementStream.CopyToAsync(memoryStream);
+        await statementStream.CopyToAsync(memoryStream, cancellationToken).ConfigureAwait(false);
         byte[] bytes = memoryStream.ToArray();
 
-        return await UploadStatementFromBytesAsync(bankAccountUrl, bytes, fileType);
+        return await UploadStatementFromBytesAsync(bankAccountUrl, bytes, fileType, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -203,17 +206,18 @@ public class BankStatementUploads
     /// </summary>
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="csvContent">The CSV content as a string with transaction data.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="csvContent"/> is null, empty, or whitespace.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
     /// <remarks>
     /// This convenience method is specifically for CSV format statements. It converts the string
     /// content to UTF-8 bytes, encodes it as base64, and calls <see cref="UploadStatementAsync"/>
     /// with the file type set to "csv". This is useful when you're generating CSV content
     /// programmatically or have received it as text.
     /// </remarks>
-    public async Task<BankStatementUploadResponse> UploadCsvStatementAsync(Uri bankAccountUrl, string csvContent)
+    public async Task<BankStatementUploadResponse> UploadCsvStatementAsync(Uri bankAccountUrl, string csvContent, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(csvContent))
         {
@@ -223,7 +227,7 @@ public class BankStatementUploads
         byte[] bytes = Encoding.UTF8.GetBytes(csvContent);
         string base64Content = Convert.ToBase64String(bytes);
 
-        return await UploadStatementAsync(bankAccountUrl, base64Content, "csv");
+        return await UploadStatementAsync(bankAccountUrl, base64Content, "csv", cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

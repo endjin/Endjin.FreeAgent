@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -46,19 +47,18 @@ public class CapitalAssetTypes
     /// <summary>
     /// Retrieves all capital asset types from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="CapitalAssetType"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/capital_asset_types and caches the result for 24 hours, as capital
     /// asset types rarely change during typical usage.
     /// </remarks>
-    public async Task<IEnumerable<CapitalAssetType>> GetAllAsync()
+    public async Task<IEnumerable<CapitalAssetType>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = "capital_asset_types_all";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<CapitalAssetType>? cached))
@@ -66,10 +66,9 @@ public class CapitalAssetTypes
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"), cancellationToken).ConfigureAwait(false);
 
-        CapitalAssetTypesRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CapitalAssetTypesRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<CapitalAssetType> types = root?.CapitalAssetTypes ?? [];
 
@@ -82,30 +81,28 @@ public class CapitalAssetTypes
     /// Retrieves a specific capital asset type by its ID.
     /// </summary>
     /// <param name="id">The ID of the capital asset type to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CapitalAssetType"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/capital_asset_types/:id.
     /// </remarks>
-    public async Task<CapitalAssetType> GetByIdAsync(string id)
+    public async Task<CapitalAssetType> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException("Capital asset type ID cannot be null or whitespace.", nameof(id));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"), cancellationToken).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.CapitalAssetType ?? throw new InvalidOperationException("Response did not contain a capital asset type.");
     }
@@ -114,38 +111,36 @@ public class CapitalAssetTypes
     /// Creates a new capital asset type.
     /// </summary>
     /// <param name="name">The name for the new capital asset type.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the created
     /// <see cref="CapitalAssetType"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls POST /v2/capital_asset_types. The created type will be user-created
     /// (system_default = false) and can be updated or deleted if it doesn't contain any capital assets.
     /// </remarks>
-    public async Task<CapitalAssetType> CreateAsync(string name)
+    public async Task<CapitalAssetType> CreateAsync(string name, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new ArgumentException("Capital asset type name cannot be null or whitespace.", nameof(name));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         CapitalAssetTypeRoot payload = new()
         {
             CapitalAssetType = new CapitalAssetType { Name = name },
         };
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"),
             payload,
-            SharedJsonOptions.SourceGenOptions);
-        response.EnsureSuccessStatusCode();
+            cancellationToken).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache since we've added a new type
         this.cache.Remove("capital_asset_types_all");
@@ -158,18 +153,19 @@ public class CapitalAssetTypes
     /// </summary>
     /// <param name="id">The ID of the capital asset type to update.</param>
     /// <param name="name">The new name for the capital asset type.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the updated
     /// <see cref="CapitalAssetType"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> or <paramref name="name"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls PUT /v2/capital_asset_types/:id. Only user-created capital asset types
     /// (system_default = false) that do not contain any capital asset items can be updated.
     /// Attempting to update a system default type or a type with assets will result in an error.
     /// </remarks>
-    public async Task<CapitalAssetType> UpdateAsync(string id, string name)
+    public async Task<CapitalAssetType> UpdateAsync(string id, string name, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -181,21 +177,18 @@ public class CapitalAssetTypes
             throw new ArgumentException("Capital asset type name cannot be null or whitespace.", nameof(name));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         CapitalAssetTypeRoot payload = new()
         {
             CapitalAssetType = new CapitalAssetType { Name = name },
         };
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsJsonAsync(
+        using HttpResponseMessage response = await this.client.PutJsonAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"),
             payload,
-            SharedJsonOptions.SourceGenOptions);
-        response.EnsureSuccessStatusCode();
+            cancellationToken).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache since we've updated a type
         this.cache.Remove("capital_asset_types_all");
@@ -207,28 +200,26 @@ public class CapitalAssetTypes
     /// Deletes a capital asset type.
     /// </summary>
     /// <param name="id">The ID of the capital asset type to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task"/> representing the asynchronous operation.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/capital_asset_types/:id. Only user-created capital asset types
     /// (system_default = false) that do not contain any capital asset items can be deleted.
     /// Attempting to delete a system default type or a type with assets will result in an error.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException("Capital asset type ID cannot be null or whitespace.", nameof(id));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache since we've deleted a type
         this.cache.Remove("capital_asset_types_all");
