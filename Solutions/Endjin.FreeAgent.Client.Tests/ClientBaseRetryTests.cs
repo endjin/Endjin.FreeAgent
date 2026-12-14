@@ -269,7 +269,7 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task PutAsync_NonIdempotentBadGateway_IsNotRetried()
+    public async Task SendActionAsync_PutBadGateway_IsNotRetried()
     {
         // Arrange: an action endpoint may have acted before the proxy returned 502, so a retry could
         // fail ("already converted") or act twice.
@@ -278,7 +278,7 @@ public class ClientBaseRetryTests
 
         // Act
         FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
-            () => this.freeAgentClient.PutAsync(this.UsersUri, contentFactory: null, RetryMode.NonIdempotent, CancellationToken.None));
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Put, this.UsersUri, contentFactory: null, CancellationToken.None));
 
         // Assert
         exception.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
@@ -286,14 +286,14 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task PutAsync_NonIdempotentTooManyRequestsThenOk_IsRetried()
+    public async Task SendActionAsync_PutTooManyRequestsThenOk_IsRetried()
     {
         // Arrange: a 429 means the server did not process the request, so it is safe to send again.
         this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
         this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.TooManyRequests), new HttpResponseMessage(HttpStatusCode.OK));
 
         // Act
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(this.UsersUri, contentFactory: null, RetryMode.NonIdempotent, CancellationToken.None);
+        using HttpResponseMessage response = await this.freeAgentClient.SendActionAsync(HttpMethod.Put, this.UsersUri, contentFactory: null, CancellationToken.None);
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -304,7 +304,7 @@ public class ClientBaseRetryTests
     [DataRow(HttpStatusCode.InternalServerError)]
     [DataRow(HttpStatusCode.ServiceUnavailable)]
     [DataRow(HttpStatusCode.RequestTimeout)]
-    public async Task GetAsync_NonIdempotentFailureOtherThanTooManyRequests_IsNotRetried(HttpStatusCode statusCode)
+    public async Task SendActionAsync_GetFailureOtherThanTooManyRequests_IsNotRetried(HttpStatusCode statusCode)
     {
         // Arrange: Payroll.MarkPaymentAsUnpaidAsync changes state with a GET.
         this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
@@ -312,7 +312,7 @@ public class ClientBaseRetryTests
 
         // Act
         FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
-            () => this.freeAgentClient.GetAsync(this.UsersUri, RetryMode.NonIdempotent, CancellationToken.None));
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Get, this.UsersUri, contentFactory: null, CancellationToken.None));
 
         // Assert
         exception.StatusCode.ShouldBe(statusCode);
@@ -320,7 +320,7 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task GetAsync_NonIdempotentTransportFailure_IsNotRetried()
+    public async Task SendActionAsync_GetTransportFailure_IsNotRetried()
     {
         // Arrange
         this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
@@ -328,14 +328,14 @@ public class ClientBaseRetryTests
 
         // Act
         await Should.ThrowAsync<HttpRequestException>(
-            () => this.freeAgentClient.GetAsync(this.UsersUri, RetryMode.NonIdempotent, CancellationToken.None));
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Get, this.UsersUri, contentFactory: null, CancellationToken.None));
 
         // Assert
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
     [TestMethod]
-    public async Task DeleteAsync_NonIdempotentServiceUnavailable_IsNotRetried()
+    public async Task SendActionAsync_DeleteServiceUnavailable_IsNotRetried()
     {
         // Arrange
         this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
@@ -343,7 +343,7 @@ public class ClientBaseRetryTests
 
         // Act
         FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
-            () => this.freeAgentClient.DeleteAsync(this.UsersUri, RetryMode.NonIdempotent, CancellationToken.None));
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Delete, this.UsersUri, contentFactory: null, CancellationToken.None));
 
         // Assert
         exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);

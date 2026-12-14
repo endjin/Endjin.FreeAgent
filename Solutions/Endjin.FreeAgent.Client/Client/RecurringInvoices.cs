@@ -29,7 +29,7 @@ public class RecurringInvoices
     private const string RecurringInvoicesEndPoint = "v2/recurring_invoices";
 
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -41,7 +41,7 @@ public class RecurringInvoices
     public RecurringInvoices(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<RecurringInvoices>(cache ?? throw new ArgumentNullException(nameof(cache)));
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -65,7 +65,9 @@ public class RecurringInvoices
 
         string cacheKey = $"recurring_invoices_{view}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<RecurringInvoice>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<RecurringInvoice>? cached))
         {
             return cached!;
         }
@@ -76,7 +78,7 @@ public class RecurringInvoices
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
-        this.cache.Set(cacheKey, invoices, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 
         return invoices;
     }
@@ -101,7 +103,9 @@ public class RecurringInvoices
 
         string cacheKey = $"recurring_invoices_contact_{contactUri}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<RecurringInvoice>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<RecurringInvoice>? cached))
         {
             return cached!;
         }
@@ -112,7 +116,7 @@ public class RecurringInvoices
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
-        this.cache.Set(cacheKey, invoices, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 
         return invoices;
     }
@@ -138,7 +142,9 @@ public class RecurringInvoices
 
         string cacheKey = $"recurring_invoice_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out RecurringInvoice? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out RecurringInvoice? cached))
         {
             return cached!;
         }
@@ -154,7 +160,7 @@ public class RecurringInvoices
             throw new InvalidOperationException($"Recurring invoice {id} not found");
         }
 
-        this.cache.Set(cacheKey, invoice, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoice, generation, this.cacheEntryOptions);
 
         return invoice;
     }

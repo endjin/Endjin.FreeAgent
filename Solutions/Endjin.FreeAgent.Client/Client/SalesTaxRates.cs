@@ -26,7 +26,7 @@ namespace Endjin.FreeAgent.Client;
 public class SalesTaxRates
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SalesTaxRates"/> class.
@@ -37,7 +37,7 @@ public class SalesTaxRates
     public SalesTaxRates(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<SalesTaxRates>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -57,7 +57,9 @@ public class SalesTaxRates
     {
         string cacheKey = "sales_tax_rates_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<SalesTaxRate>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<SalesTaxRate>? cached))
         {
             return cached!;
         }
@@ -68,7 +70,7 @@ public class SalesTaxRates
 
         IEnumerable<SalesTaxRate> rates = root?.SalesTaxRates ?? [];
 
-        this.cache.Set(cacheKey, rates, TimeSpan.FromHours(24));
+        this.cacheGeneration.Set(cacheKey, rates, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 
         return rates;
     }

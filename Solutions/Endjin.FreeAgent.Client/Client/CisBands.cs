@@ -37,7 +37,7 @@ public class CisBands
 {
     private const string CisBandsEndPoint = "v2/cis_bands";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -48,7 +48,7 @@ public class CisBands
     public CisBands(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<CisBands>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromHours(24)); // CIS bands rarely change
     }
 
@@ -85,14 +85,16 @@ public class CisBands
     {
         string cacheKey = CisBandsEndPoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CisBand>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CisBand>? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, CisBandsEndPoint), cancellationToken).ConfigureAwait(false);
 
             CisBandsResponse? cisBandsResponse = await response.Content.ReadFromJsonAsync<CisBandsResponse>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = cisBandsResponse?.AvailableBands ?? [];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];

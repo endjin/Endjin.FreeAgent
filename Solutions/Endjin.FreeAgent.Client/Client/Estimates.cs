@@ -34,7 +34,7 @@ public partial class Estimates
 {
     private const string EstimatesEndPoint = "v2/estimates";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
     private readonly ILogger<Estimates> logger;
 
@@ -46,7 +46,7 @@ public partial class Estimates
     public Estimates(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Estimates>(cache);
         this.logger = freeAgentClient?.CreateLogger<Estimates>() ?? NullLogger<Estimates>.Instance;
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
@@ -158,13 +158,15 @@ public partial class Estimates
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{EstimatesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Estimate>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Estimate>? results))
         {
             List<EstimatesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}?{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>())];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -192,14 +194,16 @@ public partial class Estimates
         string urlSegment = $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out Estimate? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Estimate? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             EstimateRoot content = await response.Content.ReadAsAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
 
             results = content.Estimate;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Estimate with ID {id} not found.");
@@ -224,9 +228,9 @@ public partial class Estimates
     {
         EstimateRoot root = new() { Estimate = estimate };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, EstimatesEndPoint),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? result = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -247,8 +251,7 @@ public partial class Estimates
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/estimates/{id} to update the estimate. The cache entry for this estimate
-    /// is invalidated after a successful update.
+    /// This method calls PUT /v2/estimates/{id} to update the estimate.
     /// </remarks>
     public async Task<Estimate> UpdateAsync(string id, Estimate estimate, CancellationToken cancellationToken = default)
     {
@@ -256,15 +259,11 @@ public partial class Estimates
 
         EstimateRoot root = new() { Estimate = estimate };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? result = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache for this estimate
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return result?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -278,18 +277,14 @@ public partial class Estimates
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/estimates/{id} to delete the estimate. The cache entry for this estimate
-    /// is invalidated after successful deletion. Only estimates in draft status can be deleted.
+    /// This method calls DELETE /v2/estimates/{id} to delete the estimate. Only estimates in draft
+    /// status can be deleted.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -306,21 +301,17 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id}/transitions/mark_as_sent to mark the estimate as sent.
-    /// The cache entry for this estimate is invalidated.
     /// </remarks>
     public async Task<Estimate> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -339,21 +330,18 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id}/transitions/mark_as_draft to return the estimate to draft status,
-    /// allowing further editing. The cache entry for this estimate is invalidated.
+    /// allowing further editing.
     /// </remarks>
     public async Task<Estimate> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -372,21 +360,18 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id}/transitions/mark_as_approved to mark the estimate as approved
-    /// by the client. The cache entry for this estimate is invalidated.
+    /// by the client.
     /// </remarks>
     public async Task<Estimate> MarkAsApprovedAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_approved"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -405,21 +390,18 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id}/transitions/mark_as_rejected to mark the estimate as rejected
-    /// by the client. The cache entry for this estimate is invalidated.
+    /// by the client.
     /// </remarks>
     public async Task<Estimate> MarkAsRejectedAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_rejected"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -439,21 +421,18 @@ public partial class Estimates
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id}/transitions/convert_to_invoice to convert an approved estimate
     /// into a draft invoice. The estimate must be in approved status. The response contains the updated estimate
-    /// with status changed to "Invoiced" and an invoice URL. The cache entry for this estimate is invalidated.
+    /// with status changed to "Invoiced" and an invoice URL.
     /// </remarks>
     public async Task<Estimate> ConvertToInvoiceAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_invoice"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -512,9 +491,10 @@ public partial class Estimates
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -536,7 +516,7 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/estimates/{id}/send_email to send the estimate. The estimate status is
-    /// automatically changed to "sent". The cache entry for this estimate is invalidated.
+    /// automatically changed to "sent".
     /// </remarks>
     public async Task<Estimate> SendEmailAsync(string id, EstimateEmail email, CancellationToken cancellationToken = default)
     {
@@ -547,15 +527,12 @@ public partial class Estimates
             Estimate = new EstimateEmailWrapper { Email = email }
         };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionJsonAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            emailRoot, cancellationToken)).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{EstimatesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -611,13 +588,15 @@ public partial class Estimates
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{EstimatesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Estimate>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Estimate>? results))
         {
             List<EstimatesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}?{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>())];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -674,13 +653,15 @@ public partial class Estimates
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{EstimatesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Estimate>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Estimate>? results))
         {
             List<EstimatesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}?{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>())];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -737,13 +718,15 @@ public partial class Estimates
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{EstimatesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Estimate>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Estimate>? results))
         {
             List<EstimatesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}?{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>())];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -791,7 +774,9 @@ public partial class Estimates
 
         string cacheKey = "GetProjectedMonthlyRevenue";
 
-        if (!this.cache.TryGetValue(cacheKey, out Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>>? results))
         {
             Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
             Task<IEnumerable<Project>> projectsTask = this.freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
@@ -897,7 +882,7 @@ public partial class Estimates
             }
 
             results = revenueByMonth;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];

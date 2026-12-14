@@ -20,8 +20,9 @@ namespace Endjin.FreeAgent.Client;
 /// tax year end (e.g., 2026 for the tax year April 2025 - March 2026).
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated when
-/// payment status is updated.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// <para>
 /// Minimum Access Level: Tax and Limited Accounting. Only available for UK companies.
@@ -33,7 +34,7 @@ namespace Endjin.FreeAgent.Client;
 public class Payroll
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Payroll"/> class.
@@ -44,7 +45,7 @@ public class Payroll
     public Payroll(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<Payroll>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -65,7 +66,9 @@ public class Payroll
     {
         string cacheKey = $"payroll_year_{year}";
 
-        if (this.cache.TryGetValue(cacheKey, out PayrollYearRoot? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out PayrollYearRoot? cached))
         {
             return cached!;
         }
@@ -81,7 +84,7 @@ public class Payroll
             throw new InvalidOperationException($"Failed to retrieve payroll data for year {year}");
         }
 
-        this.cache.Set(cacheKey, root, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, root, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return root;
     }
@@ -111,7 +114,9 @@ public class Payroll
 
         string cacheKey = $"payroll_period_{year}_{period}";
 
-        if (this.cache.TryGetValue(cacheKey, out PayrollPeriod? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out PayrollPeriod? cached))
         {
             return cached!;
         }
@@ -127,7 +132,7 @@ public class Payroll
             throw new InvalidOperationException($"Failed to retrieve payroll period {period} for year {year}");
         }
 
-        this.cache.Set(cacheKey, root.Period, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, root.Period, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return root.Period;
     }
@@ -146,16 +151,16 @@ public class Payroll
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/payroll/:year/payments/:payment_date/mark_as_paid and invalidates
-    /// the cache for the payroll year.
+    /// This method calls PUT /v2/payroll/:year/payments/:payment_date/mark_as_paid.
     /// </remarks>
     public async Task<PayrollYearRoot> MarkPaymentAsPaidAsync(int year, string paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
-            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -164,9 +169,6 @@ public class Payroll
         {
             throw new InvalidOperationException($"Failed to mark payment as paid for {paymentDate}");
         }
-
-        // Invalidate cache
-        this.cache.Remove($"payroll_year_{year}");
 
         return root;
     }
@@ -185,16 +187,16 @@ public class Payroll
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls GET /v2/payroll/:year/payments/:payment_date/mark_as_unpaid and invalidates
-    /// the cache for the payroll year.
+    /// This method calls GET /v2/payroll/:year/payments/:payment_date/mark_as_unpaid.
     /// </remarks>
     public async Task<PayrollYearRoot> MarkPaymentAsUnpaidAsync(int year, string paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
 
         // Note: The FreeAgent API documentation specifies GET for this endpoint
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Get,
+            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"), contentFactory: null, cancellationToken)).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -203,9 +205,6 @@ public class Payroll
         {
             throw new InvalidOperationException($"Failed to mark payment as unpaid for {paymentDate}");
         }
-
-        // Invalidate cache
-        this.cache.Remove($"payroll_year_{year}");
 
         return root;
     }

@@ -28,7 +28,7 @@ namespace Endjin.FreeAgent.Client;
 public class OpeningBalances
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OpeningBalances"/> class.
@@ -39,7 +39,7 @@ public class OpeningBalances
     public OpeningBalances(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<OpeningBalances>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -60,7 +60,9 @@ public class OpeningBalances
     {
         string cacheKey = "opening_balance";
         
-        if (this.cache.TryGetValue(cacheKey, out OpeningBalance? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out OpeningBalance? cached))
         {
             return cached!;
         }
@@ -76,7 +78,7 @@ public class OpeningBalances
             throw new InvalidOperationException("Failed to retrieve opening balance");
         }
         
-        this.cache.Set(cacheKey, openingBalance, TimeSpan.FromHours(1));
+        this.cacheGeneration.Set(cacheKey, openingBalance, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(1));
         
         return openingBalance;
     }
@@ -94,7 +96,7 @@ public class OpeningBalances
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/opening_balances and invalidates the cache entry. Opening balances are
+    /// This method calls PUT /v2/opening_balances. Opening balances are
     /// typically set once during initial system configuration and rarely modified thereafter.
     /// </remarks>
     public async Task<OpeningBalance> UpdateAsync(OpeningBalance openingBalance, CancellationToken cancellationToken = default)
@@ -103,11 +105,9 @@ public class OpeningBalances
 
         OpeningBalanceRoot data = new() { OpeningBalance = openingBalance };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), data, cancellationToken)).ConfigureAwait(false);
 
         OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove("opening_balance");
 
         return root?.OpeningBalance ?? throw new InvalidOperationException("Failed to update opening balance");
     }

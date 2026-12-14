@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// claimable costs.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when expense records are created, updated, or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="Expense"/>
@@ -28,7 +29,6 @@ public class Expenses
 {
     private const string ExpensesEndPoint = "v2/expenses";
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
     private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
@@ -40,8 +40,7 @@ public class Expenses
     public Expenses(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
-        this.cacheGeneration = new CacheGeneration(cache);
+        this.cacheGeneration = this.client.GetCacheGeneration<Expenses>(cache);
     }
 
     /// <summary>
@@ -58,19 +57,16 @@ public class Expenses
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/expenses to create a new expense. Expenses can be associated with
-    /// users, projects, and categories for proper accounting and expense tracking. The cache is invalidated
-    /// to ensure subsequent queries return up-to-date data.
+    /// users, projects, and categories for proper accounting and expense tracking.
     /// </remarks>
     public async Task<Expense> CreateAsync(Expense expense, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expense);
 
         ExpenseRoot root = new() { Expense = expense };
-        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken)).ConfigureAwait(false);
 
         ExpenseRoot? result = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateExpenseCache();
 
         return result?.Expense ?? throw new InvalidOperationException("Failed to deserialize expense response.");
     }
@@ -91,7 +87,6 @@ public class Expenses
     /// <remarks>
     /// This method calls POST /v2/expenses with an array of expenses for batch creation. This is more
     /// efficient than creating expenses individually when multiple expenses need to be created at once.
-    /// The cache is invalidated to ensure subsequent queries return up-to-date data.
     /// </remarks>
     public async Task<IEnumerable<Expense>> CreateBatchAsync(IEnumerable<Expense> expenses, CancellationToken cancellationToken = default)
     {
@@ -104,11 +99,9 @@ public class Expenses
         }
 
         ExpensesRoot root = new() { Expenses = expensesList };
-        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken)).ConfigureAwait(false);
 
         ExpensesRoot? result = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateExpenseCache();
 
         return result?.Expenses ?? throw new InvalidOperationException("Failed to deserialize expenses response.");
     }
@@ -177,7 +170,7 @@ public class Expenses
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<Expense>? cached))
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Expense>? cached))
         {
             return cached!;
         }
@@ -216,7 +209,7 @@ public class Expenses
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (this.cache.TryGetValue(cacheKey, out Expense? cached))
+        if (this.cacheGeneration.TryGet(cacheKey, out Expense? cached))
         {
             return cached!;
         }
@@ -247,8 +240,7 @@ public class Expenses
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/expenses/{id} to update the expense. The cache entries for this
-    /// expense and all expense queries are invalidated after a successful update.
+    /// This method calls PUT /v2/expenses/{id} to update the expense.
     /// </remarks>
     public async Task<Expense> UpdateAsync(string id, Expense expense, CancellationToken cancellationToken = default)
     {
@@ -257,11 +249,9 @@ public class Expenses
 
         ExpenseRoot data = new() { Expense = expense };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
         ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateExpenseCache();
 
         return root?.Expense ?? throw new InvalidOperationException("Failed to update expense");
     }
@@ -275,16 +265,13 @@ public class Expenses
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/expenses/{id} to delete the expense. The cache entries for this
-    /// expense and all expense queries are invalidated after successful deletion.
+    /// This method calls DELETE /v2/expenses/{id} to delete the expense.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateExpenseCache();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -308,7 +295,7 @@ public class Expenses
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (this.cache.TryGetValue(cacheKey, out MileageSettings? cached))
+        if (this.cacheGeneration.TryGet(cacheKey, out MileageSettings? cached))
         {
             return cached!;
         }
@@ -324,16 +311,4 @@ public class Expenses
         return settings;
     }
 
-    /// <summary>
-    /// Invalidates all expense-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// Expires every entry this instance has cached, including individual expenses, filtered queries
-    /// and mileage settings, and any query whose request was in flight, so that subsequent queries return
-    /// fresh data from the API.
-    /// </remarks>
-    private void InvalidateExpenseCache()
-    {
-        this.cacheGeneration.Invalidate();
-    }
 }

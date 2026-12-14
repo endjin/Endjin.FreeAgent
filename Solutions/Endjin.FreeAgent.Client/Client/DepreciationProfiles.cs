@@ -26,7 +26,7 @@ namespace Endjin.FreeAgent.Client;
 public class DepreciationProfiles
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DepreciationProfiles"/> class.
@@ -37,7 +37,7 @@ public class DepreciationProfiles
     public DepreciationProfiles(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<DepreciationProfiles>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -57,7 +57,9 @@ public class DepreciationProfiles
     {
         string cacheKey = "depreciation_profiles_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<DepreciationProfile>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<DepreciationProfile>? cached))
         {
             return cached!;
         }
@@ -68,7 +70,7 @@ public class DepreciationProfiles
 
         IEnumerable<DepreciationProfile> profiles = root?.DepreciationProfiles ?? [];
 
-        this.cache.Set(cacheKey, profiles, TimeSpan.FromHours(24));
+        this.cacheGeneration.Set(cacheKey, profiles, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 
         return profiles;
     }

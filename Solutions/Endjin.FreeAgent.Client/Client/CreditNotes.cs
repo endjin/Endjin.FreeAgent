@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// discounts, or corrections, and can be in various statuses (draft, sent, open, refunded).
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when credit notes are updated, deleted, or when status changes occur.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="CreditNote"/>
@@ -30,7 +31,7 @@ public class CreditNotes
 {
     private const string CreditNotesEndPoint = "v2/credit_notes";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -41,7 +42,7 @@ public class CreditNotes
     public CreditNotes(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<CreditNotes>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -64,9 +65,9 @@ public class CreditNotes
     {
         CreditNoteRoot root = new() { CreditNote = creditNote };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, CreditNotesEndPoint),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -134,14 +135,16 @@ public class CreditNotes
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{CreditNotesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -193,14 +196,16 @@ public class CreditNotes
     {
         string cacheKey = $"{CreditNotesEndPoint}/contact/{contactUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -224,14 +229,16 @@ public class CreditNotes
     {
         string cacheKey = $"{CreditNotesEndPoint}/project/{projectUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -258,7 +265,9 @@ public class CreditNotes
 
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out CreditNote? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out CreditNote? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -266,7 +275,7 @@ public class CreditNotes
             CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.CreditNote;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Credit note with ID {id} not found.");
@@ -286,8 +295,7 @@ public class CreditNotes
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/credit_notes/{id} to update the credit note. The cache entry for this
-    /// credit note is invalidated after a successful update.
+    /// This method calls PUT /v2/credit_notes/{id} to update the credit note.
     /// </remarks>
     public async Task<CreditNote> UpdateAsync(string id, CreditNote creditNote, CancellationToken cancellationToken = default)
     {
@@ -295,15 +303,11 @@ public class CreditNotes
 
         CreditNoteRoot root = new() { CreditNote = creditNote };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache for this credit note
-        string cacheKey = $"{CreditNotesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return result?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -317,19 +321,15 @@ public class CreditNotes
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/credit_notes/{id} to delete the credit note. The cache entry for this
-    /// credit note is invalidated after successful deletion. Only credit notes in draft status can be deleted.
+    /// This method calls DELETE /v2/credit_notes/{id} to delete the credit note. Only credit notes in
+    /// draft status can be deleted.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{CreditNotesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -380,21 +380,18 @@ public class CreditNotes
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_notes/{id}/transitions/mark_as_sent to change the credit note
-    /// status from draft to sent. The cache entry for this credit note is invalidated.
+    /// status from draft to sent.
     /// </remarks>
     public async Task<CreditNote> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{CreditNotesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -413,21 +410,18 @@ public class CreditNotes
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_notes/{id}/transitions/mark_as_draft to change the credit note
-    /// status back to draft from sent. The cache entry for this credit note is invalidated.
+    /// status back to draft from sent.
     /// </remarks>
     public async Task<CreditNote> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{CreditNotesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -448,7 +442,7 @@ public class CreditNotes
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/credit_notes/{id}/send_email to send the credit note. The credit note
-    /// status is automatically changed to "sent". The cache entry for this credit note is invalidated.
+    /// status is automatically changed to "sent".
     /// </remarks>
     public async Task<CreditNote> SendEmailAsync(string id, InvoiceEmail email, CancellationToken cancellationToken = default)
     {
@@ -459,15 +453,12 @@ public class CreditNotes
             CreditNote = new CreditNoteEmailWrapper { Email = email }
         };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionJsonAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            emailRoot, cancellationToken)).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{CreditNotesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }

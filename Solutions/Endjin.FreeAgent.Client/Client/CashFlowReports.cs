@@ -25,7 +25,7 @@ namespace Endjin.FreeAgent.Client;
 public class CashFlowReports
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CashFlowReports"/> class.
@@ -36,7 +36,7 @@ public class CashFlowReports
     public CashFlowReports(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<CashFlowReports>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -60,7 +60,9 @@ public class CashFlowReports
         string url = $"/v2/cashflow?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
         string cacheKey = $"cash_flow_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
         
-        if (this.cache.TryGetValue(cacheKey, out CashFlow? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out CashFlow? cached))
         {
             return cached!;
         }
@@ -70,7 +72,7 @@ public class CashFlowReports
         CashFlowRoot? root = await response.Content.ReadFromJsonAsync<CashFlowRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         CashFlow? cashFlow = (root?.CashFlow) ?? throw new InvalidOperationException("Failed to retrieve cash flow report");
 
-        this.cache.Set(cacheKey, cashFlow, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, cashFlow, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
         
         return cashFlow;
     }

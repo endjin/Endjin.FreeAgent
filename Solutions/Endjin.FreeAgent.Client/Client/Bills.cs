@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// projects.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when bills are updated, deleted, or marked as paid.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="Bill"/>
@@ -29,7 +30,7 @@ public class Bills
 {
     private const string BillsEndPoint = "v2/bills";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -40,7 +41,7 @@ public class Bills
     public Bills(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Bills>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -63,8 +64,8 @@ public class Bills
     {
         BillRoot root = new() { Bill = bill };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, BillsEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, BillsEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -128,14 +129,16 @@ public class Bills
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{BillsEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -162,7 +165,9 @@ public class Bills
 
         string cacheKey = $"{BillsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Bill? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Bill? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -170,7 +175,7 @@ public class Bills
             BillRoot? root = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Bill;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Bill with ID {id} not found.");
@@ -190,8 +195,7 @@ public class Bills
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/bills/{id} to update the bill. The cache entry for this bill
-    /// is invalidated after a successful update.
+    /// This method calls PUT /v2/bills/{id} to update the bill.
     /// </remarks>
     public async Task<Bill> UpdateAsync(string id, Bill bill, CancellationToken cancellationToken = default)
     {
@@ -199,14 +203,10 @@ public class Bills
 
         BillRoot root = new() { Bill = bill };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache for this bill
-        string cacheKey = $"{BillsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return result?.Bill ?? throw new InvalidOperationException("Failed to deserialize bill response.");
     }
@@ -220,19 +220,14 @@ public class Bills
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/bills/{id} to delete the bill. The cache entry for this bill
-    /// is invalidated after successful deletion.
+    /// This method calls DELETE /v2/bills/{id} to delete the bill.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{BillsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -253,14 +248,16 @@ public class Bills
     {
         string cacheKey = $"{BillsEndPoint}/contact/{contactUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -284,14 +281,16 @@ public class Bills
     {
         string cacheKey = $"{BillsEndPoint}/project/{projectUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];

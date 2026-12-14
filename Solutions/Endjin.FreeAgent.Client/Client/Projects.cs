@@ -33,7 +33,7 @@ public class Projects
 {
     private const string ProjectEndPoint = "v2/projects";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -44,7 +44,7 @@ public class Projects
     public Projects(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Projects>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -67,7 +67,7 @@ public class Projects
     {
         ProjectRoot root = new() { Project = project };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(freeAgentClient.ApiBaseUrl, ProjectEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(new Uri(freeAgentClient.ApiBaseUrl, ProjectEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -96,8 +96,8 @@ public class Projects
 
         ProjectRoot root = new() { Project = project };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -120,8 +120,8 @@ public class Projects
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -143,13 +143,15 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -212,7 +214,9 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}?{string.Join("&", queryParams)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             // If nested is not true, fetch contacts separately for backward compatibility
             if (!nested.GetValueOrDefault(false))
@@ -235,7 +239,7 @@ public class Projects
                 results = [.. response.SelectMany(x => x.Projects)];
             }
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -295,13 +299,15 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}?{string.Join("&", queryParams)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -361,13 +367,15 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}?{string.Join("&", queryParams)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -427,13 +435,15 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}?{string.Join("&", queryParams)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -494,13 +504,15 @@ public class Projects
         string urlSegment = $"{ProjectEndPoint}{queryString}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
             List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -527,14 +539,16 @@ public class Projects
 
         string cacheKey = $"{ProjectEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Project? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Project? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             ProjectRoot? root = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Project;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Project with ID {id} not found.");
@@ -559,12 +573,14 @@ public class Projects
     {
         string cacheKey = $"{ProjectEndPoint}/{name}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Project? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Project? results))
         {
             IEnumerable<Project> projects = await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
 
             results = projects.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.InvariantCultureIgnoreCase)) ?? throw new InvalidOperationException($"Project with name '{name}' not found.");
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Project with name '{name}' not found.");
@@ -600,7 +616,9 @@ public class Projects
     {
         string cacheKey = $"{ProjectEndPoint}/active/date/{range.Start.ToFreeAgentDateString()}/{range.End.ToFreeAgentDateString()}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Dictionary<Project, List<(string Customer, string Project, string User, DateTimeOffset Date, int Year, int WeekNumber, decimal Effort, decimal? DayRate, decimal? HourlyRate, string Level, decimal? Cost, string Comment)>>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Dictionary<Project, List<(string Customer, string Project, string User, DateTimeOffset Date, int Year, int WeekNumber, decimal Effort, decimal? DayRate, decimal? HourlyRate, string Level, decimal? Cost, string Comment)>>? results))
         {
             results = [];
 
@@ -675,7 +693,7 @@ public class Projects
                 }
             }
 
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];

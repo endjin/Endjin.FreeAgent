@@ -23,7 +23,8 @@ namespace Endjin.FreeAgent.Client;
 /// <para>
 /// Action endpoints, such as <c>/transitions/...</c>, <c>mark_as_...</c>, <c>send_email</c> and
 /// <c>convert_...</c>, change state and are not idempotent, whatever their HTTP method. Their call sites
-/// pass <see cref="RetryMode.NonIdempotent"/>, and <see cref="ForRequest"/> then retries them only
+/// use <see cref="ClientBase.SendActionAsync"/>, which passes <see cref="RetryMode.NonIdempotent"/>, and
+/// <see cref="ForRequest"/> then retries them only
 /// after a 429, as for POST.
 /// </para>
 /// <para>

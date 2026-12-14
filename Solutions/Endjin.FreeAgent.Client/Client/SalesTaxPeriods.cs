@@ -34,6 +34,7 @@ namespace Endjin.FreeAgent.Client;
 public class SalesTaxPeriods
 {
     private readonly FreeAgentClient client;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SalesTaxPeriods"/> class.
@@ -43,6 +44,7 @@ public class SalesTaxPeriods
     public SalesTaxPeriods(FreeAgentClient client)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.cacheGeneration = this.client.GetCacheGeneration<SalesTaxPeriods>();
     }
 
     /// <summary>
@@ -154,10 +156,10 @@ public class SalesTaxPeriods
             SalesTaxPeriod = period,
         };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"),
             payload,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -205,10 +207,10 @@ public class SalesTaxPeriods
             SalesTaxPeriod = period,
         };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"),
             payload,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -243,7 +245,7 @@ public class SalesTaxPeriods
             throw new ArgumentException("Sales tax period ID cannot be null or whitespace.", nameof(id));
         }
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

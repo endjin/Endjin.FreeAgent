@@ -30,7 +30,6 @@ public class Properties
 {
     private const string PropertiesEndPoint = "v2/properties";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
     private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
@@ -41,8 +40,7 @@ public class Properties
     public Properties(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
-        this.cacheGeneration = new CacheGeneration(cache);
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Properties>(cache);
     }
 
     /// <summary>
@@ -58,18 +56,6 @@ public class Properties
     }
 
     /// <summary>
-    /// Invalidates all property-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// Expires every entry this instance has cached (individual items and lists), including any list
-    /// whose request was in flight, so queries made after a write return fresh data from the API.
-    /// </remarks>
-    private void InvalidateAllPropertiesCaches()
-    {
-        this.cacheGeneration.Invalidate();
-    }
-
-    /// <summary>
     /// Creates a new property in FreeAgent.
     /// </summary>
     /// <param name="property">The <see cref="Property"/> object containing the property details to create.</param>
@@ -81,20 +67,16 @@ public class Properties
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/properties to create a new property. The cache is invalidated
-    /// after a successful creation.
+    /// This method calls POST /v2/properties to create a new property.
     /// </remarks>
     public async Task<Property> CreateAsync(Property property, CancellationToken cancellationToken = default)
     {
         PropertyRoot root = new() { Property = property };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all property-related caches since the new property may be included in various cached queries
-        this.InvalidateAllPropertiesCaches();
 
         return result?.Property ?? throw new InvalidOperationException("Failed to deserialize property response.");
     }
@@ -118,7 +100,7 @@ public class Properties
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Property>? results))
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Property>? results))
         {
             List<PropertiesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<PropertiesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, PropertiesEndPoint), cancellationToken)
@@ -154,7 +136,7 @@ public class Properties
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (!this.cache.TryGetValue(cacheKey, out Property? results))
+        if (!this.cacheGeneration.TryGet(cacheKey, out Property? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
@@ -181,8 +163,7 @@ public class Properties
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/properties/{id} to update the property. The cache is
-    /// invalidated after a successful update.
+    /// This method calls PUT /v2/properties/{id} to update the property.
     /// </remarks>
     public async Task<Property> UpdateAsync(string id, Property property, CancellationToken cancellationToken = default)
     {
@@ -190,13 +171,10 @@ public class Properties
 
         PropertyRoot root = new() { Property = property };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all property-related caches since the updated property may be included in various cached queries
-        this.InvalidateAllPropertiesCaches();
 
         return result?.Property ?? throw new InvalidOperationException("Failed to deserialize property response.");
     }
@@ -210,16 +188,12 @@ public class Properties
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/properties/{id} to delete the property. The cache is
-    /// invalidated after successful deletion.
+    /// This method calls DELETE /v2/properties/{id} to delete the property.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all property-related caches since the deleted property may have been included in various cached queries
-        this.InvalidateAllPropertiesCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

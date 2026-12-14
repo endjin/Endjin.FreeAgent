@@ -24,7 +24,7 @@ public class BankFeeds
 {
     private const string BankFeedsEndPoint = "v2/bank_feeds";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -35,7 +35,7 @@ public class BankFeeds
     public BankFeeds(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<BankFeeds>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -55,14 +55,16 @@ public class BankFeeds
     {
         string cacheKey = BankFeedsEndPoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankFeed>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<BankFeed>? results))
         {
             List<BankFeedsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankFeedsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, BankFeedsEndPoint), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankFeeds ?? [])];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -89,7 +91,9 @@ public class BankFeeds
 
         string cacheKey = $"{BankFeedsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out BankFeed? results) || results is null)
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out BankFeed? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -98,7 +102,7 @@ public class BankFeeds
 
             // Throw before caching, so a response without a bank feed is not served from the cache.
             results = root?.BankFeed ?? throw new InvalidOperationException($"Bank feed with ID {id} not found.");
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results;

@@ -27,7 +27,7 @@ public class StockItems
 {
     private const string StockItemsEndPoint = "v2/stock_items";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -39,7 +39,7 @@ public class StockItems
     public StockItems(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient ?? throw new ArgumentNullException(nameof(freeAgentClient));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<StockItems>(cache ?? throw new ArgumentNullException(nameof(cache)));
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -63,7 +63,9 @@ public class StockItems
     {
         string cacheKey = string.IsNullOrEmpty(sort) ? StockItemsEndPoint : $"{StockItemsEndPoint}_{sort}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<StockItem>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<StockItem>? cached))
         {
             return cached!;
         }
@@ -80,7 +82,7 @@ public class StockItems
 
         IEnumerable<StockItem> items = root?.StockItems ?? [];
 
-        this.cache.Set(cacheKey, items, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, items, generation, this.cacheEntryOptions);
 
         return items;
     }
@@ -106,7 +108,9 @@ public class StockItems
 
         string cacheKey = $"{StockItemsEndPoint}/{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out StockItem? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out StockItem? cached))
         {
             return cached!;
         }
@@ -122,7 +126,7 @@ public class StockItems
             throw new InvalidOperationException($"Stock item {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, item, generation, this.cacheEntryOptions);
 
         return item;
     }

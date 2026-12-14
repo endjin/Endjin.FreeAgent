@@ -29,7 +29,7 @@ namespace Endjin.FreeAgent.Client;
 public class CapitalAssetTypes
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CapitalAssetTypes"/> class.
@@ -40,7 +40,7 @@ public class CapitalAssetTypes
     public CapitalAssetTypes(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<CapitalAssetTypes>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -60,7 +60,9 @@ public class CapitalAssetTypes
     {
         string cacheKey = "capital_asset_types_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<CapitalAssetType>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CapitalAssetType>? cached))
         {
             return cached!;
         }
@@ -71,7 +73,7 @@ public class CapitalAssetTypes
 
         IEnumerable<CapitalAssetType> types = root?.CapitalAssetTypes ?? [];
 
-        this.cache.Set(cacheKey, types, TimeSpan.FromHours(24));
+        this.cacheGeneration.Set(cacheKey, types, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 
         return types;
     }
@@ -133,16 +135,13 @@ public class CapitalAssetTypes
             CapitalAssetType = new CapitalAssetType { Name = name },
         };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"),
             payload,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache since we've added a new type
-        this.cache.Remove("capital_asset_types_all");
 
         return root?.CapitalAssetType ?? throw new InvalidOperationException("Response did not contain a capital asset type.");
     }
@@ -181,16 +180,13 @@ public class CapitalAssetTypes
             CapitalAssetType = new CapitalAssetType { Name = name },
         };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"),
             payload,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache since we've updated a type
-        this.cache.Remove("capital_asset_types_all");
 
         return root?.CapitalAssetType ?? throw new InvalidOperationException("Response did not contain a capital asset type.");
     }
@@ -217,10 +213,7 @@ public class CapitalAssetTypes
             throw new ArgumentException("Capital asset type ID cannot be null or whitespace.", nameof(id));
         }
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache since we've deleted a type
-        this.cache.Remove("capital_asset_types_all");
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

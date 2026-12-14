@@ -39,7 +39,7 @@ public class TrialBalances
     private const string OpeningBalancesEndpoint = "v2/accounting/trial_balance/summary/opening_balances";
 
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -51,7 +51,7 @@ public class TrialBalances
     public TrialBalances(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<TrialBalances>(cache ?? throw new ArgumentNullException(nameof(cache)));
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(15));
     }
 
@@ -109,7 +109,9 @@ public class TrialBalances
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
         string cacheKey = $"{TrialBalanceSummaryEndpoint}{queryString}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<TrialBalanceSummaryEntry>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TrialBalanceSummaryEntry>? cached))
         {
             return cached!;
         }
@@ -122,7 +124,7 @@ public class TrialBalances
 
         IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
 
-        this.cache.Set(cacheKey, entries, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, entries, generation, this.cacheEntryOptions);
 
         return entries;
     }
@@ -153,7 +155,9 @@ public class TrialBalances
     {
         string cacheKey = OpeningBalancesEndpoint;
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<TrialBalanceSummaryEntry>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TrialBalanceSummaryEntry>? cached))
         {
             return cached!;
         }
@@ -166,7 +170,7 @@ public class TrialBalances
 
         IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
 
-        this.cache.Set(cacheKey, entries, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, entries, generation, this.cacheEntryOptions);
 
         return entries;
     }

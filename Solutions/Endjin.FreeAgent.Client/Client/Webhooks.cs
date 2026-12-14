@@ -16,15 +16,16 @@ namespace Endjin.FreeAgent.Client;
 /// Webhooks enable integration and automation by pushing event notifications to specified URLs.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when webhooks are created, updated, or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="Webhook"/>
 public class Webhooks
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Webhooks"/> class.
@@ -35,7 +36,7 @@ public class Webhooks
     public Webhooks(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<Webhooks>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -51,8 +52,7 @@ public class Webhooks
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/webhooks to create a new webhook subscription. The cache is invalidated
-    /// to ensure subsequent queries return up-to-date data.
+    /// This method calls POST /v2/webhooks to create a new webhook subscription.
     /// </remarks>
     public async Task<Webhook> CreateAsync(Webhook webhook, CancellationToken cancellationToken = default)
     {
@@ -60,12 +60,10 @@ public class Webhooks
 
         WebhookRoot data = new() { Webhook = webhook };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
+            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"), data, cancellationToken)).ConfigureAwait(false);
 
         WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove("webhooks_all");
 
         return root?.Webhook ?? throw new InvalidOperationException("Failed to create webhook");
     }
@@ -86,7 +84,9 @@ public class Webhooks
     {
         string cacheKey = "webhooks_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<Webhook>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Webhook>? cached))
         {
             return cached!;
         }
@@ -98,7 +98,7 @@ public class Webhooks
 
         IEnumerable<Webhook> webhooks = root?.Webhooks ?? [];
 
-        this.cache.Set(cacheKey, webhooks, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, webhooks, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return webhooks;
     }
@@ -124,7 +124,9 @@ public class Webhooks
 
         string cacheKey = $"webhook_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out Webhook? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out Webhook? cached))
         {
             return cached!;
         }
@@ -140,7 +142,7 @@ public class Webhooks
             throw new InvalidOperationException($"Webhook {id} not found");
         }
 
-        this.cache.Set(cacheKey, webhook, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, webhook, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return webhook;
     }
@@ -160,8 +162,7 @@ public class Webhooks
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/webhooks/{id} to update the webhook. The cache entries for this
-    /// webhook and all webhook queries are invalidated after a successful update.
+    /// This method calls PUT /v2/webhooks/{id} to update the webhook.
     /// </remarks>
     public async Task<Webhook> UpdateAsync(string id, Webhook webhook, CancellationToken cancellationToken = default)
     {
@@ -170,12 +171,9 @@ public class Webhooks
 
         WebhookRoot data = new() { Webhook = webhook };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
         WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"webhook_{id}");
-        this.cache.Remove("webhooks_all");
 
         return root?.Webhook ?? throw new InvalidOperationException("Failed to update webhook");
     }
@@ -189,16 +187,12 @@ public class Webhooks
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/webhooks/{id} to delete the webhook subscription. The cache entries
-    /// for this webhook and all webhook queries are invalidated after successful deletion.
+    /// This method calls DELETE /v2/webhooks/{id} to delete the webhook subscription.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"webhook_{id}");
-        this.cache.Remove("webhooks_all");
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

@@ -3,254 +3,149 @@
 // </copyright>
 
 using System.Reflection;
-using System.Reflection.Emit;
-using System.Text.RegularExpressions;
 
 namespace Endjin.FreeAgent.Client.Tests;
 
 /// <summary>
-/// Checks, by reading the client's IL, that every request to a FreeAgent action endpoint is sent with
-/// <see cref="RetryMode.NonIdempotent"/>, so it is retried only after a 429.
+/// Checks, by reading the client's IL, that every request to a FreeAgent action endpoint is sent through
+/// <see cref="ClientBase.SendActionAsync"/> or <see cref="ClientBase.SendActionJsonAsync{TBody}"/>, which
+/// send it with <see cref="RetryMode.NonIdempotent"/>, so it is retried only after a 429.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Action endpoints (<c>/transitions/...</c>, <c>mark_as_...</c>, <c>send_email</c>, <c>duplicate</c>,
-/// <c>direct_debit</c>, <c>convert_...</c> and the timeslip <c>timer</c>) change state each time they are
+/// <c>direct_debit</c>, <c>convert_to_...</c> and the timeslip <c>timer</c>) change state each time they are
 /// called. A PUT or GET to one of them must not get the retry rules for its method, because after a 5xx
 /// or a transport failure the server may already have acted.
 /// </para>
 /// <para>
-/// The test reads the IL of every method in the client assembly, including the state machines of async
-/// methods. A method that loads a string literal naming an action endpoint must send every request it
-/// makes through a <see cref="ClientBase"/> helper overload that takes a <see cref="RetryMode"/>, and the
-/// last integer constant loaded before that call (the <see cref="RetryMode"/> argument, as the
-/// cancellation token that follows it is not a constant) must be <see cref="RetryMode.NonIdempotent"/>.
+/// Resource classes cannot choose a <see cref="RetryMode"/>: the only <see cref="ClientBase"/> methods that
+/// send with <see cref="RetryMode.NonIdempotent"/> are the two action helpers, and no other non-private
+/// member takes a <see cref="RetryMode"/>. So the test only has to show that action paths go to the helpers.
+/// </para>
+/// <para>
+/// For each public method of each resource class, the test follows everything the method runs (its async
+/// state machine, lambdas, and the private and public methods it calls, transitively). It collects the
+/// strings those methods use: literals, including the pieces of interpolated strings, and the values of
+/// the string fields they read, whether static (as initialized) or instance (as assigned by a constructor).
+/// If any string contains an action fragment anywhere, the method must send through an action helper and
+/// through no other <see cref="ClientBase"/> send method.
 /// </para>
 /// </remarks>
 [TestClass]
 public class ActionEndpointRetryConventionTests
 {
     /// <summary>
-    /// The number of requests to action endpoints in the client. Update it when an action is added or removed.
+    /// The number of public methods that call action endpoints. Update it when an action is added or removed.
     /// </summary>
-    private const int ExpectedActionRequestCount = 36;
+    private const int ExpectedActionMethodCount = 36;
 
-    private const BindingFlags AllDeclared =
-        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    /// <summary>
+    /// Fragments that appear in action endpoint paths and in no resource path.
+    /// </summary>
+    private static readonly string[] ActionFragments =
+        ["/transitions/", "/mark_as_", "convert_to_", "send_email", "/duplicate", "direct_debit", "/timer"];
 
-    private static readonly string[] PipelineMethodNames =
-        ["SendAsync", "GetAsync", "PostAsync", "PutAsync", "DeleteAsync", "PostJsonAsync", "PutJsonAsync"];
+    private static readonly string[] ActionHelperNames = [nameof(ClientBase.SendActionAsync), nameof(ClientBase.SendActionJsonAsync)];
 
-    private static readonly Regex ActionEndpointLiteral = new(
-        @"/transitions/|/mark_as_\w+$|/send_email$|/duplicate$|/direct_debit$|/timer$|/convert_\w+$",
-        RegexOptions.CultureInvariant);
-
-    private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
-        .GetFields(BindingFlags.Public | BindingFlags.Static)
-        .Select(field => (OpCode)field.GetValue(null)!)
-        .ToDictionary(opCode => opCode.Value);
+    private static readonly string[] OtherSendNames = ["SendAsync", "GetAsync", "PostAsync", "PutAsync", "DeleteAsync", "PostJsonAsync", "PutJsonAsync"];
 
     [TestMethod]
-    public void RequestsToActionEndpoints_AreSentAsNonIdempotent()
+    public void RequestsToActionEndpoints_AreSentThroughTheActionHelpers()
     {
         // Arrange
-        List<ActionRequest> requests = FindActionRequests(typeof(FreeAgentClient).Assembly);
+        List<ResourceMethod> methods = [.. ResourceMethods()];
+        List<ResourceMethod> actionMethods = [.. methods.Where(m => m.ActionPaths.Count > 0)];
 
         // Act
-        List<string> failures = [.. requests
-            .Where(r => r.RetryMode != RetryMode.NonIdempotent)
-            .Select(r => $"{r.Caller}: {r.Called} for {string.Join(", ", r.Paths)} ({(r.RetryMode is null ? "no RetryMode argument" : $"RetryMode.{r.RetryMode}")})")
+        List<string> failures = [.. actionMethods
+            .Where(m => m.ActionHelperCalls.Count == 0 || m.OtherSendCalls.Count > 0)
+            .Select(m => $"{m.Name} sends {string.Join(", ", m.ActionPaths)} with {(m.OtherSendCalls.Count > 0 ? string.Join(", ", m.OtherSendCalls) : "no action helper")}")
             .Order()];
 
         // Assert
-        requests.Count.ShouldBe(
-            ExpectedActionRequestCount,
-            $"Requests to action endpoints found:{Environment.NewLine}{string.Join(Environment.NewLine, requests.Select(r => $"{r.Caller}: {string.Join(", ", r.Paths)}").Order())}");
         failures.ShouldBeEmpty(
-            $"These requests to action endpoints are not sent with RetryMode.NonIdempotent:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+            $"These methods send requests to action endpoints without ClientBase.SendActionAsync or SendActionJsonAsync:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+        actionMethods.Count.ShouldBe(
+            ExpectedActionMethodCount,
+            $"Methods that call action endpoints:{Environment.NewLine}{string.Join(Environment.NewLine, actionMethods.Select(m => $"{m.Name}: {string.Join(", ", m.ActionPaths)}").Order())}");
     }
 
     [TestMethod]
-    public void ActionEndpointPattern_MatchesActionsButNotResources()
+    public void ActionHelpers_AreUsedOnlyForActionEndpoints()
     {
-        // Assert: guards the pattern the convention test relies on.
-        ActionEndpointLiteral.IsMatch("/transitions/convert_to_invoice").ShouldBeTrue();
-        ActionEndpointLiteral.IsMatch("/mark_as_unpaid").ShouldBeTrue();
-        ActionEndpointLiteral.IsMatch("/send_email").ShouldBeTrue();
-        ActionEndpointLiteral.IsMatch("/timer").ShouldBeTrue();
-        ActionEndpointLiteral.IsMatch("v2/invoices").ShouldBeFalse();
-        ActionEndpointLiteral.IsMatch("/pdf").ShouldBeFalse();
-        ActionEndpointLiteral.IsMatch("/timeline").ShouldBeFalse();
+        // Act: the helpers turn off retries after a 5xx, so a resource request sent through them loses that protection.
+        List<string> misuses = [.. ResourceMethods()
+            .Where(m => m.ActionHelperCalls.Count > 0 && m.ActionPaths.Count == 0)
+            .Select(m => m.Name)
+            .Order()];
+
+        // Assert
+        misuses.ShouldBeEmpty($"These methods send through an action helper but use no action path:{Environment.NewLine}{string.Join(Environment.NewLine, misuses)}");
     }
 
-    private static List<ActionRequest> FindActionRequests(Assembly assembly)
+    [TestMethod]
+    public void ClientBase_NoNonPrivateMemberTakesARetryMode()
     {
-        List<ActionRequest> requests = [];
+        // Act: a RetryMode parameter would let a call site pass a stale or wrong mode.
+        List<string> members = [.. typeof(ClientBase)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(m => !m.IsPrivate && m.GetParameters().Any(p => p.ParameterType == typeof(RetryMode)))
+            .Select(m => m.ToString()!)];
 
-        foreach (Type type in assembly.GetTypes())
+        // Assert
+        members.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    [DataRow("/v2/invoices/1/transitions/mark_as_sent")]
+    [DataRow("/v2/vat_returns/2024-03-31/mark_as_filed")]
+    [DataRow("/payments/2024-04-30/mark_as_")]
+    [DataRow("/v2/estimates/1/transitions/convert_to_invoice")]
+    [DataRow("/v2/invoices/1/send_email")]
+    [DataRow("/v2/estimates/1/duplicate")]
+    [DataRow("/v2/invoices/1/direct_debit")]
+    [DataRow("/v2/timeslips/1/timer")]
+    public void ActionFragments_MatchActionPaths(string path)
+    {
+        // Assert: guards the fragments the convention test relies on.
+        IsActionPath(path).ShouldBeTrue();
+    }
+
+    [TestMethod]
+    [DataRow("v2/invoices")]
+    [DataRow("/v2/invoices/1/pdf")]
+    [DataRow("v2/invoices/timeline")]
+    [DataRow("/v2/timeslips")]
+    [DataRow("/v2/bank_transactions/statement")]
+    public void ActionFragments_DoNotMatchResourcePaths(string path)
+    {
+        // Assert
+        IsActionPath(path).ShouldBeFalse();
+    }
+
+    private static bool IsActionPath(string value) => ActionFragments.Any(fragment => value.Contains(fragment, StringComparison.Ordinal));
+
+    private static IEnumerable<ResourceMethod> ResourceMethods()
+    {
+        foreach (Type type in ClientIl.ResourceTypes)
         {
-            if (type == typeof(ClientBase) || typeof(ClientBase).IsAssignableFrom(type))
+            foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
-                continue;
+                // ClientBase holds the pipeline and CacheGeneration the cache; neither builds paths.
+                HashSet<MethodBase> reached = ClientIl.Reachable(method, typeof(ClientBase), typeof(CacheGeneration));
+
+                List<string> actionPaths = [.. reached.SelectMany(ClientIl.Strings).Where(IsActionPath).Distinct().Order()];
+                List<MethodBase> sends = [.. reached.SelectMany(ClientIl.Calls).Where(c => c.DeclaringType == typeof(ClientBase))];
+
+                yield return new ResourceMethod(
+                    $"{type.Name}.{method.Name}",
+                    actionPaths,
+                    [.. sends.Where(c => ActionHelperNames.Contains(c.Name)).Select(c => c.Name)],
+                    [.. sends.Where(c => OtherSendNames.Contains(c.Name)).Select(c => c.Name).Distinct()]);
             }
-
-            IEnumerable<MethodBase> methods = [.. type.GetMethods(AllDeclared), .. type.GetConstructors(AllDeclared)];
-            foreach (MethodBase method in methods)
-            {
-                List<string> paths = [];
-                List<(MethodInfo Called, int? LastConstant)> pipelineCalls = [];
-                int? lastConstant = null;
-
-                foreach ((OpCode opCode, int operand, bool hasIntOperand) in Instructions(method))
-                {
-                    if (opCode.OperandType == OperandType.InlineString)
-                    {
-                        string literal = method.Module.ResolveString(operand);
-                        if (ActionEndpointLiteral.IsMatch(literal))
-                        {
-                            paths.Add(literal);
-                        }
-                    }
-                    else if (TryGetIntConstant(opCode, operand, hasIntOperand, out int constant))
-                    {
-                        lastConstant = constant;
-                    }
-                    else if (opCode.OperandType == OperandType.InlineMethod
-                        && ResolveMethod(method, operand) is MethodInfo called
-                        && IsPipelineMethod(called))
-                    {
-                        pipelineCalls.Add((called, lastConstant));
-                    }
-                }
-
-                if (paths.Count == 0)
-                {
-                    continue;
-                }
-
-                foreach ((MethodInfo called, int? constant) in pipelineCalls)
-                {
-                    bool takesRetryMode = called.GetParameters().Any(p => p.ParameterType == typeof(RetryMode));
-                    requests.Add(new ActionRequest(
-                        OuterTypeName(type) + "." + CallerName(method),
-                        called.Name,
-                        paths,
-                        takesRetryMode ? (RetryMode?)constant : null));
-                }
-            }
-        }
-
-        return requests;
-    }
-
-    private static bool IsPipelineMethod(MethodInfo method) =>
-        method.DeclaringType == typeof(ClientBase) && PipelineMethodNames.Contains(method.Name);
-
-    private static MethodBase? ResolveMethod(MethodBase method, int token)
-    {
-        Type[]? typeArguments = method.DeclaringType is { IsGenericType: true } declaringType ? declaringType.GetGenericArguments() : null;
-        Type[]? methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
-
-        try
-        {
-            return method.Module.ResolveMethod(token, typeArguments, methodArguments);
-        }
-        catch (ArgumentException)
-        {
-            return null;
         }
     }
 
-    private static bool TryGetIntConstant(OpCode opCode, int operand, bool hasIntOperand, out int value)
-    {
-        if (opCode == OpCodes.Ldc_I4_M1)
-        {
-            value = -1;
-            return true;
-        }
-
-        if (opCode.Value >= OpCodes.Ldc_I4_0.Value && opCode.Value <= OpCodes.Ldc_I4_8.Value)
-        {
-            value = opCode.Value - OpCodes.Ldc_I4_0.Value;
-            return true;
-        }
-
-        if ((opCode == OpCodes.Ldc_I4 || opCode == OpCodes.Ldc_I4_S) && hasIntOperand)
-        {
-            value = operand;
-            return true;
-        }
-
-        value = 0;
-        return false;
-    }
-
-    /// <summary>
-    /// Walks a method's IL, returning each instruction's opcode and, for instructions with an integer or
-    /// token operand, that operand.
-    /// </summary>
-    private static IEnumerable<(OpCode OpCode, int Operand, bool HasIntOperand)> Instructions(MethodBase method)
-    {
-        byte[]? il = method.GetMethodBody()?.GetILAsByteArray();
-        if (il is null)
-        {
-            yield break;
-        }
-
-        int position = 0;
-        while (position < il.Length)
-        {
-            short value = il[position++];
-            if (value == 0xFE)
-            {
-                value = (short)(0xFE00 | il[position++]);
-            }
-
-            OpCode opCode = OpCodesByValue[value];
-            int operandSize = OperandSize(opCode, il, position);
-
-            (int operand, bool hasIntOperand) = operandSize switch
-            {
-                1 when opCode.OperandType == OperandType.ShortInlineI => ((int)(sbyte)il[position], true),
-                4 when opCode.OperandType != OperandType.InlineSwitch => (BitConverter.ToInt32(il, position), true),
-                _ => (0, false),
-            };
-
-            yield return (opCode, operand, hasIntOperand);
-            position += operandSize;
-        }
-    }
-
-    private static int OperandSize(OpCode opCode, byte[] il, int position) => opCode.OperandType switch
-    {
-        OperandType.InlineNone => 0,
-        OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
-        OperandType.InlineVar => 2,
-        OperandType.InlineI8 or OperandType.InlineR => 8,
-        OperandType.InlineSwitch => 4 + (4 * BitConverter.ToInt32(il, position)),
-        _ => 4,
-    };
-
-    private static string CallerName(MethodBase method)
-    {
-        // An async method's body is in MoveNext on a nested type named "<MethodName>d__N".
-        if (method.Name == "MoveNext" && method.DeclaringType is { Name: string stateMachine } && stateMachine.StartsWith('<'))
-        {
-            return stateMachine[1..stateMachine.IndexOf('>')];
-        }
-
-        return method.Name;
-    }
-
-    private static string OuterTypeName(Type type)
-    {
-        while (type.DeclaringType is not null)
-        {
-            type = type.DeclaringType;
-        }
-
-        return type.Name;
-    }
-
-    private sealed record ActionRequest(string Caller, string Called, List<string> Paths, RetryMode? RetryMode);
+    private sealed record ResourceMethod(string Name, List<string> ActionPaths, List<string> ActionHelperCalls, List<string> OtherSendCalls);
 }

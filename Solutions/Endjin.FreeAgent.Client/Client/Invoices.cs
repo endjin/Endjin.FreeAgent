@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// Overdue, Paid, Overpaid, Refunded, Written-off, Part written-off) and can be associated with contacts and projects.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when invoices are updated, deleted, or when status changes occur.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="Invoice"/>
@@ -30,7 +31,7 @@ public class Invoices
 {
     private const string InvoicesEndPoint = "v2/invoices";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -41,7 +42,7 @@ public class Invoices
     public Invoices(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Invoices>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -64,9 +65,9 @@ public class Invoices
     {
         InvoiceRoot root = new() { Invoice = invoice };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, InvoicesEndPoint),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -135,14 +136,16 @@ public class Invoices
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{InvoicesEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Invoice>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -195,14 +198,16 @@ public class Invoices
     {
         string cacheKey = $"{InvoicesEndPoint}/contact/{contactUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Invoice>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -226,14 +231,16 @@ public class Invoices
     {
         string cacheKey = $"{InvoicesEndPoint}/project/{projectUri}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Invoice>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -260,14 +267,16 @@ public class Invoices
 
         string cacheKey = $"{InvoicesEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Invoice? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Invoice? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Invoice;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Invoice with ID {id} not found.");
@@ -287,8 +296,7 @@ public class Invoices
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/invoices/{id} to update the invoice. The cache entry for this invoice
-    /// is invalidated after a successful update.
+    /// This method calls PUT /v2/invoices/{id} to update the invoice.
     /// </remarks>
     public async Task<Invoice> UpdateAsync(string id, Invoice invoice, CancellationToken cancellationToken = default)
     {
@@ -296,15 +304,11 @@ public class Invoices
 
         InvoiceRoot root = new() { Invoice = invoice };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache for this invoice
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return result?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -318,18 +322,14 @@ public class Invoices
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/invoices/{id} to delete the invoice. The cache entry for this invoice
-    /// is invalidated after successful deletion. Only invoices in draft status can be deleted.
+    /// This method calls DELETE /v2/invoices/{id} to delete the invoice. Only invoices in draft status
+    /// can be deleted.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -347,7 +347,7 @@ public class Invoices
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/invoices/{id}/send_email to send the invoice. The invoice status is
-    /// automatically changed to "sent". The cache entry for this invoice is invalidated.
+    /// automatically changed to "sent".
     /// </remarks>
     public async Task<Invoice> SendEmailAsync(string id, InvoiceEmail email, CancellationToken cancellationToken = default)
     {
@@ -358,15 +358,12 @@ public class Invoices
             Invoice = new InvoiceEmailWrapper { Email = email }
         };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionJsonAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            emailRoot, cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -386,21 +383,17 @@ public class Invoices
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_sent to manually mark the invoice as sent without
     /// actually emailing it. The invoice status changes to Open and the SentAt timestamp is set.
-    /// The cache entry for this invoice is invalidated.
     /// </remarks>
     public async Task<Invoice> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -419,21 +412,18 @@ public class Invoices
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_cancelled to cancel a scheduled invoice,
-    /// returning it to Draft status for further editing or deletion. The cache entry for this invoice is invalidated.
+    /// returning it to Draft status for further editing or deletion.
     /// </remarks>
     public async Task<Invoice> MarkAsCancelledAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_cancelled"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -452,21 +442,17 @@ public class Invoices
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_scheduled to schedule the invoice for later sending.
-    /// The cache entry for this invoice is invalidated.
     /// </remarks>
     public async Task<Invoice> MarkAsScheduledAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_scheduled"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -485,21 +471,18 @@ public class Invoices
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_draft to return the invoice to draft status, allowing
-    /// further editing. The cache entry for this invoice is invalidated.
+    /// further editing.
     /// </remarks>
     public async Task<Invoice> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -558,9 +541,10 @@ public class Invoices
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -582,21 +566,17 @@ public class Invoices
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/convert_to_credit_note to convert a draft invoice
     /// with negative values to a credit note. The invoice must be in draft status and have a negative total.
-    /// The cache entry for this invoice is invalidated.
     /// </remarks>
     public async Task<Invoice> ConvertToCreditNoteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_credit_note"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{InvoicesEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -617,9 +597,10 @@ public class Invoices
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/direct_debit"),
-            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>

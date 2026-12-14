@@ -31,7 +31,7 @@ namespace Endjin.FreeAgent.Client;
 public class EcMossSalesTaxRates
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EcMossSalesTaxRates"/> class.
@@ -42,7 +42,7 @@ public class EcMossSalesTaxRates
     public EcMossSalesTaxRates(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<EcMossSalesTaxRates>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -73,7 +73,9 @@ public class EcMossSalesTaxRates
         string dateString = date.ToString("yyyy-MM-dd");
         string cacheKey = $"ec_moss_sales_tax_rates_{country}_{dateString}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<EcMossSalesTaxRate>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<EcMossSalesTaxRate>? cached))
         {
             return cached!;
         }
@@ -86,7 +88,7 @@ public class EcMossSalesTaxRates
 
         IEnumerable<EcMossSalesTaxRate> rates = root?.SalesTaxRates ?? [];
 
-        this.cache.Set(cacheKey, rates, TimeSpan.FromHours(24));
+        this.cacheGeneration.Set(cacheKey, rates, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 
         return rates;
     }

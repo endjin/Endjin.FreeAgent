@@ -26,7 +26,7 @@ namespace Endjin.FreeAgent.Client;
 public class BalanceSheetReports
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BalanceSheetReports"/> class.
@@ -37,7 +37,7 @@ public class BalanceSheetReports
     public BalanceSheetReports(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<BalanceSheetReports>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -76,7 +76,9 @@ public class BalanceSheetReports
 
         string cacheKey = $"balance_sheet_{asAtDate?.ToString("yyyy-MM-dd") ?? "current"}";
 
-        if (this.cache.TryGetValue(cacheKey, out BalanceSheet? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out BalanceSheet? cached))
         {
             return cached!;
         }
@@ -86,7 +88,7 @@ public class BalanceSheetReports
         BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         BalanceSheet? balanceSheet = (root?.BalanceSheet) ?? throw new InvalidOperationException("Failed to retrieve balance sheet");
 
-        this.cache.Set(cacheKey, balanceSheet, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, balanceSheet, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return balanceSheet;
     }
@@ -115,7 +117,9 @@ public class BalanceSheetReports
         string url = "/v2/accounting/balance_sheet/opening_balances";
         string cacheKey = "balance_sheet_opening_balances";
 
-        if (this.cache.TryGetValue(cacheKey, out BalanceSheet? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out BalanceSheet? cached))
         {
             return cached!;
         }
@@ -125,7 +129,7 @@ public class BalanceSheetReports
         BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         BalanceSheet? balanceSheet = (root?.BalanceSheet) ?? throw new InvalidOperationException("Failed to retrieve opening balances");
 
-        this.cache.Set(cacheKey, balanceSheet, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, balanceSheet, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return balanceSheet;
     }

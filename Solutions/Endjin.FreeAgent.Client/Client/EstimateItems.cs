@@ -29,6 +29,7 @@ public class EstimateItems
 {
     private const string EstimateItemsEndPoint = "v2/estimate_items";
     private readonly FreeAgentClient freeAgentClient;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EstimateItems"/> class.
@@ -37,6 +38,7 @@ public class EstimateItems
     public EstimateItems(FreeAgentClient freeAgentClient)
     {
         this.freeAgentClient = freeAgentClient;
+        this.cacheGeneration = freeAgentClient.GetCacheGeneration<EstimateItems>();
     }
 
     /// <summary>
@@ -58,9 +60,9 @@ public class EstimateItems
     {
         EstimateItemRoot root = new() { EstimateItem = item };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, EstimateItemsEndPoint),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -89,9 +91,9 @@ public class EstimateItems
 
         EstimateItemRoot root = new() { EstimateItem = item };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -114,7 +116,7 @@ public class EstimateItems
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

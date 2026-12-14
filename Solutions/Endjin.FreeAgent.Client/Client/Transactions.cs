@@ -30,7 +30,7 @@ public class Transactions
 {
     private const string TransactionsEndPoint = "v2/accounting/transactions";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -42,7 +42,7 @@ public class Transactions
     public Transactions(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient ?? throw new ArgumentNullException(nameof(freeAgentClient));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Transactions>(cache ?? throw new ArgumentNullException(nameof(cache)));
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -98,14 +98,16 @@ public class Transactions
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
         string cacheKey = $"{TransactionsEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Transaction>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Transaction>? results))
         {
             List<TransactionsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TransactionsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{TransactionsEndPoint}{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Transactions ?? [])];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -132,7 +134,9 @@ public class Transactions
 
         string cacheKey = $"{TransactionsEndPoint}/{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out Transaction? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out Transaction? cached))
         {
             return cached!;
         }
@@ -149,7 +153,7 @@ public class Transactions
             throw new InvalidOperationException($"Transaction {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, item, generation, this.cacheEntryOptions);
 
         return item;
     }

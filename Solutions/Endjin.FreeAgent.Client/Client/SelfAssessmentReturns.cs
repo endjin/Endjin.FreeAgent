@@ -22,8 +22,9 @@ namespace Endjin.FreeAgent.Client;
 /// period end date (typically 5 April) rather than a numeric ID.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when return or payment status changes.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="SelfAssessmentReturn"/>
@@ -32,7 +33,7 @@ namespace Endjin.FreeAgent.Client;
 public class SelfAssessmentReturns
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SelfAssessmentReturns"/> class.
@@ -43,7 +44,7 @@ public class SelfAssessmentReturns
     public SelfAssessmentReturns(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<SelfAssessmentReturns>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -68,7 +69,9 @@ public class SelfAssessmentReturns
         string url = $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns";
         string cacheKey = $"self_assessment_returns_{userId}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<SelfAssessmentReturn>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<SelfAssessmentReturn>? cached))
         {
             return cached!;
         }
@@ -79,7 +82,7 @@ public class SelfAssessmentReturns
 
         IEnumerable<SelfAssessmentReturn> returns = root?.SelfAssessmentReturns ?? [];
 
-        this.cache.Set(cacheKey, returns, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, returns, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return returns;
     }
@@ -107,7 +110,9 @@ public class SelfAssessmentReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string cacheKey = $"self_assessment_return_{userId}_{periodEndsOnFormatted}";
 
-        if (this.cache.TryGetValue(cacheKey, out SelfAssessmentReturn? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out SelfAssessmentReturn? cached))
         {
             return cached!;
         }
@@ -123,7 +128,7 @@ public class SelfAssessmentReturns
             throw new InvalidOperationException($"Self assessment return for user {userId} with period ending {periodEndsOnFormatted} not found");
         }
 
-        this.cache.Set(cacheKey, taxReturn, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, taxReturn, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return taxReturn;
     }
@@ -142,8 +147,8 @@ public class SelfAssessmentReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_filed
-    /// and invalidates the cache entries for the return. Use this operation to mark returns that were
+    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_filed.
+    /// Use this operation to mark returns that were
     /// submitted to HMRC outside of FreeAgent (e.g., paper submissions or third-party software).
     /// </remarks>
     public async Task<SelfAssessmentReturn> MarkAsFiledAsync(string userId, DateOnly periodEndsOn, CancellationToken cancellationToken = default)
@@ -152,13 +157,12 @@ public class SelfAssessmentReturns
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_filed"),
-            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateCache(userId, periodEndsOnFormatted);
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark self assessment return as filed");
     }
@@ -177,8 +181,8 @@ public class SelfAssessmentReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_unfiled
-    /// and invalidates the cache entries for the return. Use this operation to reverse a manually
+    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_unfiled.
+    /// Use this operation to reverse a manually
     /// marked filed status if the return was incorrectly marked.
     /// </remarks>
     public async Task<SelfAssessmentReturn> MarkAsUnfiledAsync(string userId, DateOnly periodEndsOn, CancellationToken cancellationToken = default)
@@ -187,13 +191,12 @@ public class SelfAssessmentReturns
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateCache(userId, periodEndsOnFormatted);
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark self assessment return as unfiled");
     }
@@ -213,8 +216,9 @@ public class SelfAssessmentReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_paid
-    /// and invalidates the cache entries for the return. Use this operation to record that a tax payment
+    /// This method calls PUT
+    /// /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_paid.
+    /// Use this operation to record that a tax payment
     /// has been made to HMRC.
     /// </remarks>
     public async Task<SelfAssessmentReturn> MarkPaymentAsPaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate, CancellationToken cancellationToken = default)
@@ -224,13 +228,12 @@ public class SelfAssessmentReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_paid"),
-            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateCache(userId, periodEndsOnFormatted);
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark payment as paid");
     }
@@ -250,8 +253,9 @@ public class SelfAssessmentReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid
-    /// and invalidates the cache entries for the return. Use this operation to reverse a previously
+    /// This method calls PUT
+    /// /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid.
+    /// Use this operation to reverse a previously
     /// marked payment if it was incorrectly recorded.
     /// </remarks>
     public async Task<SelfAssessmentReturn> MarkPaymentAsUnpaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate, CancellationToken cancellationToken = default)
@@ -261,25 +265,13 @@ public class SelfAssessmentReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_unpaid"),
-            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-        this.InvalidateCache(userId, periodEndsOnFormatted);
-
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark payment as unpaid");
-    }
-
-    /// <summary>
-    /// Invalidates cached data for a specific self assessment return.
-    /// </summary>
-    /// <param name="userId">The user ID who owns the self assessment return.</param>
-    /// <param name="periodEndsOnFormatted">The formatted period end date string.</param>
-    private void InvalidateCache(string userId, string periodEndsOnFormatted)
-    {
-        this.cache.Remove($"self_assessment_return_{userId}_{periodEndsOnFormatted}");
-        this.cache.Remove($"self_assessment_returns_{userId}");
     }
 }

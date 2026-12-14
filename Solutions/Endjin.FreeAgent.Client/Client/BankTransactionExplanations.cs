@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// bank reconciliation and maintaining accurate financial records.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when explanations are updated or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
+/// those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="BankTransactionExplanation"/>
@@ -28,7 +29,7 @@ public class BankTransactionExplanations
 {
     private const string BankTransactionExplanationsEndPoint = "v2/bank_transaction_explanations";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -39,7 +40,7 @@ public class BankTransactionExplanations
     public BankTransactionExplanations(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<BankTransactionExplanations>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -63,8 +64,8 @@ public class BankTransactionExplanations
     {
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, BankTransactionExplanationsEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, BankTransactionExplanationsEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         BankTransactionExplanationRoot? result = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -134,14 +135,16 @@ public class BankTransactionExplanations
         string queryString = queryParams.Count > 0 ? "?" + string.Join("&", queryParams) : "";
         string cacheKey = $"{BankTransactionExplanationsEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankTransactionExplanation>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<BankTransactionExplanation>? results))
         {
             List<BankTransactionExplanationsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankTransactionExplanationsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankTransactionExplanations)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -168,7 +171,9 @@ public class BankTransactionExplanations
 
         string cacheKey = $"{BankTransactionExplanationsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out BankTransactionExplanation? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out BankTransactionExplanation? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -176,7 +181,7 @@ public class BankTransactionExplanations
             BankTransactionExplanationRoot? root = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.BankTransactionExplanation;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Bank transaction explanation with ID {id} not found.");
@@ -196,8 +201,7 @@ public class BankTransactionExplanations
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/bank_transaction_explanations/{id} to update the explanation. The cache entry
-    /// for this explanation is invalidated after a successful update.
+    /// This method calls PUT /v2/bank_transaction_explanations/{id} to update the explanation.
     /// </remarks>
     public async Task<BankTransactionExplanation> UpdateAsync(string id, BankTransactionExplanation explanation, CancellationToken cancellationToken = default)
     {
@@ -205,14 +209,10 @@ public class BankTransactionExplanations
 
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         BankTransactionExplanationRoot? result = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache for this explanation
-        string cacheKey = $"{BankTransactionExplanationsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
 
         return result?.BankTransactionExplanation ?? throw new InvalidOperationException("Failed to deserialize bank transaction explanation response.");
     }
@@ -227,17 +227,13 @@ public class BankTransactionExplanations
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/bank_transaction_explanations/{id} to delete the explanation, effectively
-    /// un-reconciling the bank transaction. The cache entry for this explanation is invalidated after successful deletion.
+    /// un-reconciling the bank transaction.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{BankTransactionExplanationsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

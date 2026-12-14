@@ -33,7 +33,7 @@ public class EstimateSettings
     private const string DefaultAdditionalTextEndpoint = "/v2/estimates/default_additional_text";
 
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EstimateSettings"/> class.
@@ -44,7 +44,7 @@ public class EstimateSettings
     public EstimateSettings(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<EstimateSettings>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -64,7 +64,9 @@ public class EstimateSettings
     {
         string cacheKey = $"estimate_default_text";
 
-        if (this.cache.TryGetValue(cacheKey, out EstimateDefaultAdditionalText? cachedResult))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out EstimateDefaultAdditionalText? cachedResult))
         {
             return cachedResult!;
         }
@@ -75,7 +77,7 @@ public class EstimateSettings
 
         EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
 
-        this.cache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, result, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return result;
     }
@@ -99,15 +101,11 @@ public class EstimateSettings
         EstimateDefaultAdditionalText textObject = new() { Text = text };
         EstimateDefaultAdditionalTextRoot wrapper = new() { Estimate = textObject };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken)).ConfigureAwait(false);
 
         EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
-
-        // Invalidate cache
-        string cacheKey = $"estimate_default_text";
-        this.cache.Remove(cacheKey);
 
         return result;
     }
@@ -124,10 +122,6 @@ public class EstimateSettings
     /// </remarks>
     public async Task DeleteDefaultAdditionalTextAsync(CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"estimate_default_text";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken)).ConfigureAwait(false);
     }
 }

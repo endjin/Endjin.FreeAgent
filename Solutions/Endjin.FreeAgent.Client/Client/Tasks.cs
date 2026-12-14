@@ -18,7 +18,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving tasks for projects.
-/// Every successful write (create, update and delete) invalidates all cached task queries.
+/// Every write (create, update and delete), whether it succeeds or fails, invalidates all cached task
+/// queries and those of the related classes the write changes.
 /// </para>
 /// </remarks>
 /// <seealso cref="TaskItem"/>
@@ -28,7 +29,6 @@ public class Tasks
 {
     private const string TasksEndPoint = "v2/tasks";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
     private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
@@ -39,8 +39,7 @@ public class Tasks
     public Tasks(FreeAgentClient client, IMemoryCache cache)
     {
         this.freeAgentClient = client;
-        this.cache = cache;
-        this.cacheGeneration = new CacheGeneration(cache);
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Tasks>(cache);
     }
 
     /// <summary>
@@ -53,18 +52,6 @@ public class Tasks
     private void SetCache<T>(string key, T value, CancellationToken generation)
     {
         this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
-    /// Invalidates all task-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// Expires every entry this instance has cached (individual items and lists), including any list
-    /// whose request was in flight, so queries made after a write return fresh data from the API.
-    /// </remarks>
-    private void InvalidateAllTasksCaches()
-    {
-        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -81,8 +68,7 @@ public class Tasks
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/tasks?project={projectId} to create a new task. The project ID is extracted
-    /// from the TaskItem.Project property. All cached task queries are invalidated after a successful create,
-    /// so a list read afterwards includes the new task.
+    /// from the TaskItem.Project property.
     /// </remarks>
     public async Task<TaskItem> CreateAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
@@ -93,9 +79,7 @@ public class Tasks
 
         TaskRoot root = new() { TaskItem = taskItem };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={Uri.EscapeDataString(projectId)}"), root, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllTasksCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={Uri.EscapeDataString(projectId)}"), root, cancellationToken)).ConfigureAwait(false);
 
         TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -125,7 +109,7 @@ public class Tasks
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (this.cache.TryGetValue(cacheKey, out TaskItem? cached))
+        if (this.cacheGeneration.TryGet(cacheKey, out TaskItem? cached))
         {
             return cached!;
         }
@@ -208,7 +192,7 @@ public class Tasks
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TaskItem>? results))
         {
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}{queryString}"),
@@ -243,7 +227,7 @@ public class Tasks
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TaskItem>? results))
         {
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
@@ -268,16 +252,14 @@ public class Tasks
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/tasks/{taskId} to update the task. The task ID is extracted from the
-    /// TaskItem.Url property. All cached task queries are invalidated after a successful update.
+    /// TaskItem.Url property.
     /// </remarks>
     public async Task<TaskItem> UpdateTaskAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
         string taskId = taskItem.Url?.Segments.Last() ?? throw new ArgumentException("TaskItem.Url cannot be null.", nameof(taskItem));
         TaskRoot root = new() { TaskItem = taskItem };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllTasksCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken)).ConfigureAwait(false);
 
         TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -294,16 +276,13 @@ public class Tasks
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/tasks/{id} to delete a task. The task must be deletable
-    /// (check <see cref="TaskItem.IsDeletable"/>) before calling this method. All cached task queries are
-    /// invalidated after a successful delete.
+    /// (check <see cref="TaskItem.IsDeletable"/>) before calling this method.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllTasksCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }
