@@ -4,7 +4,6 @@
 
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
-using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
