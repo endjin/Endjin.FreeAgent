@@ -45,10 +45,11 @@ public class JournalSets
         this.freeAgentClient = client;
         this.cacheGeneration = client.GetCacheGeneration<JournalSets>();
     }
+
     /// <summary>
-    /// Initializes a new instance of the <see cref="JournalSets"/> class whose writes expire data cached in the given
-    /// cache. Use this when the classes whose data these writes change were created with a cache other
-    /// than the client's own.
+    /// Initializes a new instance of the <see cref="JournalSets"/> class whose writes expire data
+    /// cached in the given cache. Use this when the classes whose data these writes change were created
+    /// with a cache other than the client's own.
     /// </summary>
     /// <param name="client">The FreeAgent HTTP client for making API requests.</param>
     /// <param name="cache">The cache used by the resource classes whose data these writes change.</param>
@@ -58,7 +59,6 @@ public class JournalSets
         this.freeAgentClient = client ?? throw new ArgumentNullException(nameof(client));
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<JournalSets>(cache);
     }
-
 
     /// <summary>
     /// Retrieves all journal sets from FreeAgent with optional filtering.

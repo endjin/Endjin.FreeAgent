@@ -19,8 +19,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance.
-/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
-/// those of the related classes the write changes.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="CreditNoteReconciliation"/>

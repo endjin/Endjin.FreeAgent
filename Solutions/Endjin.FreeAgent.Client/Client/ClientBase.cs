@@ -510,15 +510,15 @@ public abstract class ClientBase
     }
 
     /// <summary>
-    /// Gets the cache generation shared by every instance of a resource class that uses the given cache.
+    /// Gets the cache generation a resource class caches under in the given cache.
     /// </summary>
     /// <typeparam name="TResource">The resource class whose cached data the generation covers.</typeparam>
     /// <param name="cache">The cache the resource class adds its entries to.</param>
     /// <returns>The generation. The same instance is returned for the same class and cache.</returns>
     /// <remarks>
-    /// Sharing the generation means a write through one instance, or through another class whose writes
-    /// change this class's data, invalidates what every instance has cached. The generations are kept per
-    /// cache, not per client, so clients that share a cache also share its generations.
+    /// Every class whose data a write can change shares one generation per cache, so any write through any
+    /// client that uses the cache invalidates what all of them have cached. Only reference data, listed in
+    /// <see cref="CacheGeneration.ReferenceData"/>, has a generation of its own.
     /// </remarks>
     internal CacheGeneration GetCacheGeneration<TResource>(IMemoryCache cache)
         => this.GetCacheGeneration(typeof(TResource), cache);
@@ -528,17 +528,17 @@ public abstract class ClientBase
     /// other classes' cached data, using the client's own cache.
     /// </summary>
     /// <typeparam name="TResource">The resource class.</typeparam>
-    /// <returns>The generation, whose dependents are listed in <see cref="CacheDependencies"/>.</returns>
+    /// <returns>The generation shared by the classes whose data writes change.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the client has no memory cache.</exception>
     internal CacheGeneration GetCacheGeneration<TResource>()
         => this.GetCacheGeneration(typeof(TResource), this.memoryCache ?? throw new InvalidOperationException("The client has no memory cache."));
 
     /// <summary>
-    /// Gets the cache generation shared by every instance of a resource class that uses the given cache.
+    /// Gets the cache generation a resource class caches under in the given cache.
     /// </summary>
     /// <param name="resource">The resource class.</param>
     /// <param name="cache">The cache the resource class adds its entries to.</param>
-    /// <returns>The generation, whose dependents are listed in <see cref="CacheDependencies"/>.</returns>
+    /// <returns>The generation. See <see cref="CacheGeneration.For"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="cache"/> is null.</exception>
     internal CacheGeneration GetCacheGeneration(Type resource, IMemoryCache cache) => CacheGeneration.For(resource, cache);
 

@@ -67,7 +67,7 @@ public class CacheSharingTests
     [TestMethod]
     public async Task SharedCache_LinkedWriteThroughOneClient_ExpiresTheDependentClassInTheOther()
     {
-        // Arrange: Projects writes invalidate Contacts, whichever client cached them.
+        // Arrange: a Projects write expires what Contacts cached, whichever client cached it.
         using MemoryCache cache = new(new MemoryCacheOptions());
         FakeServer server = new();
         FreeAgentClient a = await CreateClientAsync(cache, server);
@@ -160,6 +160,41 @@ public class CacheSharingTests
         projects.Single(p => p.Contact == new Uri(SecondContact)).ContactEntry!.Url.ShouldBe(new Uri(SecondContact));
     }
 
+    [TestMethod]
+    public async Task InvoiceWrite_ThenGetAllActiveProjects_JoinsTheContactsNewBalance()
+    {
+        // Arrange: the projects list embeds each project's contact, with its account balance.
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        FakeServer server = new();
+        FreeAgentClient client = await CreateClientAsync(cache, server);
+        await client.Projects.CreateAsync(NewProject());
+        (await client.Projects.GetAllActiveAsync()).Single(p => p.Contact == new Uri(SecondContact)).ContactEntry!.AccountBalance.ShouldBe(0m);
+
+        // Act: an invoice changes what the contact owes.
+        await client.Invoices.CreateAsync(new Invoice());
+        Project project = (await client.Projects.GetAllActiveAsync()).Single(p => p.Contact == new Uri(SecondContact));
+
+        // Assert
+        project.ContactEntry!.AccountBalance.ShouldBe(100m);
+    }
+
+    [TestMethod]
+    public async Task ContactRenamed_ThenGetAllInvoices_HasTheNewContactName()
+    {
+        // Arrange: each invoice carries its contact's name.
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        FakeServer server = new();
+        FreeAgentClient client = await CreateClientAsync(cache, server);
+        (await client.Invoices.GetAllAsync()).Single().ContactName.ShouldBe("Second");
+
+        // Act
+        await client.Contacts.UpdateAsync("2", new Contact { OrganisationName = "Second Renamed" });
+        Invoice invoice = (await client.Invoices.GetAllAsync()).Single();
+
+        // Assert
+        invoice.ContactName.ShouldBe("Second Renamed");
+    }
+
     private static Project NewProject() => new()
     {
         Contact = new Uri(SecondContact),
@@ -181,45 +216,61 @@ public class CacheSharingTests
     }
 
     /// <summary>
-    /// A FreeAgent stand-in holding one invoice, whose reference is its version, and a list of active
-    /// projects with the contacts that have them. A PUT bumps the invoice's version; a POST to projects adds
-    /// a project for the second contact. Several clients may use one instance.
+    /// A FreeAgent stand-in holding one invoice for the second contact, whose reference is its version, and a
+    /// list of active projects with the contacts that have them. Writing an invoice bumps its version and adds
+    /// 100 to the second contact's balance; updating a contact renames the second contact; a POST to projects
+    /// adds a project for the second contact. Several clients may use one instance.
     /// </summary>
     private sealed class FakeServer : HttpMessageHandler
     {
+        private readonly Lock gate = new();
         private int invoiceVersion = 1;
         private int projectCount = 1;
+        private decimal secondContactBalance;
+        private string secondContactName = "Second";
         private int reads;
 
         public int Reads => Volatile.Read(ref this.reads);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            lock (this.gate)
+            {
+                return Task.FromResult(this.Respond(request));
+            }
+        }
+
+        private HttpResponseMessage Respond(HttpRequestMessage request)
+        {
             string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get)
             {
-                Interlocked.Increment(ref this.reads);
+                this.reads++;
             }
 
             if (path.StartsWith("/v2/invoices", StringComparison.Ordinal))
             {
-                if (request.Method == HttpMethod.Put)
+                if (request.Method == HttpMethod.Put || request.Method == HttpMethod.Post)
                 {
-                    Interlocked.Increment(ref this.invoiceVersion);
+                    // An invoice for the second contact raises what it owes.
+                    this.invoiceVersion++;
+                    this.secondContactBalance += 100m;
                 }
 
-                return Json($$$"""{"invoice":{"url":"{{{InvoiceUrl}}}","reference":"v{{{Volatile.Read(ref this.invoiceVersion)}}}"}}""");
+                return path == "/v2/invoices" && request.Method == HttpMethod.Get
+                    ? Json($$"""{"invoices":[{{this.Invoice()}}]}""")
+                    : Json(this.Invoice(), root: "invoice");
             }
 
             if (path.StartsWith("/v2/projects", StringComparison.Ordinal))
             {
                 if (request.Method == HttpMethod.Post)
                 {
-                    Interlocked.Exchange(ref this.projectCount, 2);
+                    this.projectCount = 2;
                     return Json(Project(2, SecondContact), HttpStatusCode.Created, "project");
                 }
 
-                string projects = Volatile.Read(ref this.projectCount) == 1
+                string projects = this.projectCount == 1
                     ? Project(1, FirstContact)
                     : $"{Project(1, FirstContact)},{Project(2, SecondContact)}";
                 return Json($$"""{"projects":[{{projects}}]}""");
@@ -227,24 +278,34 @@ public class CacheSharingTests
 
             if (path.StartsWith("/v2/contacts", StringComparison.Ordinal))
             {
-                string contacts = Volatile.Read(ref this.projectCount) == 1
-                    ? Contact(FirstContact)
-                    : $"{Contact(FirstContact)},{Contact(SecondContact)}";
+                if (request.Method == HttpMethod.Put)
+                {
+                    this.secondContactName = "Second Renamed";
+                    return Json(this.Contact(SecondContact), root: "contact");
+                }
+
+                string contacts = this.projectCount == 1
+                    ? this.Contact(FirstContact)
+                    : $"{this.Contact(FirstContact)},{this.Contact(SecondContact)}";
                 return Json($$"""{"contacts":[{{contacts}}]}""");
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
         private static string Project(int id, string contact) =>
             $$"""{"url":"https://api.freeagent.com/v2/projects/{{id}}","name":"Project {{id}}","status":"Active","currency":"GBP","budget_units":"Hours","contact":"{{contact}}"}""";
 
-        private static string Contact(string url) => $$"""{"url":"{{url}}","organisation_name":"{{url}}"}""";
+        private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK, string? root = null) => new(status)
+        {
+            Content = new StringContent(root is null ? body : $$"""{"{{root}}":{{body}}}""", Encoding.UTF8, "application/json"),
+        };
 
-        private static Task<HttpResponseMessage> Json(string body, HttpStatusCode status = HttpStatusCode.OK, string? root = null) =>
-            Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(root is null ? body : $$"""{"{{root}}":{{body}}}""", Encoding.UTF8, "application/json"),
-            });
+        private string Invoice() =>
+            $$$"""{"url":"{{{InvoiceUrl}}}","reference":"v{{{this.invoiceVersion}}}","contact":"{{{SecondContact}}}","contact_name":"{{{this.secondContactName}}}"}""";
+
+        private string Contact(string url) => url == SecondContact
+            ? $$"""{"url":"{{url}}","organisation_name":"{{this.secondContactName}}","account_balance":"{{this.secondContactBalance}}"}"""
+            : $$"""{"url":"{{url}}","organisation_name":"First","account_balance":"0"}""";
     }
 }

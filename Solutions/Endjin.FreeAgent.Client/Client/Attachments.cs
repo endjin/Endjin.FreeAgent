@@ -19,8 +19,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Attachment metadata is cached for 5 minutes to improve performance.
-/// Every write through this class, whether it succeeds or fails, invalidates all of its cached entries and
-/// those of the related classes the write changes. File content itself is not cached.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included. File content itself is not cached.
 /// </para>
 /// <para>
 /// <strong>Content URL Expiration:</strong> The FreeAgent API provides temporary URLs (<see cref="Attachment.ContentSrc"/>,

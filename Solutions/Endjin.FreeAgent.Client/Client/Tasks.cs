@@ -18,8 +18,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving tasks for projects.
-/// Every write (create, update and delete), whether it succeeds or fails, invalidates all cached task
-/// queries and those of the related classes the write changes.
+/// Every write (create, update and delete), whether it succeeds or fails, invalidates everything cached
+/// by the resource classes whose data writes can change, tasks included.
 /// </para>
 /// </remarks>
 /// <seealso cref="TaskItem"/>

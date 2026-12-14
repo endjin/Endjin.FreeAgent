@@ -24,8 +24,8 @@ namespace Endjin.FreeAgent.Client;
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving timeslips for projects or users.
 /// Every write (create, batch create, update, delete, and starting or stopping a timer), whether it
-/// succeeds or fails, invalidates all cached timeslip queries and those of the related classes the
-/// write changes.
+/// succeeds or fails, invalidates everything cached by the resource classes whose data
+/// writes can change, timeslips included.
 /// </para>
 /// </remarks>
 /// <seealso cref="Timeslip"/>

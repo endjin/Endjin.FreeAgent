@@ -10,8 +10,8 @@ using Microsoft.Extensions.Primitives;
 namespace Endjin.FreeAgent.Client;
 
 /// <summary>
-/// Invalidates, in one step, every cache entry a resource class has added, without tracking their keys.
-/// Every cache read and write in a resource class goes through this class.
+/// Invalidates, in one step, every cache entry under a generation, without tracking their keys. Every
+/// cache read and write in a resource class goes through this class.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,48 +38,65 @@ namespace Endjin.FreeAgent.Client;
 /// timeout or a lost connection after the request was sent), so it is treated as a change.
 /// </para>
 /// <para>
-/// Instances are shared: <see cref="For"/> returns one per resource class and cache, whichever
-/// client asks, so a write through any instance of a class, in any client that shares the cache,
-/// invalidates what every instance has cached. Invalidating a generation also invalidates its dependents, the generations of the
-/// other classes whose cached data the class's writes change, as listed in <see cref="CacheDependencies"/>;
-/// it does not go on to their own dependents.
+/// Every resource class whose data any write through this client can change shares one generation per
+/// cache, so any write expires everything those classes have cached. FreeAgent's resources are joined in
+/// too many ways (an invoice changes a contact's balance, which a project embeds; renaming a contact
+/// changes every invoice's contact name; an invoice marks timeslips, expenses and bills as billed) for a
+/// list of which writes change which classes to stay complete. The cost is a refetch of the other
+/// classes' data after each write. Only <see cref="ReferenceData"/>, which no write can change, keeps a
+/// generation per class. See <see cref="For"/>.
 /// </para>
 /// </remarks>
 internal sealed class CacheGeneration
 {
     /// <summary>
-    /// The generations of each cache, by resource class. A weak table, so a cache and its generations are
-    /// collected together; it is not an entry in the cache, so eviction or compaction cannot drop it.
+    /// The resource classes whose data no write through this client can change, each of which keeps its
+    /// own generation, so writes do not expire it. Every other resource class shares one generation.
     /// </summary>
-    private static readonly ConditionalWeakTable<IMemoryCache, ConcurrentDictionary<Type, CacheGeneration>> GenerationsByCache = new();
+    /// <remarks>
+    /// When it is unclear whether a write can change a class's data, the class shares the generation: a
+    /// needless refetch is cheaper than a stale read. Considered and left shared: SalesTaxRates (a
+    /// non-UK company's sales tax rates come from its sales tax periods, which SalesTaxPeriods writes),
+    /// BankFeeds (deleting a bank account removes its feed), EmailAddresses (the verified sender addresses
+    /// include users' email addresses, which Users writes change), and Company, DepreciationProfiles and
+    /// PayrollProfiles (settings and payroll that other writes can affect).
+    /// </remarks>
+    internal static readonly IReadOnlySet<Type> ReferenceData = new HashSet<Type>
+    {
+        // HMRC's Construction Industry Scheme deduction bands, set by statute.
+        typeof(CisBands),
+
+        // The EU member states' published VAT rates by country and date, set by each state.
+        typeof(EcMossSalesTaxRates),
+    };
+
+    /// <summary>
+    /// The generations of each cache. A weak table, so a cache and its generations are collected together;
+    /// it is not an entry in the cache, so eviction or compaction cannot drop it.
+    /// </summary>
+    private static readonly ConditionalWeakTable<IMemoryCache, Generations> GenerationsByCache = new();
 
     private readonly IMemoryCache cache;
     private readonly Lock invalidating = new();
-    private readonly Func<IEnumerable<CacheGeneration>> resolveDependents;
-    private CacheGeneration[]? dependents;
     private CancellationTokenSource source = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CacheGeneration"/> class.
     /// </summary>
     /// <param name="cache">The cache the entries are added to.</param>
-    /// <param name="dependents">
-    /// Returns the generations of the other classes whose cached data a write in this class changes. It
-    /// is called the first time this generation is invalidated, so generations can depend on each other.
-    /// </param>
-    internal CacheGeneration(IMemoryCache cache, Func<IEnumerable<CacheGeneration>>? dependents = null)
+    internal CacheGeneration(IMemoryCache cache)
     {
         this.cache = cache;
-        this.resolveDependents = dependents ?? (static () => []);
     }
+
     /// <summary>
-    /// Gets the generation of a resource class in a cache, shared by every client and every instance of
-    /// the class that uses that cache.
+    /// Gets the generation a resource class caches under in a cache: the cache's shared generation, or,
+    /// for a class in <see cref="ReferenceData"/>, the class's own.
     /// </summary>
     /// <param name="resource">The resource class.</param>
     /// <param name="cache">The cache the resource class adds its entries to.</param>
     /// <returns>The generation. The same instance is returned for the same class and cache.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="cache"/> is null.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="resource"/> or <paramref name="cache"/> is null.</exception>
     /// <remarks>
     /// The cache keys are the same for every client, so the generations must be too: if two clients that
     /// share a cache had their own generations, a write through one would not expire what the other cached
@@ -91,19 +108,14 @@ internal sealed class CacheGeneration
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(cache);
 
-        ConcurrentDictionary<Type, CacheGeneration> generations = GenerationsByCache.GetValue(cache, static _ => new());
-        return generations.GetOrAdd(
-            resource,
-            static (type, cache) => new CacheGeneration(
-                cache,
-                () => CacheDependencies.AlsoInvalidatedBy(type).Select(other => For(other, cache))),
-            cache);
+        Generations generations = GenerationsByCache.GetValue(cache, static c => new Generations(c));
+        return ReferenceData.Contains(resource)
+            ? generations.Reference.GetOrAdd(resource, static (_, c) => new CacheGeneration(c), cache)
+            : generations.Shared;
     }
 
-
     /// <summary>
-    /// Waits for a write, then invalidates this generation and its dependents, whether the write
-    /// succeeded or failed.
+    /// Waits for a write, then invalidates this generation, whether the write succeeded or failed.
     /// </summary>
     /// <typeparam name="T">The type of the write's result.</typeparam>
     /// <param name="write">The write request, already started.</param>
@@ -224,26 +236,9 @@ internal sealed class CacheGeneration
         => this.Set(key, value, generation, expiration.SlidingExpiration, expiration.AbsoluteExpirationRelativeToNow);
 
     /// <summary>
-    /// Expires every entry added under the current generation, and starts a new one. Does the same for
-    /// each dependent generation, but not for the dependents' own dependents: a dependent's data has
-    /// changed, but nothing has been written through its class.
+    /// Expires every entry added under the current generation, and starts a new one.
     /// </summary>
     internal void Invalidate()
-    {
-        this.InvalidateOwnEntries();
-
-        // Resolved on first use, so generations that depend on each other can be created in any order.
-        // A race resolves the same list twice, which is harmless.
-        CacheGeneration[] resolved = Volatile.Read(ref this.dependents) ?? [.. this.resolveDependents()];
-        Volatile.Write(ref this.dependents, resolved);
-
-        foreach (CacheGeneration dependent in resolved)
-        {
-            dependent.InvalidateOwnEntries();
-        }
-    }
-
-    private void InvalidateOwnEntries()
     {
         // Two writes can invalidate at once. Without the lock, the second could return while the first
         // had swapped in a new source but not yet cancelled the old one, so an entry cached before both
@@ -266,4 +261,22 @@ internal sealed class CacheGeneration
     /// <param name="Value">The value.</param>
     /// <param name="Generation">The generation token captured before the value was fetched.</param>
     internal sealed record Entry<T>(T Value, CancellationToken Generation);
+
+    /// <summary>
+    /// The generations of one cache: the one shared by every class whose data writes can change, and one
+    /// for each class in <see cref="ReferenceData"/>.
+    /// </summary>
+    /// <param name="cache">The cache.</param>
+    private sealed class Generations(IMemoryCache cache)
+    {
+        /// <summary>
+        /// Gets the generation shared by every class whose data writes can change.
+        /// </summary>
+        public CacheGeneration Shared { get; } = new(cache);
+
+        /// <summary>
+        /// Gets the generation of each reference data class.
+        /// </summary>
+        public ConcurrentDictionary<Type, CacheGeneration> Reference { get; } = new();
+    }
 }

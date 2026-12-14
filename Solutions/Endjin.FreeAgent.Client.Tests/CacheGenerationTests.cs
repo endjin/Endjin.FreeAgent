@@ -17,7 +17,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 
 /// <summary>
 /// Covers <see cref="CacheGeneration"/> and the resource classes that cache through it: a write expires
-/// every entry its class and the classes it changes have cached, a read that was in flight during the
+/// every entry cached by a class whose data writes can change, but not reference data, a read that was in flight during the
 /// write does not cache its pre-write result, a cached entry is not served once its generation has been
 /// invalidated, and nothing is kept per cache key.
 /// </summary>
@@ -34,11 +34,18 @@ public class CacheGenerationTests
     public static IEnumerable<object[]> WritingResourceNames => WriteCases.Keys.Order().Select(name => new object[] { name });
 
     /// <summary>
-    /// Gets every link in <see cref="CacheDependencies"/>: a writing class and a class whose cache its writes invalidate.
+    /// Gets the names of the resource classes that hold a cache generation, one test case each.
     /// </summary>
-    public static IEnumerable<object[]> DependencyLinks => WriteCases.Keys.Order()
-        .Select(name => ClientIl.ResourceTypes.Single(t => t.Name == name))
-        .SelectMany(writer => CacheDependencies.AlsoInvalidatedBy(writer).Select(dependent => new object[] { writer.Name, dependent.Name }));
+    public static IEnumerable<object[]> ResourceClassesWithAGeneration => ClientIl.ResourceTypes
+        .Where(t => t.GetFields(BindingFlags.Instance | BindingFlags.NonPublic).Any(f => f.FieldType == typeof(CacheGeneration)))
+        .Select(t => t.Name)
+        .Order()
+        .Select(name => new object[] { name });
+
+    /// <summary>
+    /// Gets the names of the classes with a cached read case, one test case each.
+    /// </summary>
+    public static IEnumerable<object[]> ReadingResourceNames => ReadCases.Keys.Order().Select(name => new object[] { name });
 
     /// <summary>
     /// Gets a write for each class that sends writes. A write whose response body the test handler does not
@@ -121,6 +128,16 @@ public class CacheGenerationTests
         [nameof(VatReturns)] = new((c, m) => c.VatReturns.GetAllAsync(), """{"vat_returns":[]}"""),
         [nameof(Webhooks)] = new((c, m) => c.Webhooks.GetAllAsync(), """{"webhooks":[]}"""),
     };
+
+    /// <summary>
+    /// Gets a cached read, and the body to answer it with, for each reference data class.
+    /// </summary>
+    private static Dictionary<string, ReadCase> ReferenceReadCases { get; } = new()
+    {
+        [nameof(CisBands)] = new((c, m) => new CisBands(c, m).GetAvailableBandsAsync(), "{}"),
+        [nameof(EcMossSalesTaxRates)] = new((c, m) => new EcMossSalesTaxRates(c, m).GetAsync("DE", new DateOnly(2024, 1, 1)), "{}"),
+    };
+
 
     [TestInitialize]
     public async Task Setup()
@@ -251,44 +268,6 @@ public class CacheGenerationTests
         // Assert
         lists.TryGet("list", out string? _).ShouldBeFalse();
         others.TryGet("other", out string? _).ShouldBeTrue();
-    }
-
-    [TestMethod]
-    public void Invalidate_InvalidatesDependentsButNotTheirDependents()
-    {
-        // Arrange: a's writes change b's data, and b's writes change c's.
-        CacheGeneration c = new(this.cache);
-        CacheGeneration b = new(this.cache, () => [c]);
-        CacheGeneration a = new(this.cache, () => [b]);
-        a.Set("a", "a", a.Capture());
-        b.Set("b", "b", b.Capture());
-        c.Set("c", "c", c.Capture());
-
-        // Act
-        a.Invalidate();
-
-        // Assert: nothing was written through b, so what c caches is still current.
-        a.TryGet("a", out string? _).ShouldBeFalse();
-        b.TryGet("b", out string? _).ShouldBeFalse();
-        c.TryGet("c", out string? _).ShouldBeTrue();
-    }
-
-    [TestMethod]
-    public void Invalidate_DependentsThatDependOnEachOther_Completes()
-    {
-        // Arrange
-        CacheGeneration? b = null;
-        CacheGeneration a = new(this.cache, () => [b!]);
-        b = new(this.cache, () => [a]);
-        a.Set("a", "a", a.Capture());
-        b.Set("b", "b", b.Capture());
-
-        // Act
-        a.Invalidate();
-
-        // Assert
-        a.TryGet("a", out string? _).ShouldBeFalse();
-        b.TryGet("b", out string? _).ShouldBeFalse();
     }
 
     [TestMethod]
@@ -546,10 +525,9 @@ public class CacheGenerationTests
 
         generation.Invalidate();
 
-        // Assert: the only state is the cache it writes to, the current generation's source, the lock that
-        // serializes invalidations, and the dependents, which are fixed by the class's links in CacheDependencies.
-        fields.Select(f => f.FieldType).OrderBy(t => t.Name).ShouldBe(
-            [typeof(CacheGeneration[]), typeof(CancellationTokenSource), typeof(Func<IEnumerable<CacheGeneration>>), typeof(IMemoryCache), typeof(Lock)]);
+        // Assert: the only state is the cache it writes to, the current generation's source, and the lock
+        // that serializes invalidations.
+        fields.Select(f => f.FieldType).OrderBy(t => t.Name).ShouldBe([typeof(CancellationTokenSource), typeof(IMemoryCache), typeof(Lock)]);
     }
 
     [TestMethod]
@@ -578,15 +556,16 @@ public class CacheGenerationTests
     }
 
     [TestMethod]
-    public void GetCacheGeneration_TwoInstancesOfAClass_ShareOneGeneration()
+    public void GetCacheGeneration_ClassesWhoseDataWritesChange_ShareOneGeneration()
     {
         // Act
         CacheGeneration first = this.freeAgentClient.GetCacheGeneration<Notes>(this.cache);
         CacheGeneration second = this.freeAgentClient.GetCacheGeneration<Notes>(this.cache);
 
-        // Assert
+        // Assert: every class whose data writes can change shares the generation; reference data does not.
         second.ShouldBeSameAs(first);
-        this.freeAgentClient.GetCacheGeneration<Contacts>(this.cache).ShouldNotBeSameAs(first);
+        this.freeAgentClient.GetCacheGeneration<Contacts>(this.cache).ShouldBeSameAs(first);
+        this.freeAgentClient.GetCacheGeneration<CisBands>(this.cache).ShouldNotBeSameAs(first);
     }
 
     [TestMethod]
@@ -682,75 +661,102 @@ public class CacheGenerationTests
     }
 
     [TestMethod]
-    public void CacheDependencies_AreTheReviewedLinks()
+    [DynamicData(nameof(ResourceClassesWithAGeneration))]
+    public void ResourceClass_CachesUnderTheSharedGenerationUnlessItIsReferenceData(string resourceName)
     {
-        // Arrange: written out by hand, so removing or adding a link in CacheDependencies fails here until
-        // the change is reviewed. "L" stands for every ledger-derived class.
-        const string L = "L";
-        Dictionary<string, string[]> expected = new()
-        {
-            [nameof(Attachments)] = [nameof(Expenses), nameof(Bills), nameof(BankTransactionExplanations)],
-            [nameof(BankAccounts)] = [nameof(BankTransactions), L],
-            [nameof(BankStatementUploads)] = [nameof(BankTransactions), nameof(BankAccounts), nameof(BankTransactionExplanations), L],
-            [nameof(BankTransactionExplanations)] = [nameof(BankTransactions), nameof(Invoices), nameof(Bills), nameof(Contacts), L],
-            [nameof(BankTransactions)] = [nameof(BankAccounts), nameof(BankTransactionExplanations), L],
-            [nameof(Bills)] = [nameof(Contacts), L],
-            [nameof(Categories)] = [L],
-            [nameof(Contacts)] = [nameof(Projects), nameof(AgedDebtorsAndCreditors), nameof(Estimates)],
-            [nameof(CreditNoteReconciliations)] = [nameof(CreditNotes), nameof(Invoices), nameof(Contacts), L],
-            [nameof(CreditNotes)] = [nameof(Contacts), L],
-            [nameof(EstimateItems)] = [nameof(Estimates)],
-            [nameof(Estimates)] = [nameof(Invoices), nameof(Contacts), L],
-            [nameof(Expenses)] = [nameof(Mileages), L],
-            [nameof(Invoices)] = [nameof(CreditNotes), nameof(Timeslips), nameof(Expenses), nameof(Mileages), nameof(Estimates), nameof(Contacts), L],
-            [nameof(JournalSets)] = [L],
-            [nameof(Mileages)] = [nameof(Expenses), L],
-            [nameof(OpeningBalances)] = [L],
-            [nameof(Payroll)] = [L],
-            [nameof(Projects)] = [nameof(Tasks), nameof(Timeslips), nameof(Estimates), nameof(Contacts)],
-            [nameof(SalesTaxPeriods)] = [L],
-            [nameof(Tasks)] = [nameof(Projects)],
-            [nameof(Timeslips)] = [nameof(Projects)],
-            [nameof(Users)] = [nameof(Projects)],
-        };
-        string[] ledgerDerived =
-        [
-            nameof(AgedDebtorsAndCreditors), nameof(BalanceSheetReports), nameof(CashFlowReports), nameof(ProfitAndLossReports),
-            nameof(TrialBalances), nameof(Transactions), nameof(VatReturns), nameof(CorporationTaxReturns),
-            nameof(FinalAccountsReports), nameof(SelfAssessmentReturns), nameof(CapitalAssets), nameof(HirePurchases), nameof(StockItems),
-        ];
+        // Arrange
+        Type type = ClientIl.ResourceTypes.Single(t => t.Name == resourceName);
+        CacheGeneration shared = this.freeAgentClient.GetCacheGeneration<Notes>(this.cache);
 
         // Act
-        Dictionary<string, string> actual = ClientIl.ResourceTypes
-            .Where(t => CacheDependencies.AlsoInvalidatedBy(t).Count > 0)
-            .ToDictionary(t => t.Name, t => string.Join(", ", CacheDependencies.AlsoInvalidatedBy(t).Select(d => d.Name).Order()));
+        CacheGeneration held = HeldGeneration(this.CreateResource(type));
 
         // Assert
-        actual.Keys.Order().ShouldBe(expected.Keys.Order());
-        foreach ((string writer, string[] dependents) in expected)
+        if (CacheGeneration.ReferenceData.Contains(type))
         {
-            string expectedDependents = string.Join(", ", dependents.SelectMany(d => d == L ? ledgerDerived : [d]).Distinct().Order());
-            actual[writer].ShouldBe(expectedDependents, $"{writer} invalidates");
+            held.ShouldNotBeSameAs(shared, $"{resourceName} is reference data, which writes do not expire.");
+        }
+        else
+        {
+            held.ShouldBeSameAs(shared, $"Writes can change {resourceName}'s data, so it must share the generation every write expires.");
         }
     }
 
     [TestMethod]
-    [DynamicData(nameof(DependencyLinks))]
-    public async Task Write_ExpiresTheClassesItChanges(string writerName, string dependentName)
+    public void ReferenceData_IsNotWrittenThroughThisClient()
     {
-        // Arrange: an entry cached by the dependent class, and one by a class no write is linked to.
-        Type dependent = ClientIl.ResourceTypes.Single(t => t.Name == dependentName);
-        CacheGeneration dependentGeneration = this.freeAgentClient.GetCacheGeneration(dependent, this.cache);
-        CacheGeneration unrelated = this.freeAgentClient.GetCacheGeneration<Company>(this.cache);
-        dependentGeneration.Set("dependent", "value", dependentGeneration.Capture());
-        unrelated.Set("unrelated", "value", unrelated.Capture());
+        // Assert: a class this client writes to is not reference data, so writes must expire it.
+        CacheGeneration.ReferenceData.Select(t => t.Name).Where(WriteCases.ContainsKey).ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(WritingResourceNames))]
+    public async Task Write_ExpiresWhatEveryClassCachedExceptReferenceData(string writerName)
+    {
+        // Arrange: an entry in the generation each resource class holds.
+        List<(Type Type, CacheGeneration Generation)> held = [.. ResourceClassesWithAGeneration
+            .Select(row => ClientIl.ResourceTypes.Single(t => t.Name == (string)row[0]))
+            .Select(t => (t, HeldGeneration(this.CreateResource(t))))];
+        foreach ((Type type, CacheGeneration generation) in held)
+        {
+            generation.Set(type.Name, "value", generation.Capture());
+        }
 
         // Act
         await this.WriteAsync(writerName);
 
         // Assert
-        dependentGeneration.TryGet("dependent", out string? _).ShouldBeFalse($"A {writerName} write should expire what {dependentName} cached.");
-        unrelated.TryGet("unrelated", out string? _).ShouldBeTrue();
+        List<string> stale = [.. held
+            .Where(h => !CacheGeneration.ReferenceData.Contains(h.Type) && h.Generation.TryGet(h.Type.Name, out string? _))
+            .Select(h => h.Type.Name)];
+        List<string> expiredReferenceData = [.. held
+            .Where(h => CacheGeneration.ReferenceData.Contains(h.Type) && !h.Generation.TryGet(h.Type.Name, out string? _))
+            .Select(h => h.Type.Name)];
+        stale.ShouldBeEmpty($"A {writerName} write should expire what these classes cached.");
+        expiredReferenceData.ShouldBeEmpty($"A {writerName} write should not expire reference data.");
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(ReadingResourceNames))]
+    public async Task AnyWrite_TheNextReadOfAClassWhoseDataWritesChange_IsFetchedAgain(string readerName)
+    {
+        // Arrange: a write through a class unrelated to the reader.
+        ReadCase read = ReadCases[readerName];
+        string writer = readerName == nameof(Notes) ? nameof(Webhooks) : nameof(Notes);
+        this.handler.ListBody = read.Body;
+        await read.ReadAsync(this.freeAgentClient, this.cache);
+
+        // Act
+        await this.WriteAsync(writer);
+        await read.ReadAsync(this.freeAgentClient, this.cache);
+
+        // Assert
+        this.handler.ListRequests.ShouldBe(2, $"A {writer} write should expire what {readerName} cached.");
+    }
+
+    [TestMethod]
+    [DataRow(nameof(CisBands))]
+    [DataRow(nameof(EcMossSalesTaxRates))]
+    public async Task AnyWrite_TheNextReadOfReferenceData_IsServedFromTheCache(string readerName)
+    {
+        // Arrange
+        ReadCase read = ReferenceReadCases[readerName];
+        this.handler.ListBody = read.Body;
+        await read.ReadAsync(this.freeAgentClient, this.cache);
+
+        // Act
+        await this.WriteAsync(nameof(Invoices));
+        await read.ReadAsync(this.freeAgentClient, this.cache);
+
+        // Assert
+        this.handler.ListRequests.ShouldBe(1);
+    }
+
+    [TestMethod]
+    public void ReferenceReadCases_CoverEveryReferenceDataClass()
+    {
+        // Assert
+        ReferenceReadCases.Keys.Order().ShouldBe(CacheGeneration.ReferenceData.Select(t => t.Name).Order());
     }
 
     private static TimeSpan StressDuration => TimeSpan.FromMilliseconds(
@@ -767,8 +773,8 @@ public class CacheGenerationTests
     }
 
     /// <summary>
-    /// Gets the read to check for a writing class: its own, or, for a class that caches nothing, that of
-    /// the first class its writes change.
+    /// Gets the read to check for a writing class: its own, or, for a class that caches nothing,
+    /// an invoice read.
     /// </summary>
     private static ReadCase ReadCaseFor(string resourceName)
     {
@@ -777,8 +783,21 @@ public class CacheGenerationTests
             return own;
         }
 
-        Type writer = ClientIl.ResourceTypes.Single(t => t.Name == resourceName);
-        return CacheDependencies.AlsoInvalidatedBy(writer).Select(t => ReadCases.GetValueOrDefault(t.Name)).First(r => r is not null)!;
+        // Every class whose data writes can change shares one generation, so any of their reads will do.
+        return ReadCases[nameof(Invoices)];
+    }
+
+    private static CacheGeneration HeldGeneration(object resource) =>
+        (CacheGeneration)resource.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(f => f.FieldType == typeof(CacheGeneration))
+            .GetValue(resource)!;
+
+    private object CreateResource(Type type)
+    {
+        ConstructorInfo? withCache = type.GetConstructor([typeof(FreeAgentClient), typeof(IMemoryCache)]);
+        return withCache is not null
+            ? withCache.Invoke([this.freeAgentClient, this.cache])
+            : type.GetConstructor([typeof(FreeAgentClient)])!.Invoke([this.freeAgentClient]);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK)
@@ -805,8 +824,9 @@ public class CacheGenerationTests
     private sealed class StressWindow(int loops) : IDisposable
     {
         private static readonly TimeSpan HardCap = TimeSpan.FromSeconds(60);
-        private readonly CountdownEvent started = new(loops);
+        private readonly TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenSource stop = new();
+        private int notStarted = loops;
 
         /// <summary>
         /// Gets a value indicating whether the loops should keep going.
@@ -816,41 +836,52 @@ public class CacheGenerationTests
         /// <summary>
         /// Called by each loop once, before its first iteration.
         /// </summary>
-        public void Started() => this.started.Signal();
+        public void Started()
+        {
+            if (Interlocked.Decrement(ref this.notStarted) == 0)
+            {
+                this.allStarted.TrySetResult();
+            }
+        }
 
         /// <summary>
         /// Waits for every loop to start, then lets them run for at least the given time and until they have
-        /// done enough work, but no longer than a hard cap, then stops them.
+        /// done enough work, but no longer than a hard cap, then stops them and waits for them to finish.
+        /// If a loop ends early, by throwing or otherwise, the others are stopped at once and its exception,
+        /// if any, is thrown.
         /// </summary>
         /// <param name="minimum">The least time to run once every loop has started.</param>
         /// <param name="enough">Returns <see langword="true"/> once the loops have done enough work to check.</param>
-        /// <returns>A task that completes when the loops have been told to stop.</returns>
-        public async Task RunAsync(TimeSpan minimum, Func<bool> enough)
+        /// <param name="tasks">The loops' tasks.</param>
+        /// <returns>A task that completes when every loop has finished.</returns>
+        public async Task RunAsync(TimeSpan minimum, Func<bool> enough, params Task[] tasks)
         {
+            Task anyEnded = Task.WhenAny(tasks);
             DateTime deadline = DateTime.UtcNow + HardCap;
             try
             {
-                await Task.Run(() => this.started.Wait(HardCap)).ConfigureAwait(false);
-                await Task.Delay(minimum).ConfigureAwait(false);
-                while (!enough() && DateTime.UtcNow < deadline)
+                await Task.WhenAny(this.allStarted.Task, anyEnded, Task.Delay(HardCap)).ConfigureAwait(false);
+                if (!anyEnded.IsCompleted)
                 {
-                    await Task.Delay(50).ConfigureAwait(false);
+                    await Task.WhenAny(Task.Delay(minimum), anyEnded).ConfigureAwait(false);
+                }
+
+                while (!anyEnded.IsCompleted && !enough() && DateTime.UtcNow < deadline)
+                {
+                    await Task.WhenAny(Task.Delay(50), anyEnded).ConfigureAwait(false);
                 }
             }
             finally
             {
                 await this.stop.CancelAsync().ConfigureAwait(false);
             }
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
         /// <inheritdoc/>
-        public void Dispose()
-        {
-            this.started.Dispose();
-            this.stop.Dispose();
-        }
+        public void Dispose() => this.stop.Dispose();
     }
-
 
     private sealed record ReadCase(Func<FreeAgentClient, IMemoryCache, Task> ReadAsync, string Body);
 
