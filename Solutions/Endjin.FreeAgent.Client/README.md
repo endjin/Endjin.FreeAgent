@@ -177,7 +177,7 @@ catch (HttpRequestException ex)
 }
 ```
 
-Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks, and cancelling the `CancellationToken` stops the wait. Pagination links are followed only to the API's own scheme, host and port.
+Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks; if it asks for more than 60 seconds, the client throws `FreeAgentApiException` at once, with `RetryAfter` set, instead of retrying. Cancelling the `CancellationToken` stops the wait. Pagination links are followed only to the API's own scheme, host and port.
 
 ## Requirements
 

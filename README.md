@@ -368,10 +368,9 @@ Every request authenticates itself, and after a 401 it refreshes the access toke
 | PUT, DELETE | 5xx and 429 |
 | POST | 429 only, because a POST that failed with 5xx may still have created something |
 
-Other 4xx responses, such as 400, 403, 404 and 422, are never retried, so they are reported at once. A retry after a 429 or 503 waits at least as long as the `Retry-After` header asks. Cancelling the `CancellationToken` also stops the wait between retries.
+Other 4xx responses, such as 400, 403, 404 and 422, are never retried, so they are reported at once. A retry after a 429 or 503 waits at least as long as the `Retry-After` header asks. If the header asks for more than 60 seconds, the client does not retry: it throws `FreeAgentApiException` at once, with `RetryAfter` set, so you can decide when to try again. Cancelling the `CancellationToken` also stops the wait between retries.
 
 The client follows a pagination `Link` header only to the same scheme, host and port as the API base URL, so the access token is never sent to another host. Otherwise it throws `InvalidOperationException`.
-```
 
 ## Support
 
