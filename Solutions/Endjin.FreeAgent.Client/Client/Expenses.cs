@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -47,30 +48,27 @@ public class Expenses
     /// Creates a new expense in FreeAgent.
     /// </summary>
     /// <param name="expense">The <see cref="Expense"/> object containing the expense details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Expense"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="expense"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/expenses to create a new expense. Expenses can be associated with
     /// users, projects, and categories for proper accounting and expense tracking. The cache is invalidated
     /// to ensure subsequent queries return up-to-date data.
     /// </remarks>
-    public async Task<Expense> CreateAsync(Expense expense)
+    public async Task<Expense> CreateAsync(Expense expense, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expense);
-        await this.client.InitializeAndAuthorizeAsync();
 
         ExpenseRoot root = new() { Expense = expense };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        ExpenseRoot? result = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ExpenseRoot? result = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateExpenseCache();
 
@@ -81,20 +79,21 @@ public class Expenses
     /// Creates multiple expenses in FreeAgent in a single request.
     /// </summary>
     /// <param name="expenses">A collection of <see cref="Expense"/> objects containing the expense details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection
     /// of created <see cref="Expense"/> objects with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="expenses"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="expenses"/> is empty.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/expenses with an array of expenses for batch creation. This is more
     /// efficient than creating expenses individually when multiple expenses need to be created at once.
     /// The cache is invalidated to ensure subsequent queries return up-to-date data.
     /// </remarks>
-    public async Task<IEnumerable<Expense>> CreateBatchAsync(IEnumerable<Expense> expenses)
+    public async Task<IEnumerable<Expense>> CreateBatchAsync(IEnumerable<Expense> expenses, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expenses);
 
@@ -104,15 +103,10 @@ public class Expenses
             throw new ArgumentException("Expenses collection cannot be empty.", nameof(expenses));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         ExpensesRoot root = new() { Expenses = expensesList };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        ExpensesRoot? result = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ExpensesRoot? result = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateExpenseCache();
 
@@ -127,11 +121,12 @@ public class Expenses
     /// <param name="toDate">Optional end date to filter expenses up to this date (YYYY-MM-DD).</param>
     /// <param name="updatedSince">Optional filter for expenses updated since the specified date-time (ISO 8601).</param>
     /// <param name="project">Optional project URI to filter expenses associated with a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Expense"/> objects matching the specified filters.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/expenses with optional query parameters and caches the result for 5 minutes.
     /// Different filter combinations create separate cache entries.
@@ -141,10 +136,9 @@ public class Expenses
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         DateTimeOffset? updatedSince = null,
-        Uri? project = null)
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         List<string> queryParams = [];
 
         if (!string.IsNullOrWhiteSpace(view))
@@ -185,10 +179,9 @@ public class Expenses
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        ExpensesRoot? root = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ExpensesRoot? root = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<Expense> expenses = root?.Expenses ?? [];
 
@@ -202,20 +195,20 @@ public class Expenses
     /// Retrieves a specific expense by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the expense to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Expense"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no expense with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/expenses/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Expense> GetByIdAsync(string id)
+    public async Task<Expense> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await this.client.InitializeAndAuthorizeAsync();
 
         string cacheKey = $"expense_{id}";
 
@@ -224,10 +217,9 @@ public class Expenses
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         Expense expense = root?.Expense ?? throw new InvalidOperationException($"Expense {id} not found");
 
@@ -242,31 +234,29 @@ public class Expenses
     /// </summary>
     /// <param name="id">The unique identifier of the expense to update.</param>
     /// <param name="expense">The <see cref="Expense"/> object containing the updated expense details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Expense"/> object as returned by the API.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="expense"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/expenses/{id} to update the expense. The cache entries for this
     /// expense and all expense queries are invalidated after a successful update.
     /// </remarks>
-    public async Task<Expense> UpdateAsync(string id, Expense expense)
+    public async Task<Expense> UpdateAsync(string id, Expense expense, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(expense);
-        await this.client.InitializeAndAuthorizeAsync();
 
         ExpenseRoot data = new() { Expense = expense };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"), content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"), data, cancellationToken).ConfigureAwait(false);
 
-        ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateExpenseCache();
 
@@ -277,20 +267,19 @@ public class Expenses
     /// Deletes an expense from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the expense to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/expenses/{id} to delete the expense. The cache entries for this
     /// expense and all expense queries are invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        await this.client.InitializeAndAuthorizeAsync();
 
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         this.InvalidateExpenseCache();
     }
@@ -298,21 +287,20 @@ public class Expenses
     /// <summary>
     /// Retrieves the current mileage settings from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="MileageSettings"/> including engine types, engine sizes, and mileage rates.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/expenses/mileage_settings to retrieve configuration data for mileage expenses,
     /// including available vehicle types, engine specifications, and current reimbursement rates.
     /// The settings are cached for 30 minutes as they change infrequently.
     /// </remarks>
-    public async Task<MileageSettings> GetMileageSettingsAsync()
+    public async Task<MileageSettings> GetMileageSettingsAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = "expenses_mileage_settings";
 
         if (this.cache.TryGetValue(cacheKey, out MileageSettings? cached))
@@ -320,10 +308,9 @@ public class Expenses
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/mileage_settings"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/mileage_settings"), cancellationToken).ConfigureAwait(false);
 
-        MileageSettingsRoot? root = await response.Content.ReadFromJsonAsync<MileageSettingsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        MileageSettingsRoot? root = await response.Content.ReadFromJsonAsync<MileageSettingsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         MileageSettings settings = root?.MileageSettings ?? throw new InvalidOperationException("Failed to deserialize mileage settings response.");
 

@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -620,5 +621,32 @@ public class TimeslipsTests
         this.cache?.Dispose();
         this.httpClient?.Dispose();
         this.messageHandler?.Dispose();
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.timeslips.GetByIdAsync("12345", cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_CancelledToken_ThrowsWithoutSendingARequest()
+    {
+        // Arrange
+        using CancellationTokenSource cancellationTokenSource = new();
+        await cancellationTokenSource.CancelAsync();
+        Timeslip timeslip = new() { Hours = 1.5m, DatedOn = new DateOnly(2024, 1, 15) };
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => this.timeslips.CreateAsync(timeslip, cancellationTokenSource.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
     }
 }
