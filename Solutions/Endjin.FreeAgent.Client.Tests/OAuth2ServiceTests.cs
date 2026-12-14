@@ -273,6 +273,126 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task CreateInteractive_ConcurrentForcedRefreshes_RefreshOnceAndReportTokensInOrder()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            this.RecordRotation);
+        InteractiveAuthenticationProvider provider = GetProviderWithoutBrowser(client);
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+        using ManualResetEventSlim firstRequestStarted = new();
+        using ManualResetEventSlim releaseFirstRequest = new();
+        this.handler.OnRequest = _ =>
+        {
+            firstRequestStarted.Set();
+            releaseFirstRequest.Wait(TimeSpan.FromSeconds(10));
+        };
+
+        // Act: the second forced refresh starts while the first one's request is in flight
+        Task<string> first = Task.Run(() => provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token));
+        firstRequestStarted.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        Task<string> second = provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        releaseFirstRequest.Set();
+        string[] accessTokens = await Task.WhenAll(first, second);
+
+        // A later forced refresh must send the latest refresh token
+        string thirdAccessToken = await provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+
+        // Assert
+        accessTokens.ShouldBe(["access-1", "access-1"]);
+        thirdAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+    }
+
+    [TestMethod]
+    public async Task CreateInteractive_CallbackForcesAnotherRefresh_DoesNotDeadlock()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        InteractiveAuthenticationProvider provider = null!;
+        string? tokenFromCallback = null;
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            async (newRefreshToken, cancellationToken) =>
+            {
+                await this.RecordRotation(newRefreshToken, cancellationToken);
+                tokenFromCallback = await provider.GetAccessTokenAsync(forceRefresh: true, cancellationToken);
+            });
+        provider = GetProviderWithoutBrowser(client);
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        Task<string> refresh = provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        Task completed = await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        // Assert
+        completed.ShouldBeSameAs(refresh, "The refresh did not complete; the callback probably waited for the provider's refresh lock");
+        (await refresh).ShouldBe("access-1");
+        tokenFromCallback.ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledOnce();
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task CreateInteractive_InteractiveLoginCompletes_CallbackReceivesRefreshTokenFromLogin()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-login", "refresh-login"));
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            null,
+            this.RecordRotation);
+        InteractiveAuthenticationProvider provider = client.AuthenticationProvider.ShouldBeOfType<InteractiveAuthenticationProvider>();
+        using LoopbackBrowser browser = new(CallbackState.Matching);
+        provider.LoginHelper.BrowserLauncher = browser.Launch;
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
+
+        // Act
+        string accessToken = await LoopbackLogin.RunOnFreePortAsync(port =>
+        {
+            provider.RedirectPort = port;
+            return provider.GetAccessTokenAsync(cancellationToken: cancellation.Token);
+        });
+        await browser.WaitForCallbackAsync();
+
+        // Assert
+        accessToken.ShouldBe("access-login");
+        browser.AuthorizationUrls.ShouldHaveSingleItem();
+        this.handler.ShouldHaveBeenCalledOnce();
+        (await this.GetRequestBodyAsync(0)).ShouldContain("code=test-code");
+        this.rotatedTokens.ShouldBe(["refresh-login"]);
+    }
+
+    [TestMethod]
     public void CreateInteractive_NullCallback_ThrowsArgumentNullException()
     {
         // Act & Assert
