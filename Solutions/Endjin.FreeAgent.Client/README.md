@@ -152,6 +152,8 @@ IEnumerable<Project> projects1 = await client.Projects.GetAllAsync(); // Fetches
 IEnumerable<Project> projects2 = await client.Projects.GetAllAsync(); // Returns cached result
 ```
 
+Every write (a create, update, delete or action such as marking an invoice as sent) expires everything its resource class has cached. It also expires the cached data of the classes it changes. For example, an invoice write also expires cached credit notes, reports and accounting transactions. The write expires the cache when its request completes, even if the request fails, because the server may have carried out a write that ended in an error. A read that was in flight during the write does not cache its result.
+
 ### Error Handling
 
 When the FreeAgent API returns an error status, the client throws `FreeAgentApiException`. It derives from `HttpRequestException` and carries `StatusCode`, the parsed `Errors` from the response body (for example validation messages), the raw `ResponseBody` (up to 64 KB), the `Method` and `RequestUri` of the failed request, and `RetryAfter` from the `Retry-After` header.
