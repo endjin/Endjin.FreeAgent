@@ -9,14 +9,34 @@ using System.Reflection.Emit;
 namespace Endjin.FreeAgent.Client.Tests;
 
 /// <summary>
-/// Checks that every type the client reads or writes with <see cref="SharedJsonOptions.SourceGenOptions"/>
-/// is registered in <see cref="FreeAgentJsonContext"/>. An unregistered type compiles, but every call that
-/// uses it throws <see cref="NotSupportedException"/> at run time.
+/// Checks that every API type the client reads or writes as JSON is registered in
+/// <see cref="FreeAgentJsonContext"/>. An unregistered type compiles, but a call that serialises it with
+/// <see cref="SharedJsonOptions.SourceGenOptions"/> throws <see cref="NotSupportedException"/> at run time.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The test reads the IL of every method in the client assembly, including the state machines of async
-/// methods and the closures of lambdas, and collects the type arguments of calls to the generic
-/// methods that serialise with <see cref="SharedJsonOptions.SourceGenOptions"/>.
+/// methods and the closures of lambdas, and collects the type arguments of calls to these generic methods:
+/// <list type="bullet">
+/// <item><description><c>ClientBase.PostJsonAsync</c> and <c>PutJsonAsync</c>, which serialise the body with <see cref="SharedJsonOptions.SourceGenOptions"/>.</description></item>
+/// <item><description><c>ReadFromJsonAsync</c>, <c>ReadAsAsync</c> and <c>ReadContentAsJsonAsync</c>, which the client calls with <see cref="SharedJsonOptions.SourceGenOptions"/>.</description></item>
+/// <item><description><c>ClientBase.ExecuteRequestAndFollowLinksAsync</c> and <c>ExecuteRequestAndFollowLinksAsyncEnumerable</c>.
+/// Paging deserialises with <see cref="SharedJsonOptions.Instance"/>, which does not need the context, so these
+/// types would work unregistered today. They are checked anyway so that every root type is registered and paging
+/// can move to the source-generated options without failing at run time.</description></item>
+/// </list>
+/// </para>
+/// <para>
+/// Not covered, deliberately:
+/// <list type="bullet">
+/// <item><description>Direct <see cref="JsonSerializer"/> calls. The only ones serialise with
+/// <see cref="SharedJsonOptions.Instance"/> (<c>BankStatementUploads</c>) or deserialise an open generic
+/// <c>T</c> (paging in <c>ClientBase</c>, whose closed types are covered through its callers above).</description></item>
+/// <item><description><c>JsonContent.Create&lt;T&gt;</c>. The resource classes call it only for empty transition
+/// bodies (<c>new { }</c> or <c>new object()</c>) with the default options, and an anonymous type cannot be registered.
+/// <c>PostJsonAsync</c> and <c>PutJsonAsync</c>, which wrap it with the source-generated options, are covered.</description></item>
+/// </list>
+/// </para>
 /// </remarks>
 [TestClass]
 public class JsonContextConventionTests
@@ -30,13 +50,13 @@ public class JsonContextConventionTests
         .ToDictionary(opCode => opCode.Value);
 
     [TestMethod]
-    public void TypesSerialisedWithSourceGenOptions_AreAllRegisteredInFreeAgentJsonContext()
+    public void TypesReadOrWrittenAsJson_AreAllRegisteredInFreeAgentJsonContext()
     {
         // Arrange
-        HashSet<MethodInfo> sourceGenMethods = SourceGenMethodDefinitions();
+        HashSet<MethodInfo> jsonMethods = JsonMethodDefinitions();
 
         // Act
-        Dictionary<Type, HashSet<string>> usages = FindTypeArguments(typeof(FreeAgentClient).Assembly, sourceGenMethods);
+        Dictionary<Type, HashSet<string>> usages = FindTypeArguments(typeof(FreeAgentClient).Assembly, jsonMethods);
         List<string> unregistered = [.. usages
             .Where(usage => FreeAgentJsonContext.Default.GetTypeInfo(usage.Key) is null)
             .Select(usage => $"{usage.Key.Name} (used by {string.Join(", ", usage.Value.Order())})")
@@ -45,27 +65,27 @@ public class JsonContextConventionTests
         // Assert
         usages.Keys.ShouldContain(typeof(Domain.BankFeedRoot), "The IL scan should find the types the resource classes deserialise.");
         usages.Keys.ShouldContain(typeof(Domain.CategoryCreateRequestRoot), "The IL scan should find the request bodies the resource classes serialise.");
-        unregistered.ShouldBeEmpty("These types are used with SharedJsonOptions.SourceGenOptions but are not registered in FreeAgentJsonContext.");
+        usages.Keys.ShouldContain(typeof(Domain.ContactsRoot), "The IL scan should find the types the resource classes page through.");
+        unregistered.ShouldBeEmpty("These types are read or written as JSON but are not registered in FreeAgentJsonContext.");
     }
 
     /// <summary>
-    /// Gets the generic method definitions whose type argument is serialised with
-    /// <see cref="SharedJsonOptions.SourceGenOptions"/>.
+    /// Gets the generic method definitions whose type argument is read or written as JSON.
     /// </summary>
-    private static HashSet<MethodInfo> SourceGenMethodDefinitions()
+    private static HashSet<MethodInfo> JsonMethodDefinitions()
     {
         HashSet<MethodInfo> methods =
         [
-            .. typeof(ClientBase).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "PostJsonAsync" or "PutJsonAsync"),
+            .. typeof(ClientBase).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "PostJsonAsync" or "PutJsonAsync" or "ExecuteRequestAndFollowLinksAsync" or "ExecuteRequestAndFollowLinksAsyncEnumerable"),
             .. typeof(HttpResponseMessageExtensions).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "ReadAsAsync" or "ReadContentAsJsonAsync"),
             .. typeof(HttpContentJsonExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.IsGenericMethodDefinition && m.Name == "ReadFromJsonAsync"),
         ];
 
-        methods.Count.ShouldBeGreaterThanOrEqualTo(5, "The generic JSON helpers were not found by name.");
+        methods.Count.ShouldBeGreaterThanOrEqualTo(7, "The generic JSON helpers were not found by name.");
         return methods;
     }
 
-    private static Dictionary<Type, HashSet<string>> FindTypeArguments(Assembly assembly, HashSet<MethodInfo> sourceGenMethods)
+    private static Dictionary<Type, HashSet<string>> FindTypeArguments(Assembly assembly, HashSet<MethodInfo> jsonMethods)
     {
         Dictionary<Type, HashSet<string>> usages = [];
 
@@ -77,7 +97,7 @@ public class JsonContextConventionTests
             {
                 foreach (MethodInfo called in CalledMethods(method))
                 {
-                    if (!called.IsGenericMethod || !sourceGenMethods.Contains(called.GetGenericMethodDefinition()))
+                    if (!called.IsGenericMethod || !jsonMethods.Contains(called.GetGenericMethodDefinition()))
                     {
                         continue;
                     }
