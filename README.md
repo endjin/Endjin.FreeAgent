@@ -329,22 +329,48 @@ The client library is optimized for performance:
 
 ## Error Handling
 
-The client provides comprehensive error handling:
+When the FreeAgent API returns an error status, the client throws `FreeAgentApiException`. It derives from `HttpRequestException`, so existing `catch (HttpRequestException)` blocks still catch it. It carries:
+
+- `StatusCode`: the HTTP status code.
+- `Errors`: the error messages from the response body, such as validation messages for a rejected create or update. A field error is reported as `field: message`.
+- `ResponseBody`: the raw response body, up to 64 KB.
+- `Method` and `RequestUri`: the request that failed.
+- `RetryAfter`: the delay from the `Retry-After` header, if the response had one.
+
+The exception message names the method, the path (without the query string), the status code and the error messages.
 
 ```csharp
 try
 {
     Invoice invoice = await client.Invoices.GetAsync(invoiceId);
 }
-catch (HttpRequestException ex)
+catch (FreeAgentApiException ex)
 {
-    // Handle network and API errors
-    Console.WriteLine($"API Error: {ex.Message}");
-    if (ex.StatusCode.HasValue)
+    // The API rejected the request.
+    Console.WriteLine($"Status Code: {ex.StatusCode}");
+    foreach (string error in ex.Errors)
     {
-        Console.WriteLine($"Status Code: {ex.StatusCode}");
+        Console.WriteLine($"API Error: {error}");
     }
 }
+catch (HttpRequestException ex)
+{
+    // A network failure: no response was received.
+    Console.WriteLine($"Network Error: {ex.Message}");
+}
+```
+
+Every request authenticates itself, and after a 401 it refreshes the access token once and sends the request again. Requests are retried with exponential backoff only when a retry is safe:
+
+| Method | Retried on |
+|---|---|
+| GET | 5xx, 429, 408 and network failures |
+| PUT, DELETE | 5xx and 429 |
+| POST | 429 only, because a POST that failed with 5xx may still have created something |
+
+Other 4xx responses, such as 400, 403, 404 and 422, are never retried, so they are reported at once. A retry after a 429 or 503 waits at least as long as the `Retry-After` header asks. Cancelling the `CancellationToken` also stops the wait between retries.
+
+The client follows a pagination `Link` header only to the same scheme, host and port as the API base URL, so the access token is never sent to another host. Otherwise it throws `InvalidOperationException`.
 ```
 
 ## Support
