@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -203,5 +204,31 @@ public class BalanceSheetReportsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_AsAtDateUnderThaiCulture_SendsInvariantGregorianDate()
+    {
+        // Arrange
+        string responseJson = JsonSerializer.Serialize(new BalanceSheetRoot { BalanceSheet = new BalanceSheet() }, SharedJsonOptions.Instance);
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.balanceSheetReports.GetAsync(new DateOnly(2025, 3, 6));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?as_at_date=2025-03-06");
     }
 }

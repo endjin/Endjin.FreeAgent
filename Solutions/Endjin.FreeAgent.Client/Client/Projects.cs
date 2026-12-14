@@ -140,7 +140,7 @@ public class Projects
     /// </remarks>
     public async Task<IEnumerable<Project>> GetByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{ProjectEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}";
+        string urlSegment = $"{ProjectEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}";
         string cacheKey = urlSegment;
 
         CancellationToken generation = this.cacheGeneration.Capture();

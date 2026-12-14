@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -797,5 +798,61 @@ public class TimeslipsTests
 
         // Assert
         this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UpdatedSinceWithOffsetUnderThaiCulture_SendsEscapedUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.timeslips.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-15T09%3A30%3A00.000Z");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.timeslips.GetAllAsync(user: relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("user");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    [DataRow(null, "2025-03-31", "fromDate", DisplayName = "null fromDate")]
+    [DataRow(" ", "2025-03-31", "fromDate", DisplayName = "blank fromDate")]
+    [DataRow("2025-03-01", null, "toDate", DisplayName = "null toDate")]
+    [DataRow("2025-03-01", "", "toDate", DisplayName = "empty toDate")]
+    public async Task GetAllByUserIdAndDateRangeAsync_NullOrBlankDate_ThrowsAndSendsNothing(string? fromDate, string? toDate, string expectedParamName)
+    {
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(
+            () => this.timeslips.GetAllByUserIdAndDateRangeAsync("1", fromDate!, toDate!));
+
+        // Assert
+        ex.ParamName.ShouldBe(expectedParamName);
+        this.messageHandler.ShouldNotHaveBeenCalled();
     }
 }

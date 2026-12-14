@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -570,5 +571,30 @@ public class TransactionsTests
         // Assert
         Transaction transaction = result.First();
         transaction.DebitValue.ShouldBe(-1200.00m);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_DatesUnderThaiCulture_SendsInvariantGregorianDates()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.transactions.GetAllAsync(fromDate: new DateOnly(2025, 3, 6), toDate: new DateOnly(2025, 3, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31");
     }
 }

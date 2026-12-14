@@ -109,27 +109,27 @@ public class BankTransactionExplanations
 
         if (bankAccountUri != null)
         {
-            queryParams.Add($"bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}");
+            queryParams.Add($"bank_account={QueryValue.AbsoluteUri(bankAccountUri)}");
         }
 
         if (bankTransactionUri != null)
         {
-            queryParams.Add($"bank_transaction={Uri.EscapeDataString(bankTransactionUri.AbsoluteUri)}");
+            queryParams.Add($"bank_transaction={QueryValue.AbsoluteUri(bankTransactionUri)}");
         }
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("o"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         string queryString = queryParams.Count > 0 ? "?" + string.Join("&", queryParams) : "";

@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -342,5 +343,45 @@ public class CreditNotesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPutRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/credit_notes/456/transitions/mark_as_draft");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UpdatedSinceUnderThaiCulture_SendsEscapedUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.creditNotes.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.creditNotes.GetAllAsync(contact: relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("contact");
+        this.messageHandler.ShouldNotHaveBeenCalled();
     }
 }

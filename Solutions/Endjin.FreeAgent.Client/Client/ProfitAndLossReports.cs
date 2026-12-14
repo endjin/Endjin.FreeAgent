@@ -67,8 +67,8 @@ public class ProfitAndLossReports
     /// </remarks>
     public async Task<ProfitAndLoss> GetAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
     {
-        string url = $"/v2/accounting/profit_and_loss/summary?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
-        string cacheKey = $"profit_loss_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
+        string url = $"/v2/accounting/profit_and_loss/summary?from_date={QueryValue.Date(fromDate)}&to_date={QueryValue.Date(toDate)}";
+        string cacheKey = $"profit_loss_{QueryValue.Date(fromDate)}_{QueryValue.Date(toDate)}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 

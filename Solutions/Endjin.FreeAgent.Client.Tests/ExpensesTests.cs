@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -1271,5 +1272,64 @@ public class ExpensesTests
         await Should.ThrowAsync<OperationCanceledException>(
             () => this.expenses.DeleteAsync("12345", cancellationTokenSource.Token));
         this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_DatesUnderThaiCulture_SendsInvariantGregorianDatesAndEscapedUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.expenses.GetAllAsync(fromDate: new DateOnly(2025, 3, 6), toDate: new DateOnly(2025, 3, 31), updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.expenses.GetAllAsync(project: relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("project");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_SameClockTimeWithDifferentOffsets_FetchesEachInstant()
+    {
+        // Arrange: 10:30+01:00 and 10:30+00:00 are different instants with the same local clock time.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await this.expenses.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        await this.expenses.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.Zero));
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        this.messageHandler.GetRequest(0)!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-15T09%3A30%3A00.000Z");
+        this.messageHandler.GetRequest(1)!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-15T10%3A30%3A00.000Z");
     }
 }

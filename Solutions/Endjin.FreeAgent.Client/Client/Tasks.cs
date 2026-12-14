@@ -131,7 +131,9 @@ public class Tasks
     /// "name", "project", "billing_rate", "created_at", "updated_at".
     /// </param>
     /// <param name="updatedSince">
-    /// Optional filter to retrieve only tasks updated after this timestamp.
+    /// Optional filter to retrieve only tasks updated since this date. FreeAgent filters tasks by date only,
+    /// so the filter has day granularity in UTC: the value is converted to UTC and sent as its UTC date
+    /// (<c>yyyy-MM-dd</c>), and its time of day is ignored.
     /// </param>
     /// <param name="project">
     /// Optional filter to retrieve only tasks for a specific project.
@@ -167,12 +169,12 @@ public class Tasks
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={updatedSince.Value.ToString("yyyy-MM-dd")}");
+            queryParams.Add($"updated_since={QueryValue.Date(updatedSince.Value.UtcDateTime)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
@@ -210,7 +212,7 @@ public class Tasks
     /// </remarks>
     public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TasksEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
+        string urlSegment = $"{TasksEndPoint}?project={QueryValue.AbsoluteUri(projectUrl)}";
         string cacheKey = urlSegment;
 
         CancellationToken generation = this.cacheGeneration.Capture();

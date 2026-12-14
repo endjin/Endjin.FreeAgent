@@ -501,4 +501,19 @@ public class NotesTests
         // Assert
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+
+    [TestMethod]
+    public async Task GetAllByProjectUrlAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.notes.GetAllByProjectUrlAsync(relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("projectUrl");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }
