@@ -364,21 +364,83 @@ public class ClientBaseRetryTests
     [TestMethod]
     public async Task GetAsync_CancelledDuringRetryDelay_StopsWaiting()
     {
-        // Arrange: the server asks for a 30 second wait, and the caller cancels soon after.
+        // Arrange: the server asks for a 30 second wait. The caller cancels once the retry has been
+        // decided, so the cancellation lands during the wait. The strategy's Retrying event fires after
+        // the decision and before the wait, so the ordering does not depend on timing.
         using CancellationTokenSource cts = new();
-        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
-        HttpResponseMessage tooManyRequests = new(HttpStatusCode.TooManyRequests);
-        tooManyRequests.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
-        this.messageHandler.SetupResponseSequence(UsersPath, tooManyRequests, UsersResponse("Never reached"));
-        this.messageHandler.OnRequest = _ => cts.CancelAfter(TimeSpan.FromMilliseconds(100));
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(3);
+            strategy.Retrying += (_, _) => cts.CancelAfter(TimeSpan.FromMilliseconds(50));
+            return strategy;
+        };
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(30)), UsersResponse("Never reached"));
         System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
         await Should.ThrowAsync<OperationCanceledException>(
             () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
 
+        // Assert: well short of the 30 second wait.
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledBeforeTheRetryDecision_ThrowsOperationCanceledWithTheFailure()
+    {
+        // Arrange: the token is cancelled while the request is in flight, so it is already cancelled
+        // when the retryable 429 is processed. Before the fix, Corvus.Retry rethrew the 429 here, while
+        // a cancellation a moment later threw OperationCanceledException.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(30)), UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
         // Assert
-        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        exception.CancellationToken.ShouldBe(cts.Token);
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledDuringANonRetryableFailure_ThrowsTheFailure()
+    {
+        // Arrange: a 404 would not have been retried, so cancellation did not change the outcome.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledAfterTheRetriesAreUsedUp_ThrowsTheFailure()
+    {
+        // Arrange: Count(1) allows no retry, so cancellation did not change the outcome.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(1);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
@@ -441,10 +503,12 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task CancelledToken_StopsRetryingAndPropagatesTheFailure()
+    public async Task CancelledToken_StopsRetryingAndReportsTheCancellationWithTheFailure()
     {
         // Arrange: the token is cancelled while the first request is in flight, so the failure
         // that request produces must not be retried even though the strategy has tries left.
+        // Because only the cancellation stopped the retry, the cancellation is reported, with the
+        // failure as the inner exception.
         using CancellationTokenSource cts = new();
         this.freeAgentClient.RetryStrategyFactory = () => new Count(5);
         this.messageHandler.OnRequest = _ => cts.Cancel();
@@ -454,7 +518,7 @@ public class ClientBaseRetryTests
             UsersResponse("Never reached"));
 
         // Act
-        await Should.ThrowAsync<HttpRequestException>(async () =>
+        OperationCanceledException exception = await CatchCancellationAsync(async () =>
         {
             await foreach (UsersRoot _ in this.freeAgentClient.ExecuteRequestAndFollowLinksAsyncEnumerable<UsersRoot>(this.UsersUri, cts.Token))
             {
@@ -462,6 +526,8 @@ public class ClientBaseRetryTests
         });
 
         // Assert
+        HttpRequestException inner = exception.InnerException.ShouldBeAssignableTo<HttpRequestException>()!;
+        inner.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
@@ -489,6 +555,27 @@ public class ClientBaseRetryTests
     }
 
     private Uri UsersUri => new(this.freeAgentClient.ApiBaseUrl, UsersPath);
+
+    /// <summary>
+    /// Runs an action that must throw <see cref="OperationCanceledException"/>, and returns that exception itself.
+    /// </summary>
+    /// <remarks>
+    /// Shouldly's <c>ThrowAsync</c> cannot be used to inspect the exception here: for a cancelled task it
+    /// returns a new <see cref="TaskCanceledException"/> and drops the original, inner exception included.
+    /// </remarks>
+    private static async Task<OperationCanceledException> CatchCancellationAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException ex)
+        {
+            return ex;
+        }
+
+        throw new ShouldAssertException("Expected an OperationCanceledException, but none was thrown.");
+    }
 
     private static HttpResponseMessage TooManyRequests(TimeSpan retryAfter)
     {
