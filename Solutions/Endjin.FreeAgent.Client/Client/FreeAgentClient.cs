@@ -230,6 +230,7 @@ public class FreeAgentClient : ClientBase
         this.CapitalAssetTypes = new CapitalAssetTypes(this, cache);
         this.CashFlowReports = new CashFlowReports(this, cache);
         this.Categories = new Categories(this, cache);
+        this.CisBands = new CisBands(this, cache);
         this.EmailAddresses = new EmailAddresses(this, cache);
         this.Company = new Company(this, cache);
         this.Contacts = new Contacts(this, cache);
@@ -239,6 +240,8 @@ public class FreeAgentClient : ClientBase
         this.DepreciationProfiles = new DepreciationProfiles(this, cache);
         this.EcMossSalesTaxRates = new EcMossSalesTaxRates(this, cache);
         this.Estimates = new Estimates(this, cache);
+        this.EstimateItems = new EstimateItems(this, cache);
+        this.EstimateSettings = new EstimateSettings(this, cache);
         this.Expenses = new Expenses(this, cache);
         this.FinalAccountsReports = new FinalAccountsReports(this, cache);
         this.HirePurchases = new HirePurchases(this, cache);
@@ -249,6 +252,7 @@ public class FreeAgentClient : ClientBase
         this.Notes = new Notes(this, cache);
         this.OpeningBalances = new OpeningBalances(this, cache);
         this.Payroll = new Payroll(this, cache);
+        this.PayrollProfiles = new PayrollProfiles(this, cache);
         this.PriceListItems = new PriceListItems(this, cache);
         this.ProfitAndLossReports = new ProfitAndLossReports(this, cache);
         this.Projects = new Projects(this, cache);
@@ -348,6 +352,12 @@ public class FreeAgentClient : ClientBase
     public Categories Categories { get; private set; }
 
     /// <summary>
+    /// Gets the service for accessing Construction Industry Scheme (CIS) deduction bands.
+    /// </summary>
+    /// <value>The <see cref="CisBands"/> service instance.</value>
+    public CisBands CisBands { get; private set; }
+
+    /// <summary>
     /// Gets the service for accessing verified sender email addresses.
     /// </summary>
     /// <value>The <see cref="EmailAddresses"/> service instance.</value>
@@ -400,6 +410,18 @@ public class FreeAgentClient : ClientBase
     /// </summary>
     /// <value>The <see cref="Estimates"/> service instance.</value>
     public Estimates Estimates { get; private set; }
+
+    /// <summary>
+    /// Gets the service for managing individual estimate line items.
+    /// </summary>
+    /// <value>The <see cref="EstimateItems"/> service instance.</value>
+    public EstimateItems EstimateItems { get; private set; }
+
+    /// <summary>
+    /// Gets the service for managing estimate settings, such as the default additional text.
+    /// </summary>
+    /// <value>The <see cref="EstimateSettings"/> service instance.</value>
+    public EstimateSettings EstimateSettings { get; private set; }
 
     /// <summary>
     /// Gets the service for managing expense claims.
@@ -463,6 +485,12 @@ public class FreeAgentClient : ClientBase
     /// </summary>
     /// <value>The <see cref="Payroll"/> service instance.</value>
     public Payroll Payroll { get; private set; }
+
+    /// <summary>
+    /// Gets the service for accessing UK payroll profiles.
+    /// </summary>
+    /// <value>The <see cref="PayrollProfiles"/> service instance.</value>
+    public PayrollProfiles PayrollProfiles { get; private set; }
 
     /// <summary>
     /// Gets the service for managing price list items.

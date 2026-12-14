@@ -17,7 +17,7 @@ public class ResourceConventionTests
     /// <summary>
     /// The number of resource classes exposed as properties of <see cref="FreeAgentClient"/>.
     /// </summary>
-    private const int ExpectedExposedResourceCount = 48;
+    private const int ExpectedExposedResourceCount = 52;
 
     /// <summary>
     /// The number of public resource classes in the client assembly, including those that callers
