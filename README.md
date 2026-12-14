@@ -97,7 +97,7 @@ FreeAgentClient client = new(options, cache, httpClientFactory, loggerFactory);
 
 // Use the client
 IEnumerable<Invoice> invoices = await client.Invoices.GetAllAsync();
-IEnumerable<Contact> contacts = await client.Contacts.GetAllActiveAsync();
+IEnumerable<Contact> contacts = await client.Contacts.GetAllAsync(); // active contacts
 ```
 
 #### Interactive Authentication
