@@ -89,7 +89,8 @@ public partial class InteractiveLoginHelper
     /// 2. Open the browser to the FreeAgent authorization page
     /// 3. Wait for the callback with the authorization code, and check that it returns the same
     ///    <c>state</c> value that was sent in the authorization URL. Requests for other paths, such as
-    ///    <c>/favicon.ico</c>, get a 404 response and the wait continues
+    ///    <c>/favicon.ico</c>, get a 404 response, other methods on the callback path get a 405 response, and
+    ///    the wait continues
     /// 4. Exchange the code for access and refresh tokens
     /// </summary>
     /// <remarks>
@@ -252,8 +253,9 @@ public partial class InteractiveLoginHelper
         };
     }
 
-    // Returns the first request for the callback path. A browser may request other paths first, such as
-    // /favicon.ico; each of those gets a 404 and does not end the login.
+    // Returns the first GET request for the callback path. A browser may request other paths first, such as
+    // /favicon.ico; each of those gets a 404, and any other method on the callback path gets a 405. Neither
+    // ends the login.
     private async Task<HttpListenerContext> WaitForCallbackAsync(HttpListener listener, CancellationToken cancellationToken)
     {
         while (true)
@@ -270,23 +272,36 @@ public partial class InteractiveLoginHelper
             }
 
             string? path = context.Request.Url?.AbsolutePath;
-            if (string.Equals(path, CallbackPath, StringComparison.Ordinal))
+            bool isCallbackPath = string.Equals(path, CallbackPath, StringComparison.Ordinal);
+            bool isGet = string.Equals(context.Request.HttpMethod, "GET", StringComparison.Ordinal);
+            if (isCallbackPath && isGet)
             {
                 return context;
             }
 
-            // Log only the path: the query string of a request is not ours to record.
-            this.LogIgnoredRequest(path);
+            // Log only the method and path: the query string of a request is not ours to record.
+            this.LogIgnoredRequest(context.Request.HttpMethod, path);
 
             try
             {
-                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                if (isCallbackPath)
+                {
+                    // The redirect from the authorization server is always a GET. Answer anything else, such as
+                    // a HEAD from a link preview, without a body, and keep waiting for the GET.
+                    context.Response.StatusCode = (int)HttpStatusCode.MethodNotAllowed;
+                    context.Response.AddHeader("Allow", "GET");
+                }
+                else
+                {
+                    context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                }
+
                 context.Response.Close();
             }
             catch (HttpListenerException ex)
             {
                 // The browser may have dropped the request; that must not end the login.
-                this.logger.LogDebug(ex, "Could not send the 404 response for an ignored request");
+                this.logger.LogDebug(ex, "Could not send the response for an ignored request");
             }
         }
     }
@@ -492,6 +507,6 @@ public partial class InteractiveLoginHelper
     [LoggerMessage(7, LogLevel.Error, "Token exchange failed: {Error} - {ErrorDescription}")]
     private partial void LogTokenExchangeFailed(string? error, string? errorDescription);
 
-    [LoggerMessage(8, LogLevel.Debug, "Ignored a request for {Path} while waiting for the authorization callback")]
-    private partial void LogIgnoredRequest(string? path);
+    [LoggerMessage(8, LogLevel.Debug, "Ignored a {Method} request for {Path} while waiting for the authorization callback")]
+    private partial void LogIgnoredRequest(string method, string? path);
 }

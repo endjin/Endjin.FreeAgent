@@ -266,6 +266,50 @@ public class InteractiveLoginHelperTests
     }
 
     [TestMethod]
+    [DataRow("/callbackX")]
+    [DataRow("/callback/")]
+    [DataRow("//callback")]
+    public async Task LoginAsync_RequestForPathThatIsNotExactlyCallback_RespondsNotFoundAndKeepsWaiting(string path)
+    {
+        // Arrange: the earlier request carries a valid code and state, so only its path tells it apart
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        using EarlyRequestBrowser browser = new(HttpMethod.Get, path);
+        helper.BrowserLauncher = browser.Launch;
+
+        // Act
+        InteractiveLoginResult result = await LoginAsync(helper);
+        HttpResponseMessage callbackResponse = await browser.WaitForCallbackAsync();
+
+        // Assert
+        browser.EarlyRequestPath.ShouldBe(path);
+        browser.EarlyRequestStatus.ShouldBe(HttpStatusCode.NotFound);
+        result.AccessToken.ShouldBe("access-1");
+        this.tokenHandler.ShouldHaveBeenCalledOnce();
+        (await callbackResponse.Content.ReadAsStringAsync()).ShouldContain("Authorization Successful");
+    }
+
+    [TestMethod]
+    [DataRow("HEAD")]
+    [DataRow("POST")]
+    public async Task LoginAsync_CallbackWithMethodOtherThanGet_RespondsMethodNotAllowedAndKeepsWaiting(string method)
+    {
+        // Arrange: the earlier request carries a valid code and state, so only its method tells it apart
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        using EarlyRequestBrowser browser = new(new HttpMethod(method), "/callback");
+        helper.BrowserLauncher = browser.Launch;
+
+        // Act
+        InteractiveLoginResult result = await LoginAsync(helper);
+        HttpResponseMessage callbackResponse = await browser.WaitForCallbackAsync();
+
+        // Assert
+        browser.EarlyRequestStatus.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        result.AccessToken.ShouldBe("access-1");
+        this.tokenHandler.ShouldHaveBeenCalledOnce();
+        (await callbackResponse.Content.ReadAsStringAsync()).ShouldContain("Authorization Successful");
+    }
+
+    [TestMethod]
     public async Task LoginAsync_FaviconRequestBeforeCallback_RespondsNotFoundAndCompletesLogin()
     {
         // Arrange: the browser asks for /favicon.ico before it follows the redirect to the callback
@@ -456,5 +500,44 @@ public class InteractiveLoginHelperTests
     private InteractiveLoginHelper CreateHelper(OAuth2Options options)
     {
         return new InteractiveLoginHelper(options, new HttpClient(this.tokenHandler, false), this.logger);
+    }
+
+    /// <summary>
+    /// Stands in for a browser that sends one other request, with the callback's valid code and state, before
+    /// it sends the real callback: a GET to the redirect URI with the same query.
+    /// </summary>
+    private sealed class EarlyRequestBrowser(HttpMethod earlyMethod, string earlyPath) : IDisposable
+    {
+        private readonly HttpClient httpClient = new(new SocketsHttpHandler { UseProxy = false });
+        private Task<HttpResponseMessage>? callback;
+
+        public string? EarlyRequestPath { get; private set; }
+
+        public HttpStatusCode? EarlyRequestStatus { get; private set; }
+
+        public void Launch(string authorizationUrl)
+        {
+            NameValueCollection query = ParseQuery(authorizationUrl);
+            Uri redirectUri = new(query["redirect_uri"].ShouldNotBeNull());
+            string callbackQuery = $"?code=test-code&state={Uri.EscapeDataString(query["state"].ShouldNotBeNull())}";
+            Uri earlyUri = new($"{redirectUri.GetLeftPart(UriPartial.Authority)}{earlyPath}{callbackQuery}");
+
+            this.callback = Task.Run(async () =>
+            {
+                using HttpRequestMessage earlyRequest = new(earlyMethod, earlyUri);
+                using HttpResponseMessage earlyResponse = await this.httpClient.SendAsync(earlyRequest);
+                this.EarlyRequestPath = earlyRequest.RequestUri!.AbsolutePath;
+                this.EarlyRequestStatus = earlyResponse.StatusCode;
+                return await this.httpClient.GetAsync($"{redirectUri}{callbackQuery}");
+            });
+        }
+
+        public async Task<HttpResponseMessage> WaitForCallbackAsync()
+        {
+            Task<HttpResponseMessage> request = this.callback ?? throw new InvalidOperationException("The browser launcher was not called");
+            return await request.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        public void Dispose() => this.httpClient.Dispose();
     }
 }
