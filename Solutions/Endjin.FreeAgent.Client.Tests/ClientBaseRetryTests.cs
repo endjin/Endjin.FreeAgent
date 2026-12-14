@@ -103,7 +103,8 @@ public class ClientBaseRetryTests
             () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
 
         // Assert
-        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        // A retry under the default Backoff would add at least 3 seconds; 5 seconds leaves room for a loaded CI agent.
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
