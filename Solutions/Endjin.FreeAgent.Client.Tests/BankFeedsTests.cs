@@ -67,4 +67,30 @@ public class BankFeedsTests
         result.State.ShouldBe("active");
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_feeds/7");
     }
+
+
+    [TestMethod]
+    public async Task GetByIdAsync_ResponseWithoutBankFeed_ThrowsAndDoesNotCacheTheMissingBankFeed()
+    {
+        // Arrange
+        this.messageHandler.Response = Json("{}");
+
+        // Act & Assert: a response without a bank feed throws.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.bankFeeds.GetByIdAsync("7"));
+
+        // The next call makes a new request, and a valid result is returned.
+        this.messageHandler.Response = Json("{\"bank_feed\":{\"url\":\"https://api.freeagent.com/v2/bank_feeds/7\",\"state\":\"active\"}}");
+        BankFeed bankFeed = await this.bankFeeds.GetByIdAsync("7");
+        bankFeed.State.ShouldBe("active");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+
+        // The valid result is cached.
+        (await this.bankFeeds.GetByIdAsync("7")).State.ShouldBe("active");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
 }

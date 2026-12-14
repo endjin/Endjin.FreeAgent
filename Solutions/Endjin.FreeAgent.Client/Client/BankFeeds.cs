@@ -89,17 +89,18 @@ public class BankFeeds
 
         string cacheKey = $"{BankFeedsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out BankFeed? results))
+        if (!this.cache.TryGetValue(cacheKey, out BankFeed? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             BankFeedRoot? root = await response.Content.ReadFromJsonAsync<BankFeedRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            results = root?.BankFeed;
+            // Throw before caching, so a response without a bank feed is not served from the cache.
+            results = root?.BankFeed ?? throw new InvalidOperationException($"Bank feed with ID {id} not found.");
             this.cache.Set(cacheKey, results, cacheEntryOptions);
         }
 
-        return results ?? throw new InvalidOperationException($"Bank feed with ID {id} not found.");
+        return results;
     }
 }
