@@ -127,7 +127,8 @@ public class Expenses
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls GET /v2/expenses with optional query parameters and caches the result for 5 minutes.
+    /// This method calls GET /v2/expenses with optional query parameters, follows pagination links to
+    /// retrieve every page, and caches the combined result for 5 minutes.
     /// Different filter combinations create separate cache entries.
     /// </remarks>
     public async Task<IEnumerable<Expense>> GetAllAsync(
@@ -178,11 +179,11 @@ public class Expenses
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
+        List<ExpensesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<ExpensesRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
 
-        ExpensesRoot? root = await response.Content.ReadFromJsonAsync<ExpensesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<Expense> expenses = root?.Expenses ?? [];
+        IEnumerable<Expense> expenses = [.. pages.SelectMany(page => page.Expenses ?? [])];
 
         this.cache.Set(cacheKey, expenses, TimeSpan.FromMinutes(5));
         this.expenseCacheKeys.Add(cacheKey);
