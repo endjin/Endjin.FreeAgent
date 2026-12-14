@@ -98,9 +98,19 @@ public class OAuth2Service : IOAuth2Service
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// When the response contains a refresh token that differs from the one sent, the new refresh token
+    /// is used for later refreshes and <see cref="OAuth2Options.OnRefreshTokenRotated"/> is invoked with it,
+    /// after the new tokens have been cached and the refresh lock has been released. Exceptions thrown by
+    /// the callback propagate to the caller.
+    /// </remarks>
     public async Task<string> RefreshAccessTokenAsync(string? refreshToken = null, CancellationToken cancellationToken = default)
     {
-        await tokenRefreshSemaphore.WaitAsync(cancellationToken);
+        string accessToken;
+        string? rotatedRefreshToken = null;
+        Func<string, CancellationToken, Task>? onRefreshTokenRotated = null;
+
+        await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Double-check after acquiring lock
@@ -126,7 +136,7 @@ public class OAuth2Service : IOAuth2Service
 
             TokenResponse tokenResponse = await tokenClient.RequestRefreshTokenAsync(
                 tokenToUse,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken).ConfigureAwait(false);
 
             if (tokenResponse.IsError)
             {
@@ -139,6 +149,12 @@ public class OAuth2Service : IOAuth2Service
             if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
             {
                 options = options with { RefreshToken = tokenResponse.RefreshToken };
+
+                if (!string.Equals(tokenResponse.RefreshToken, tokenToUse, StringComparison.Ordinal))
+                {
+                    rotatedRefreshToken = tokenResponse.RefreshToken;
+                    onRefreshTokenRotated = options.OnRefreshTokenRotated;
+                }
             }
 
             // Calculate expiration time
@@ -162,12 +178,25 @@ public class OAuth2Service : IOAuth2Service
 
             this.logger.LogInformation("Access token refreshed successfully, expires at {ExpiresAt}", expiresAt);
 
-            return tokenInfo.AccessToken;
+            accessToken = tokenInfo.AccessToken;
         }
         finally
         {
             tokenRefreshSemaphore.Release();
         }
+
+        // Notify outside the lock, so that a callback which requests a token cannot deadlock.
+        if (rotatedRefreshToken != null)
+        {
+            this.logger.LogInformation("The authorization server issued a new refresh token");
+
+            if (onRefreshTokenRotated != null)
+            {
+                await onRefreshTokenRotated(rotatedRefreshToken, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return accessToken;
     }
 
     /// <summary>

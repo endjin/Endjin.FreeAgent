@@ -2,6 +2,8 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Threading;
+
 namespace Endjin.FreeAgent.Client.OAuth2;
 
 /// <summary>
@@ -101,6 +103,29 @@ public record OAuth2Options
     /// Defaults to 60 seconds. This helps prevent token expiration during API operations.
     /// </value>
     public int TokenRefreshBufferSeconds { get; init; } = 60;
+
+    /// <summary>
+    /// Gets or sets a callback that is invoked when the authorization server issues a new refresh token.
+    /// </summary>
+    /// <value>
+    /// A callback that receives the new refresh token and a cancellation token, or <see langword="null"/>
+    /// (the default) to not be notified.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// FreeAgent can rotate the refresh token when an access token is refreshed. After a rotation the
+    /// old refresh token may stop working, so an application that stores the refresh token between
+    /// runs should store the new value it receives here.
+    /// </para>
+    /// <para>
+    /// The callback is invoked by <see cref="OAuth2Service.RefreshAccessTokenAsync"/> after the new
+    /// tokens have been cached, and only when the refresh token in the response differs from the one
+    /// that was sent. It is not invoked while the service holds its internal refresh lock, so it can
+    /// safely request another token. Exceptions thrown by the callback propagate to the caller of the
+    /// refresh.
+    /// </para>
+    /// </remarks>
+    public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; init; }
 
     /// <summary>
     /// Validates the OAuth2 options.

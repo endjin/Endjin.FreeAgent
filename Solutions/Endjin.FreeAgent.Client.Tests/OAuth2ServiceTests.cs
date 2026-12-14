@@ -1,0 +1,354 @@
+// <copyright file="OAuth2ServiceTests.cs" company="Endjin Limited">
+// Copyright (c) Endjin Limited. All rights reserved.
+// </copyright>
+
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+using Endjin.FreeAgent.Client.OAuth2;
+
+using Microsoft.Extensions.Logging;
+
+namespace Endjin.FreeAgent.Client.Tests;
+
+[TestClass]
+public class OAuth2ServiceTests
+{
+    private const string TokenEndpointPath = "/v2/token_endpoint";
+
+    private MemoryCache cache = null!;
+    private TestHttpMessageHandler handler = null!;
+    private List<string> rotatedTokens = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        this.cache = new MemoryCache(new MemoryCacheOptions());
+        this.handler = new TestHttpMessageHandler();
+        this.rotatedTokens = [];
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        this.cache.Dispose();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_ResponseHasNewRefreshToken_InvokesCallbackOnceWithNewToken()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        string accessToken = await service.RefreshAccessTokenAsync();
+
+        // Assert
+        accessToken.ShouldBe("access-1");
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_ResponseHasSameRefreshToken_DoesNotInvokeCallback()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-1"));
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        await service.RefreshAccessTokenAsync();
+
+        // Assert
+        this.rotatedTokens.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_ResponseHasNoRefreshToken_DoesNotInvokeCallback()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", null));
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        await service.RefreshAccessTokenAsync();
+
+        // Assert
+        this.rotatedTokens.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_TokenPassedExplicitlyAndRotated_InvokesCallback()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        OAuth2Service service = this.CreateService(null, this.RecordRotation);
+
+        // Act
+        await service.RefreshAccessTokenAsync("refresh-1");
+
+        // Assert
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+        (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_AfterRotation_NextRefreshSendsRotatedToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        await service.RefreshAccessTokenAsync();
+        service.ClearTokenCache();
+        string secondAccessToken = await service.RefreshAccessTokenAsync();
+
+        // Assert
+        secondAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_CallbackThrows_ExceptionPropagatesAndNewTokenIsCached()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        InvalidOperationException callbackException = new("Could not store the refresh token");
+        OAuth2Service service = this.CreateService("refresh-1", (_, _) => throw callbackException);
+
+        // Act
+        InvalidOperationException thrown = await Should.ThrowAsync<InvalidOperationException>(() => service.RefreshAccessTokenAsync());
+        string cachedAccessToken = await service.GetAccessTokenAsync();
+
+        // Assert
+        thrown.ShouldBeSameAs(callbackException);
+        cachedAccessToken.ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_CallbackRequestsAnotherRefresh_DoesNotDeadlock()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-2"));
+        OAuth2Service service = null!;
+        string? tokenFromCallback = null;
+        service = this.CreateService(
+            "refresh-1",
+            async (newRefreshToken, cancellationToken) =>
+            {
+                tokenFromCallback = await service.RefreshAccessTokenAsync(newRefreshToken, cancellationToken);
+            });
+
+        // Act
+        Task<string> refresh = service.RefreshAccessTokenAsync();
+        Task completed = await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        // Assert
+        completed.ShouldBeSameAs(refresh, "The refresh did not complete; the callback was probably invoked while the refresh lock was held");
+        (await refresh).ShouldBe("access-1");
+        tokenFromCallback.ShouldBe("access-2");
+    }
+
+    [TestMethod]
+    public async Task FreeAgentClient_OptionsWithCallback_CallbackReceivesRotatedRefreshToken()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        FreeAgentOptions options = new FreeAgentOptionsBuilder().Build();
+        options.RefreshToken = "refresh-1";
+        options.OnRefreshTokenRotated = this.RecordRotation;
+        FreeAgentClient client = new(options, this.cache, this.CreateHttpClientFactory(), Substitute.For<ILoggerFactory>());
+
+        // Act
+        await client.InitializeAndAuthorizeAsync();
+
+        // Assert
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+        (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+    }
+
+    [TestMethod]
+    public async Task CreateInteractive_RefreshTokenRotated_CallbackReceivesTokenAndNextRefreshSendsIt()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            this.RecordRotation);
+        InteractiveAuthenticationProvider provider = GetProviderWithoutBrowser(client);
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        string firstAccessToken = await provider.GetAccessTokenAsync(cancellationToken: cancellation.Token);
+        string secondAccessToken = await provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+
+        // Assert
+        firstAccessToken.ShouldBe("access-1");
+        secondAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+    }
+
+    [TestMethod]
+    public async Task CreateInteractive_WithoutCallbackAndRefreshTokenRotated_NextRefreshSendsRotatedToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1");
+        InteractiveAuthenticationProvider provider = GetProviderWithoutBrowser(client);
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        await provider.GetAccessTokenAsync(cancellationToken: cancellation.Token);
+        await provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+
+        // Assert
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+    }
+
+    [TestMethod]
+    public async Task CreateInteractive_CallbackThrows_ExceptionPropagatesWithoutInteractiveLogin()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        InvalidOperationException callbackException = new("Could not store the refresh token");
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            (_, _) => throw callbackException);
+        InteractiveAuthenticationProvider provider = GetProviderWithoutBrowser(client);
+        bool browserLaunched = false;
+        provider.LoginHelper.BrowserLauncher = _ =>
+        {
+            browserLaunched = true;
+            throw new InvalidOperationException("Tests must not open a browser");
+        };
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        InvalidOperationException thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => provider.GetAccessTokenAsync(cancellationToken: cancellation.Token));
+
+        // Assert
+        thrown.ShouldBeSameAs(callbackException);
+        browserLaunched.ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void CreateInteractive_NullCallback_ThrowsArgumentNullException()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            null!));
+    }
+
+    private static InteractiveAuthenticationProvider GetProviderWithoutBrowser(FreeAgentClient client)
+    {
+        InteractiveAuthenticationProvider provider = client.AuthenticationProvider.ShouldBeOfType<InteractiveAuthenticationProvider>();
+
+        // If a refresh fails the provider falls back to an interactive login; make sure that cannot open a browser.
+        provider.LoginHelper.BrowserLauncher = _ => throw new InvalidOperationException("Tests must not open a browser");
+        return provider;
+    }
+
+    private static HttpResponseMessage CreateTokenResponse(string accessToken, string? refreshToken)
+    {
+        Dictionary<string, object> body = new()
+        {
+            ["access_token"] = accessToken,
+            ["token_type"] = "bearer",
+            ["expires_in"] = 3600,
+        };
+
+        if (refreshToken != null)
+        {
+            body["refresh_token"] = refreshToken;
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+    }
+
+    private Task RecordRotation(string refreshToken, CancellationToken cancellationToken)
+    {
+        lock (this.rotatedTokens)
+        {
+            this.rotatedTokens.Add(refreshToken);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private OAuth2Service CreateService(string? refreshToken, Func<string, CancellationToken, Task>? onRefreshTokenRotated)
+    {
+        OAuth2Options options = new OAuth2OptionsBuilder()
+            .WithRefreshToken(refreshToken)
+            .Build() with
+        {
+            OnRefreshTokenRotated = onRefreshTokenRotated,
+        };
+
+        return new OAuth2Service(options, new HttpClient(this.handler, false), this.cache, Substitute.For<ILogger<OAuth2Service>>());
+    }
+
+    private IHttpClientFactory CreateHttpClientFactory()
+    {
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(this.handler, false));
+        return factory;
+    }
+
+    private async Task<string> GetRequestBodyAsync(int index)
+    {
+        HttpRequestMessage request = this.handler.ReceivedRequests[index];
+        request.Content.ShouldNotBeNull();
+        return await request.Content!.ReadAsStringAsync();
+    }
+}

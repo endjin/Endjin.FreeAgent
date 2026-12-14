@@ -2,6 +2,8 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Threading;
+
 using Endjin.FreeAgent.Client.OAuth2;
 using Microsoft.Extensions.Logging;
 
@@ -67,6 +69,10 @@ public class FreeAgentClient : ClientBase
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="refreshToken">Optional initial refresh token.</param>
     /// <returns>A configured <see cref="FreeAgentClient"/> instance.</returns>
+    /// <remarks>
+    /// To store a refresh token that FreeAgent rotates, or one obtained by an interactive login, use
+    /// the overload that takes an <c>onRefreshTokenRotated</c> callback.
+    /// </remarks>
     public static FreeAgentClient CreateInteractive(
         string clientId,
         string clientSecret,
@@ -76,6 +82,60 @@ public class FreeAgentClient : ClientBase
         ILoggerFactory loggerFactory,
         string? refreshToken = null)
     {
+        return CreateInteractiveCore(clientId, clientSecret, useSandbox, cache, httpClientFactory, loggerFactory, refreshToken, null, null);
+    }
+
+    /// <summary>
+    /// Creates a new <see cref="FreeAgentClient"/> configured for interactive authentication, and reports
+    /// each new refresh token to the caller.
+    /// </summary>
+    /// <param name="clientId">The OAuth2 client ID.</param>
+    /// <param name="clientSecret">The OAuth2 client secret.</param>
+    /// <param name="useSandbox">Whether to use the sandbox environment.</param>
+    /// <param name="cache">The memory cache instance.</param>
+    /// <param name="httpClientFactory">The HTTP client factory.</param>
+    /// <param name="loggerFactory">The logger factory.</param>
+    /// <param name="refreshToken">The initial refresh token, or <see langword="null"/> to start with an interactive login.</param>
+    /// <param name="onRefreshTokenRotated">
+    /// A callback that receives each new refresh token: one that FreeAgent issues when the access token is
+    /// refreshed, and one obtained by an interactive login. Store this value to use it as
+    /// <paramref name="refreshToken"/> next time. Exceptions thrown by the callback propagate to the
+    /// operation that caused the refresh or login.
+    /// </param>
+    /// <param name="userMessage">
+    /// An optional callback that receives messages for the user during an interactive login, such as the
+    /// authorization URL to open. If <see langword="null"/> (the default), these messages are only logged.
+    /// See <see cref="InteractiveLoginHelper.UserMessage"/>.
+    /// </param>
+    /// <returns>A configured <see cref="FreeAgentClient"/> instance.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="onRefreshTokenRotated"/> is null.</exception>
+    public static FreeAgentClient CreateInteractive(
+        string clientId,
+        string clientSecret,
+        bool useSandbox,
+        IMemoryCache cache,
+        IHttpClientFactory httpClientFactory,
+        ILoggerFactory loggerFactory,
+        string? refreshToken,
+        Func<string, CancellationToken, Task> onRefreshTokenRotated,
+        Action<string>? userMessage = null)
+    {
+        ArgumentNullException.ThrowIfNull(onRefreshTokenRotated);
+
+        return CreateInteractiveCore(clientId, clientSecret, useSandbox, cache, httpClientFactory, loggerFactory, refreshToken, onRefreshTokenRotated, userMessage);
+    }
+
+    private static FreeAgentClient CreateInteractiveCore(
+        string clientId,
+        string clientSecret,
+        bool useSandbox,
+        IMemoryCache cache,
+        IHttpClientFactory httpClientFactory,
+        ILoggerFactory loggerFactory,
+        string? refreshToken,
+        Func<string, CancellationToken, Task>? onRefreshTokenRotated,
+        Action<string>? userMessage)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
         ArgumentException.ThrowIfNullOrWhiteSpace(clientSecret);
         ArgumentNullException.ThrowIfNull(cache);
@@ -84,25 +144,37 @@ public class FreeAgentClient : ClientBase
 
         Uri apiBaseUrl = useSandbox ? FreeAgentOptions.SandboxApiBaseUrl : FreeAgentOptions.ProductionApiBaseUrl;
 
+        // The provider passes its own refresh token to each refresh, so it must hear about every rotation,
+        // whether or not the caller asked to. It then passes the new token to the caller's callback.
+        InteractiveAuthenticationProvider? provider = null;
+
         OAuth2Options oauth2Options = new()
         {
             ClientId = clientId,
             ClientSecret = clientSecret,
             AuthorizationEndpoint = new Uri(apiBaseUrl, "/v2/approve_app"),
             TokenEndpoint = new Uri(apiBaseUrl, "/v2/token_endpoint"),
-            UsePkce = true
+            UsePkce = true,
+            OnRefreshTokenRotated = (newRefreshToken, cancellationToken) =>
+                provider?.HandleRefreshTokenRotatedAsync(newRefreshToken, cancellationToken) ?? Task.CompletedTask,
         };
 
         HttpClient httpClient = httpClientFactory.CreateClient("FreeAgentAuth");
 
         ILogger<InteractiveLoginHelper> loginLogger = loggerFactory.CreateLogger<InteractiveLoginHelper>();
-        InteractiveLoginHelper loginHelper = new(oauth2Options, httpClient, loginLogger);
+        InteractiveLoginHelper loginHelper = new(oauth2Options, httpClient, loginLogger)
+        {
+            UserMessage = userMessage,
+        };
 
         ILogger<OAuth2Service> oauth2Logger = loggerFactory.CreateLogger<OAuth2Service>();
         OAuth2Service oauth2Service = new(oauth2Options, httpClient, cache, oauth2Logger);
 
         ILogger<InteractiveAuthenticationProvider> providerLogger = loggerFactory.CreateLogger<InteractiveAuthenticationProvider>();
-        InteractiveAuthenticationProvider provider = new(loginHelper, oauth2Service, providerLogger, refreshToken);
+        provider = new(loginHelper, oauth2Service, providerLogger, refreshToken)
+        {
+            OnRefreshTokenChanged = onRefreshTokenRotated,
+        };
 
         return new FreeAgentClient(provider, cache, httpClientFactory, loggerFactory, apiBaseUrl);
     }
@@ -134,6 +206,7 @@ public class FreeAgentClient : ClientBase
             RefreshToken = options.RefreshToken,
             TokenEndpoint = new Uri(this.ApiBaseUrl, "/v2/token_endpoint"),
             AuthorizationEndpoint = new Uri(this.ApiBaseUrl, "/v2/approve_app"),
+            OnRefreshTokenRotated = options.OnRefreshTokenRotated,
         };
 
         HttpClient httpClientNoAuth = httpClientFactory.CreateClient("FreeAgentNoAuth");

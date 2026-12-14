@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.ComponentModel.DataAnnotations;
+using System.Threading;
 
 namespace Endjin.FreeAgent.Client;
 
@@ -104,6 +105,27 @@ public class FreeAgentOptions
     /// </remarks>
     [Required(ErrorMessage = "RefreshToken is required for FreeAgent authentication")]
     public string RefreshToken { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets a callback that is invoked when FreeAgent issues a new refresh token.
+    /// </summary>
+    /// <value>
+    /// A callback that receives the new refresh token and a cancellation token, or <see langword="null"/>
+    /// (the default) to not be notified.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// FreeAgent can rotate the refresh token when the client refreshes its access token. After a
+    /// rotation the value in <see cref="RefreshToken"/> may stop working, so an application that
+    /// stores the refresh token between runs should store the new value it receives here.
+    /// </para>
+    /// <para>
+    /// The callback is invoked only when the new refresh token differs from the one that was sent.
+    /// Exceptions thrown by the callback propagate to the operation that caused the refresh.
+    /// This value is not read from configuration.
+    /// </para>
+    /// </remarks>
+    public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether to use the FreeAgent sandbox environment.

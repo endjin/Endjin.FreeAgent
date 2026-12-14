@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 using Endjin.FreeAgent.Client.OAuth2;
@@ -17,7 +18,11 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
     private readonly InteractiveLoginHelper loginHelper;
     private readonly IOAuth2Service oauth2Service;
     private readonly ILogger logger;
-    private string? refreshToken;
+
+    // Exceptions thrown by the caller's refresh token callback. They must reach the caller, and must not
+    // be treated as a failed refresh that falls back to interactive login.
+    private readonly ConditionalWeakTable<Exception, object> callbackFailures = new();
+    private volatile string? refreshToken;
     private string? accessToken;
 
     /// <summary>
@@ -39,6 +44,17 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         this.refreshToken = initialRefreshToken;
     }
 
+    /// <summary>
+    /// Gets a callback that receives each new refresh token: one issued by a token refresh (passed in
+    /// through <see cref="HandleRefreshTokenRotatedAsync"/>), and one obtained by an interactive login.
+    /// </summary>
+    internal Func<string, CancellationToken, Task>? OnRefreshTokenChanged { get; init; }
+
+    /// <summary>
+    /// Gets the interactive login helper, so that tests can replace its browser launcher.
+    /// </summary>
+    internal InteractiveLoginHelper LoginHelper => this.loginHelper;
+
     /// <inheritdoc/>
     public async Task<string> GetAccessTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default)
     {
@@ -51,16 +67,17 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         }
 
         // Try to refresh using existing refresh token
-        if (!string.IsNullOrEmpty(this.refreshToken))
+        string? currentRefreshToken = this.refreshToken;
+        if (!string.IsNullOrEmpty(currentRefreshToken))
         {
             try
             {
                 this.logger.LogDebug("Attempting to refresh token using existing refresh token.");
-                string newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(this.refreshToken, cancellationToken).ConfigureAwait(false);
+                string newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, cancellationToken).ConfigureAwait(false);
                 this.accessToken = newAccessToken;
                 return newAccessToken;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!this.callbackFailures.TryGetValue(ex, out _))
             {
                 this.logger.LogWarning(ex, "Failed to refresh token using existing refresh token. Falling back to interactive login.");
             }
@@ -69,12 +86,56 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         // Interactive login
         this.logger.LogInformation("Starting interactive login...");
         InteractiveLoginResult result = await this.loginHelper.LoginAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        
+
         this.refreshToken = result.RefreshToken;
         this.accessToken = result.AccessToken;
-        
+
         this.logger.LogInformation("Interactive login successful.");
-        
+
+        await this.NotifyRefreshTokenChangedAsync(result.RefreshToken, cancellationToken).ConfigureAwait(false);
+
         return result.AccessToken;
+    }
+
+    /// <summary>
+    /// Replaces the refresh token used for later refreshes.
+    /// </summary>
+    /// <param name="refreshToken">The new refresh token.</param>
+    internal void UpdateRefreshToken(string refreshToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(refreshToken);
+        this.refreshToken = refreshToken;
+    }
+
+    /// <summary>
+    /// Handles a refresh token rotated by the OAuth2 service: stores it for later refreshes, then passes
+    /// it to <see cref="OnRefreshTokenChanged"/>.
+    /// </summary>
+    /// <param name="refreshToken">The new refresh token.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    /// <returns>A task that completes when the callback has completed.</returns>
+    internal async Task HandleRefreshTokenRotatedAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        this.UpdateRefreshToken(refreshToken);
+        await this.NotifyRefreshTokenChangedAsync(refreshToken, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task NotifyRefreshTokenChangedAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        Func<string, CancellationToken, Task>? callback = this.OnRefreshTokenChanged;
+        if (callback == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await callback(refreshToken, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            this.callbackFailures.AddOrUpdate(ex, ex);
+            throw;
+        }
     }
 }
