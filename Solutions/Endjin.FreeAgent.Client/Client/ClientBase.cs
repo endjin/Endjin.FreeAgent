@@ -64,7 +64,7 @@ public abstract class ClientBase
     /// Gets or sets the HTTP client configured with OAuth2 authorization headers.
     /// </summary>
     /// <value>The authenticated HTTP client for API requests.</value>
-    internal HttpClient HttpClient { get; set; }
+    private HttpClient HttpClient { get; set; }
 #pragma warning restore CS8618
 
     // Services
