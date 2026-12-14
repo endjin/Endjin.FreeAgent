@@ -302,6 +302,65 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
+    public async Task GetAsync_RetryAfterOverTheLimit_ThrowsWithoutRetrying()
+    {
+        // Arrange: 61 seconds is just over the default 60 second limit.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(61)), UsersResponse("Never reached"));
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(61));
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RetryAfterWithinTheLimit_WaitsAndRetries()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(1)), UsersResponse("Recovered"));
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        stopwatch.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900));
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RetryAfterOverAConfiguredLimit_ThrowsWithoutRetrying()
+    {
+        // Arrange: the limit can be lowered, here below a 2 second Retry-After.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.freeAgentClient.RetryPolicy = new FreeAgentRetryPolicy { MaxRetryAfter = TimeSpan.FromSeconds(1) };
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(2)), UsersResponse("Never reached"));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(2));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public void FreeAgentRetryPolicy_Default_LimitsRetryAfterToSixtySeconds()
+    {
+        new FreeAgentRetryPolicy().MaxRetryAfter.ShouldBe(TimeSpan.FromSeconds(60));
+    }
+
+    [TestMethod]
     public async Task GetAsync_CancelledDuringRetryDelay_StopsWaiting()
     {
         // Arrange: the server asks for a 30 second wait, and the caller cancels soon after.
@@ -429,6 +488,13 @@ public class ClientBaseRetryTests
     }
 
     private Uri UsersUri => new(this.freeAgentClient.ApiBaseUrl, UsersPath);
+
+    private static HttpResponseMessage TooManyRequests(TimeSpan retryAfter)
+    {
+        HttpResponseMessage response = new(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
+        return response;
+    }
 
     private static HttpResponseMessage UsersResponse(string firstName)
     {

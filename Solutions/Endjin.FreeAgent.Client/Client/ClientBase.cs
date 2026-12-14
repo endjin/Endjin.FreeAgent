@@ -253,7 +253,7 @@ public abstract class ClientBase
     /// unchanged is a refresh forced. Refreshes are serialized, so concurrent 401s cause one refresh, not one each.
     /// </description></item>
     /// <item><description>Throws <see cref="FreeAgentApiException"/> for any other status that does not indicate success.</description></item>
-    /// <item><description>Retries as <see cref="RetryPolicy"/> and <see cref="RetryStrategyFactory"/> allow, waiting at least as long as any <c>Retry-After</c> header asks.</description></item>
+    /// <item><description>Retries as <see cref="RetryPolicy"/> and <see cref="RetryStrategyFactory"/> allow, waiting at least as long as any <c>Retry-After</c> header asks. If <c>Retry-After</c> asks for more than <see cref="FreeAgentRetryPolicy.MaxRetryAfter"/> (60 seconds by default), the <see cref="FreeAgentApiException"/> is thrown at once, with <see cref="FreeAgentApiException.RetryAfter"/> set.</description></item>
     /// </list>
     /// </para>
     /// <para>
