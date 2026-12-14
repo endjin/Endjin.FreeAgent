@@ -326,12 +326,13 @@ public class CacheGenerationTests
     {
         // Arrange: Invalidate disposes the source it replaces, which Capture may have just read.
         CacheGeneration generation = new(this.cache);
-        using CancellationTokenSource stop = new(TimeSpan.FromMilliseconds(500));
+        using StressWindow window = new(loops: 5);
 
         // Act
         Task invalidator = Task.Run(() =>
         {
-            while (!stop.IsCancellationRequested)
+            window.Started();
+            while (window.Running)
             {
                 generation.Invalidate();
             }
@@ -339,13 +340,16 @@ public class CacheGenerationTests
 
         Task[] readers = [.. Enumerable.Range(0, 4).Select(r => Task.Run(() =>
         {
+            window.Started();
             int i = 0;
-            while (!stop.IsCancellationRequested)
+            while (window.Running)
             {
                 generation.Set($"key-{r}-{i++ % 50}", "value", generation.Capture());
                 generation.TryGet($"key-{r}-{i % 50}", out string? _);
             }
         }))];
+
+        await window.RunAsync(TimeSpan.FromMilliseconds(500), static () => true);
 
         // Assert
         await Should.NotThrowAsync(() => Task.WhenAll([invalidator, .. readers]));
@@ -364,11 +368,12 @@ public class CacheGenerationTests
         int completedVersion = 0;
         int violations = 0;
         long reads = 0;
-        using CancellationTokenSource stop = new(StressDuration);
+        using StressWindow window = new(loops: 10);
 
         Task[] writers = [.. Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
         {
-            while (!stop.IsCancellationRequested)
+            window.Started();
+            while (window.Running)
             {
                 int version = Interlocked.Increment(ref serverVersion);
                 if (Random.Shared.Next(3) == 0)
@@ -385,7 +390,8 @@ public class CacheGenerationTests
 
         Task[] readers = [.. Enumerable.Range(0, 8).Select(r => Task.Run(async () =>
         {
-            while (!stop.IsCancellationRequested)
+            window.Started();
+            while (window.Running)
             {
                 int floor = Volatile.Read(ref completedVersion);
                 string key = readersShareKeys ? $"list-{Random.Shared.Next(4)}" : $"list-r{r}-{Random.Shared.Next(4)}";
@@ -411,6 +417,7 @@ public class CacheGenerationTests
         }))];
 
         // Act
+        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 1000 && Volatile.Read(ref serverVersion) > 10);
         await Task.WhenAll([.. writers, .. readers]);
 
         // Assert
@@ -451,10 +458,11 @@ public class CacheGenerationTests
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         };
 
-        using CancellationTokenSource stop = new(StressDuration);
+        using StressWindow window = new(loops: 9);
         Task writer = Task.Run(async () =>
         {
-            while (!stop.IsCancellationRequested)
+            window.Started();
+            while (window.Running)
             {
                 await notes.DeleteAsync("1");
                 PublishCompleted(ref completedVersion, Volatile.Read(ref serverVersion));
@@ -465,7 +473,8 @@ public class CacheGenerationTests
 
         Task[] readers = [.. Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
         {
-            while (!stop.IsCancellationRequested)
+            window.Started();
+            while (window.Running)
             {
                 int floor = Volatile.Read(ref completedVersion);
                 IEnumerable<NoteItem> list = await notes.GetAllByProjectUrlAsync(project);
@@ -479,6 +488,7 @@ public class CacheGenerationTests
         }))];
 
         // Act
+        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 100 && Volatile.Read(ref serverVersion) > 10);
         await Task.WhenAll([writer, .. readers]);
         int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!);
 
@@ -755,6 +765,60 @@ public class CacheGenerationTests
             // The response arrived, and the cache was invalidated, before its empty body was read.
         }
     }
+
+    /// <summary>
+    /// Times a stress test from when all of its loops have started, not from when they were queued, so a
+    /// busy machine that is slow to schedule them does not use up the time before they run.
+    /// </summary>
+    private sealed class StressWindow(int loops) : IDisposable
+    {
+        private static readonly TimeSpan HardCap = TimeSpan.FromSeconds(60);
+        private readonly CountdownEvent started = new(loops);
+        private readonly CancellationTokenSource stop = new();
+
+        /// <summary>
+        /// Gets a value indicating whether the loops should keep going.
+        /// </summary>
+        public bool Running => !this.stop.IsCancellationRequested;
+
+        /// <summary>
+        /// Called by each loop once, before its first iteration.
+        /// </summary>
+        public void Started() => this.started.Signal();
+
+        /// <summary>
+        /// Waits for every loop to start, then lets them run for at least the given time and until they have
+        /// done enough work, but no longer than a hard cap, then stops them.
+        /// </summary>
+        /// <param name="minimum">The least time to run once every loop has started.</param>
+        /// <param name="enough">Returns <see langword="true"/> once the loops have done enough work to check.</param>
+        /// <returns>A task that completes when the loops have been told to stop.</returns>
+        public async Task RunAsync(TimeSpan minimum, Func<bool> enough)
+        {
+            DateTime deadline = DateTime.UtcNow + HardCap;
+            try
+            {
+                await Task.Run(() => this.started.Wait(HardCap)).ConfigureAwait(false);
+                await Task.Delay(minimum).ConfigureAwait(false);
+                while (!enough() && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                await this.stop.CancelAsync().ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            this.started.Dispose();
+            this.stop.Dispose();
+        }
+    }
+
 
     private sealed record ReadCase(Func<FreeAgentClient, IMemoryCache, Task> ReadAsync, string Body);
 
