@@ -209,6 +209,35 @@ public class CacheGenerationTests
     }
 
     [TestMethod]
+    public void Set_NullValue_CachesNothing()
+    {
+        // Arrange
+        CacheGeneration generation = new(this.cache);
+
+        // Act
+        generation.Set<string?>("key", null, generation.Capture(), slidingExpiration: TimeSpan.FromMinutes(5));
+
+        // Assert
+        this.cache.TryGetValue("key", out object? _).ShouldBeFalse();
+        generation.TryGet("key", out string? _).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void Set_NullValueOverACachedValue_LeavesTheCachedValue()
+    {
+        // Arrange
+        CacheGeneration generation = new(this.cache);
+        generation.Set<string?>("key", "value", generation.Capture());
+
+        // Act
+        generation.Set<string?>("key", null, generation.Capture(), new MemoryCacheEntryOptions());
+
+        // Assert
+        generation.TryGet("key", out string? cached).ShouldBeTrue();
+        cached.ShouldBe("value");
+    }
+
+    [TestMethod]
     public void TryGet_EntryWhoseGenerationWasInvalidated_IsAMiss()
     {
         // Arrange: the memory cache still holds an entry whose generation has been cancelled, as it can

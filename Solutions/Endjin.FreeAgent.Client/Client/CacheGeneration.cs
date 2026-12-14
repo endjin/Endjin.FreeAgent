@@ -189,13 +189,21 @@ internal sealed class CacheGeneration
     /// </summary>
     /// <typeparam name="T">The type of the value.</typeparam>
     /// <param name="key">The cache key.</param>
-    /// <param name="value">The value.</param>
+    /// <param name="value">The value. Nothing is cached if it is <see langword="null"/>.</param>
     /// <param name="generation">The token <see cref="Capture"/> returned before the value was fetched.</param>
     /// <param name="slidingExpiration">How long the entry may go unread before it expires.</param>
     /// <param name="absoluteExpirationRelativeToNow">How long the entry may live, however often it is read.</param>
     /// <remarks>
+    /// <para>
+    /// Nothing is cached if <paramref name="value"/> is <see langword="null"/>. A null value means the
+    /// response held no result, which the caller reports as an error; caching it would serve that error
+    /// again, without a request, until the entry expired. Any entry already under
+    /// <paramref name="key"/> is left as it is.
+    /// </para>
+    /// <para>
     /// Nothing is cached if <paramref name="generation"/> has been cancelled. If it is cancelled after this
     /// check, the cache expires the entry, and <see cref="TryGet{T}"/> ignores it until then.
+    /// </para>
     /// </remarks>
     internal void Set<T>(
         string key,
@@ -204,7 +212,7 @@ internal sealed class CacheGeneration
         TimeSpan? slidingExpiration = null,
         TimeSpan? absoluteExpirationRelativeToNow = null)
     {
-        if (generation.IsCancellationRequested)
+        if (value is null || generation.IsCancellationRequested)
         {
             return;
         }
@@ -225,7 +233,7 @@ internal sealed class CacheGeneration
     /// </summary>
     /// <typeparam name="T">The type of the value.</typeparam>
     /// <param name="key">The cache key.</param>
-    /// <param name="value">The value.</param>
+    /// <param name="value">The value. Nothing is cached if it is <see langword="null"/>.</param>
     /// <param name="generation">The token <see cref="Capture"/> returned before the value was fetched.</param>
     /// <param name="expiration">
     /// Options whose <see cref="MemoryCacheEntryOptions.SlidingExpiration"/> and
