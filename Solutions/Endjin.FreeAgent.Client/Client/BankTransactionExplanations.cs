@@ -156,6 +156,7 @@ public class BankTransactionExplanations
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankTransactionExplanation"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no explanation with the specified ID is found.</exception>
     /// <remarks>
@@ -163,6 +164,8 @@ public class BankTransactionExplanations
     /// </remarks>
     public async Task<BankTransactionExplanation> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{BankTransactionExplanationsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out BankTransactionExplanation? results))
@@ -189,6 +192,7 @@ public class BankTransactionExplanations
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="BankTransactionExplanation"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -197,6 +201,8 @@ public class BankTransactionExplanations
     /// </remarks>
     public async Task<BankTransactionExplanation> UpdateAsync(string id, BankTransactionExplanation explanation, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -217,6 +223,7 @@ public class BankTransactionExplanations
     /// <param name="id">The unique identifier of the explanation to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/bank_transaction_explanations/{id} to delete the explanation, effectively
@@ -224,6 +231,8 @@ public class BankTransactionExplanations
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 

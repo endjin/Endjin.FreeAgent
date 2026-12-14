@@ -148,6 +148,7 @@ public class Properties
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Property"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no property with the specified ID is found.</exception>
     /// <remarks>
@@ -155,6 +156,8 @@ public class Properties
     /// </remarks>
     public async Task<Property> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{PropertiesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Property? results))
@@ -180,6 +183,7 @@ public class Properties
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Property"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -188,6 +192,8 @@ public class Properties
     /// </remarks>
     public async Task<Property> UpdateAsync(string id, Property property, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         PropertyRoot root = new() { Property = property };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -207,6 +213,7 @@ public class Properties
     /// <param name="id">The unique identifier of the property to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/properties/{id} to delete the property. The cache is
@@ -214,6 +221,8 @@ public class Properties
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all property-related caches since the deleted property may have been included in various cached queries

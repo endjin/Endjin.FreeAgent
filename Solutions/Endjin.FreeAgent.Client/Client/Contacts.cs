@@ -178,6 +178,7 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Contact"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/contacts with the specified query parameters, handles pagination automatically,
@@ -189,6 +190,8 @@ public class Contacts
         DateTimeOffset? updatedSince = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (!string.IsNullOrEmpty(sort))
@@ -227,6 +230,7 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Contact"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no contact with the specified ID is found.</exception>
     /// <remarks>
@@ -234,6 +238,8 @@ public class Contacts
     /// </remarks>
     public async Task<Contact> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{ContactsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Contact? results) || results is null)
@@ -293,6 +299,7 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Contact"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -301,6 +308,8 @@ public class Contacts
     /// </remarks>
     public async Task<Contact> UpdateAsync(string id, Contact contact, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         ContactRoot root = new() { Contact = contact };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -322,6 +331,7 @@ public class Contacts
     /// <param name="id">The unique identifier of the contact to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/contacts/{id} to delete the contact. The cache entry for this contact
@@ -330,6 +340,8 @@ public class Contacts
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all contact-related caches since the deleted contact may have been included in various cached queries

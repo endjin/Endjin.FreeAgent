@@ -87,6 +87,7 @@ public class Bills
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Bill"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bills with the specified query parameters, handles pagination automatically,
@@ -100,6 +101,8 @@ public class Bills
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (nestedBillItems)
@@ -147,6 +150,7 @@ public class Bills
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Bill"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bill with the specified ID is found.</exception>
     /// <remarks>
@@ -154,6 +158,8 @@ public class Bills
     /// </remarks>
     public async Task<Bill> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{BillsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Bill? results))
@@ -180,6 +186,7 @@ public class Bills
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Bill"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -188,6 +195,8 @@ public class Bills
     /// </remarks>
     public async Task<Bill> UpdateAsync(string id, Bill bill, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         BillRoot root = new() { Bill = bill };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -208,6 +217,7 @@ public class Bills
     /// <param name="id">The unique identifier of the bill to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/bills/{id} to delete the bill. The cache entry for this bill
@@ -215,6 +225,8 @@ public class Bills
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 

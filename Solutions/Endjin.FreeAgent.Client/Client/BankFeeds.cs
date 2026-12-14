@@ -77,6 +77,7 @@ public class BankFeeds
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankFeed"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bank feed with the specified ID is found.</exception>
     /// <remarks>
@@ -84,6 +85,8 @@ public class BankFeeds
     /// </remarks>
     public async Task<BankFeed> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{BankFeedsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out BankFeed? results))

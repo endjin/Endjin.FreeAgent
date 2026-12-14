@@ -129,6 +129,7 @@ public class Categories
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Category"/> object with the specified nominal code.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="nominalCode"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, for example when the category is not found.</exception>
     /// <exception cref="HttpRequestException">Thrown when the response does not contain a category.</exception>
     /// <remarks>
@@ -137,6 +138,8 @@ public class Categories
     /// </remarks>
     public async Task<Category> GetByNominalCodeAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nominalCode);
+
         string cacheKey = $"{CategoriesEndPoint}/{nominalCode}";
         string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
 
@@ -200,6 +203,7 @@ public class Categories
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Category"/> object.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="nominalCode"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
@@ -212,6 +216,8 @@ public class Categories
     /// </remarks>
     public async Task<Category> UpdateAsync(string nominalCode, CategoryUpdateRequest request, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nominalCode);
+
         string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
         CategoryUpdateRequestRoot requestRoot = new() { Category = request };
 
@@ -239,6 +245,7 @@ public class Categories
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// deleted <see cref="Category"/> object.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="nominalCode"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
@@ -251,6 +258,8 @@ public class Categories
     /// </remarks>
     public async Task<Category> DeleteAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nominalCode);
+
         string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(

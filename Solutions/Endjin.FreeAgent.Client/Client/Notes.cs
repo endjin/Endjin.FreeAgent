@@ -147,6 +147,7 @@ public class Notes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="NoteItem"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no note with the specified ID is found.</exception>
     /// <remarks>
@@ -154,6 +155,8 @@ public class Notes
     /// </remarks>
     public async Task<NoteItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{NotesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out NoteItem? result))
@@ -239,6 +242,7 @@ public class Notes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="NoteItem"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -246,6 +250,8 @@ public class Notes
     /// </remarks>
     public async Task<NoteItem> UpdateAsync(string id, NoteItem note, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         NoteRoot root = new() { Note = note };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -264,12 +270,15 @@ public class Notes
     /// <param name="id">The unique identifier of the note to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/notes/{id} to delete the note. The cache is invalidated after successful deletion.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();

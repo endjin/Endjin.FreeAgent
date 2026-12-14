@@ -145,6 +145,7 @@ public class CreditNoteReconciliations
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CreditNoteReconciliation"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no credit note reconciliation with the specified ID is found.</exception>
     /// <remarks>
@@ -152,6 +153,8 @@ public class CreditNoteReconciliations
     /// </remarks>
     public async Task<CreditNoteReconciliation> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out CreditNoteReconciliation? results))
@@ -178,6 +181,7 @@ public class CreditNoteReconciliations
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNoteReconciliation"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -186,6 +190,8 @@ public class CreditNoteReconciliations
     /// </remarks>
     public async Task<CreditNoteReconciliation> UpdateAsync(string id, CreditNoteReconciliation reconciliation, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         CreditNoteReconciliationRoot root = new() { CreditNoteReconciliation = reconciliation };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -208,6 +214,7 @@ public class CreditNoteReconciliations
     /// <param name="id">The unique identifier of the credit note reconciliation to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/credit_note_reconciliations/{id} to delete the reconciliation. The cache entry
@@ -215,6 +222,8 @@ public class CreditNoteReconciliations
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 

@@ -58,6 +58,7 @@ public class BankTransactions
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_transactions with appropriate query parameters, handles
@@ -73,6 +74,8 @@ public class BankTransactions
         bool lastUploadedOnly = false,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
         if (fromDate.HasValue)
@@ -199,6 +202,7 @@ public class BankTransactions
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankTransaction"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bank transaction with the specified ID is found.</exception>
     /// <remarks>
@@ -206,6 +210,8 @@ public class BankTransactions
     /// </remarks>
     public async Task<BankTransaction> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{BankTransactionsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out BankTransaction? results))
@@ -228,6 +234,7 @@ public class BankTransactions
     /// <param name="id">The unique identifier of the bank transaction to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
@@ -241,6 +248,8 @@ public class BankTransactions
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 

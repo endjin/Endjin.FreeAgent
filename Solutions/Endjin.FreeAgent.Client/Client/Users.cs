@@ -195,6 +195,7 @@ public class Users
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="User"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no user with the specified ID is found.</exception>
     /// <remarks>
@@ -207,6 +208,8 @@ public class Users
     /// </remarks>
     public async Task<User> GetByIdAsync(string userId, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         string cacheKey = $"{UsersEndPoint}/{userId}";
 
         if (!this.cache.TryGetValue(cacheKey, out User? results) || results is null)
@@ -305,6 +308,7 @@ public class Users
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="User"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -318,6 +322,8 @@ public class Users
     /// </remarks>
     public async Task<User> UpdateAsync(string userId, User user, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         UserRoot root = new() { User = user };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -376,6 +382,7 @@ public class Users
     /// <param name="userId">The unique identifier of the user to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
@@ -388,6 +395,8 @@ public class Users
     /// </remarks>
     public async Task DeleteAsync(string userId, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
 

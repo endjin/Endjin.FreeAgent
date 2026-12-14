@@ -86,6 +86,7 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="VatReturn"/> object with all VAT return details.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the VAT return is not found or cannot be deserialized.</exception>
     /// <remarks>
@@ -98,6 +99,8 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{VatReturnsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out VatReturn? results))
@@ -122,6 +125,7 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the filed status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -135,6 +139,8 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkAsFiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_filed"),
             null, cancellationToken).ConfigureAwait(false);
@@ -158,6 +164,7 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the unfiled status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -171,6 +178,8 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkAsUnfiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_unfiled"),
             null, cancellationToken).ConfigureAwait(false);
@@ -195,6 +204,8 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -208,6 +219,9 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkPaymentAsPaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
             null, cancellationToken).ConfigureAwait(false);
@@ -232,6 +246,8 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -245,6 +261,9 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkPaymentAsUnpaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"),
             null, cancellationToken).ConfigureAwait(false);

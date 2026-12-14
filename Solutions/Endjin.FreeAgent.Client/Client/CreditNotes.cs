@@ -87,6 +87,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes with query parameters, handles pagination automatically,
@@ -101,6 +102,8 @@ public class CreditNotes
         string? sort = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (nestedCreditNoteItems)
@@ -243,6 +246,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CreditNote"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no credit note with the specified ID is found.</exception>
     /// <remarks>
@@ -250,6 +254,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<CreditNote> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out CreditNote? results))
@@ -276,6 +282,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -284,6 +291,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<CreditNote> UpdateAsync(string id, CreditNote creditNote, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         CreditNoteRoot root = new() { CreditNote = creditNote };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -305,6 +314,7 @@ public class CreditNotes
     /// <param name="id">The unique identifier of the credit note to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/credit_notes/{id} to delete the credit note. The cache entry for this
@@ -312,6 +322,8 @@ public class CreditNotes
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
@@ -329,6 +341,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// PDF document as a byte array.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the PDF content is null or invalid.</exception>
     /// <remarks>
@@ -338,6 +351,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/pdf"), cancellationToken).ConfigureAwait(false);
 
@@ -360,6 +375,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to sent.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -368,6 +384,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<CreditNote> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -390,6 +408,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to draft.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -398,6 +417,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<CreditNote> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -422,6 +443,7 @@ public class CreditNotes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to sent.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -430,6 +452,8 @@ public class CreditNotes
     /// </remarks>
     public async Task<CreditNote> SendEmailAsync(string id, InvoiceEmail email, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         CreditNoteEmailRoot emailRoot = new()
         {
             CreditNote = new CreditNoteEmailWrapper { Email = email }

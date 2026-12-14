@@ -54,12 +54,15 @@ public class RecurringInvoices
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="RecurringInvoice"/> objects matching the specified view.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?view={view} and caches the result for 5 minutes.
     /// </remarks>
     public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string view = "active", CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         string cacheKey = $"recurring_invoices_{view}";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<RecurringInvoice>? cached))

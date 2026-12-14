@@ -84,6 +84,7 @@ public class Projects
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Project"/> object with server-assigned values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -91,6 +92,8 @@ public class Projects
     /// </remarks>
     public async Task<Project> UpdateAsync(string id, Project project, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         ProjectRoot root = new() { Project = project };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -107,6 +110,7 @@ public class Projects
     /// <param name="id">The unique identifier of the project to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/projects/{id} to delete a project. The project must be deletable
@@ -114,6 +118,8 @@ public class Projects
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
     }
@@ -509,6 +515,7 @@ public class Projects
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Project"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no project with the specified ID is found.</exception>
     /// <remarks>
@@ -516,6 +523,8 @@ public class Projects
     /// </remarks>
     public async Task<Project> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{ProjectEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Project? results))

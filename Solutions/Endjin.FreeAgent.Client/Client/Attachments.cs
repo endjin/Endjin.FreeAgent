@@ -60,6 +60,7 @@ public class Attachments
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Attachment"/> object with its metadata.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the attachment is not found or cannot be deserialized.</exception>
     /// <remarks>
@@ -67,6 +68,8 @@ public class Attachments
     /// </remarks>
     public async Task<Attachment> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{AttachmentsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Attachment? results))
@@ -89,6 +92,7 @@ public class Attachments
     /// <param name="id">The unique identifier of the attachment to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/attachments/{id} and invalidates the cache entry for the deleted attachment.
@@ -96,6 +100,8 @@ public class Attachments
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 

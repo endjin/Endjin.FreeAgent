@@ -117,6 +117,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Estimate"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="status"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/estimates?view={status} with optional additional query parameters, handles pagination
@@ -130,6 +131,8 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+
         List<string> queryParams = [$"view={Uri.EscapeDataString(status)}"];
 
         if (updatedSince.HasValue)
@@ -176,6 +179,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Estimate"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no estimate with the specified ID is found.</exception>
     /// <remarks>
@@ -183,6 +187,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string urlSegment = $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}";
         string cacheKey = urlSegment;
 
@@ -237,6 +243,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -245,6 +252,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> UpdateAsync(string id, Estimate estimate, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         EstimateRoot root = new() { Estimate = estimate };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -266,6 +275,7 @@ public partial class Estimates
     /// <param name="id">The unique identifier of the estimate to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/estimates/{id} to delete the estimate. The cache entry for this estimate
@@ -273,6 +283,8 @@ public partial class Estimates
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
@@ -289,6 +301,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with its status changed to sent.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -297,6 +310,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -319,6 +334,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with its status changed to draft.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -327,6 +343,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -349,6 +367,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with its status changed to approved.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -357,6 +376,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> MarkAsApprovedAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_approved"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -379,6 +400,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with its status changed to rejected.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -387,6 +409,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> MarkAsRejectedAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_rejected"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -409,6 +433,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with status "Invoiced" and an invoice URL reference.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -418,6 +443,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> ConvertToInvoiceAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_invoice"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -440,6 +467,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a byte array
     /// with the PDF content of the estimate.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the PDF content is null or invalid.</exception>
     /// <remarks>
@@ -449,6 +477,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/pdf"), cancellationToken).ConfigureAwait(false);
 
@@ -471,6 +501,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// newly created <see cref="Estimate"/> object with Draft status and the same details as the original.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -479,6 +510,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> DuplicateAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
@@ -498,6 +531,7 @@ public partial class Estimates
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Estimate"/> object with its status changed to sent.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -506,6 +540,8 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> SendEmailAsync(string id, EstimateEmail email, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         EstimateEmailRoot emailRoot = new()
         {
             Estimate = new EstimateEmailWrapper { Email = email }

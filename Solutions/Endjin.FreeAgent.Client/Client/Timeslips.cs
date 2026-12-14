@@ -330,6 +330,7 @@ public class Timeslips
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects logged by the specified user within the date range.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
@@ -344,6 +345,8 @@ public class Timeslips
     /// </remarks>
     public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         Uri user = new(this.freeAgentClient.ApiBaseUrl, $"v2/users/{Uri.EscapeDataString(userId)}");
 
         return await this.GetAllAsync(fromDate, toDate, view: "all", user: user, cancellationToken: cancellationToken).ConfigureAwait(false);
