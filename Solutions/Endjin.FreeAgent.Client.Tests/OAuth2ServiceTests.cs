@@ -357,6 +357,86 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task CreateInteractive_WorkStartedByCallbackForcesRefreshAfterCallbackReturned_Refreshes()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        InteractiveAuthenticationProvider provider = null!;
+        TaskCompletionSource callbackReturned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? backgroundWork = null;
+        int callbackCount = 0;
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            async (newRefreshToken, cancellationToken) =>
+            {
+                await this.RecordRotation(newRefreshToken, cancellationToken);
+                if (Interlocked.Increment(ref callbackCount) == 1)
+                {
+                    // This work inherits the callback's execution context, but asks for a token only after the callback has returned
+                    backgroundWork = Task.Run(async () =>
+                    {
+                        await callbackReturned.Task;
+                        return await provider.GetAccessTokenAsync(forceRefresh: true, CancellationToken.None);
+                    });
+                }
+            });
+        provider = GetProviderWithoutBrowser(client);
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        string firstAccessToken = await provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        callbackReturned.SetResult();
+        Task<string> started = backgroundWork ?? throw new InvalidOperationException("The callback did not start the background work");
+        string backgroundAccessToken = await started.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        firstAccessToken.ShouldBe("access-1");
+        backgroundAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+    }
+
+    [TestMethod]
+    public async Task CreateInteractive_RefreshCancelled_ThrowsOperationCanceledWithoutOpeningBrowser()
+    {
+        // Arrange: the token endpoint request is cancelled while it is in flight
+        using CancellationTokenSource cancellation = new();
+        CancellingHttpMessageHandler cancellingHandler = new(cancellation.Cancel);
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(cancellingHandler, false));
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            factory,
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            this.RecordRotation);
+        InteractiveAuthenticationProvider provider = client.AuthenticationProvider.ShouldBeOfType<InteractiveAuthenticationProvider>();
+        int browserLaunches = 0;
+        provider.LoginHelper.BrowserLauncher = _ => Interlocked.Increment(ref browserLaunches);
+
+        // Act & Assert
+        Exception exception = await Should.ThrowAsync<Exception>(
+            () => provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token));
+        exception.ShouldBeAssignableTo<OperationCanceledException>();
+        cancellingHandler.CallCount.ShouldBe(1);
+        browserLaunches.ShouldBe(0);
+        this.rotatedTokens.ShouldBeEmpty();
+    }
+
+    [TestMethod]
     [DoNotParallelize]
     public async Task CreateInteractive_InteractiveLoginCompletes_CallbackReceivesRefreshTokenFromLogin()
     {
@@ -470,5 +550,24 @@ public class OAuth2ServiceTests
         HttpRequestMessage request = this.handler.ReceivedRequests[index];
         request.Content.ShouldNotBeNull();
         return await request.Content!.ReadAsStringAsync();
+    }
+
+    /// <summary>
+    /// A transport that cancels the caller's token when a request arrives, then waits, as a real transport
+    /// does, until the cancellation reaches it.
+    /// </summary>
+    private sealed class CancellingHttpMessageHandler(Action cancel) : HttpMessageHandler
+    {
+        private int callCount;
+
+        public int CallCount => Volatile.Read(ref this.callCount);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref this.callCount);
+            cancel();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("Unreachable: the delay ends only by cancellation");
+        }
     }
 }

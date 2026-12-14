@@ -216,6 +216,22 @@ public class InteractiveLoginHelperTests
     }
 
     [TestMethod]
+    public async Task LoginAsync_AlreadyCancelled_ThrowsWithoutOpeningBrowser()
+    {
+        // Arrange
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        int browserLaunches = 0;
+        helper.BrowserLauncher = _ => Interlocked.Increment(ref browserLaunches);
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        // Act & Assert
+        Exception exception = await Should.ThrowAsync<Exception>(() => helper.LoginAsync(cancellationToken: cancellation.Token));
+        exception.ShouldBeAssignableTo<OperationCanceledException>();
+        browserLaunches.ShouldBe(0);
+    }
+
+    [TestMethod]
     public async Task LoginAsync_UserMessageThrows_IsNotReportedAsBrowserFailure()
     {
         // Arrange

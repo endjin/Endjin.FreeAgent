@@ -26,8 +26,12 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
     // Serialises refreshes and logins, and the reports of the refresh tokens they produce.
     private readonly SemaphoreSlim refreshLock = new(1, 1);
 
-    // True in the execution flow of OnRefreshTokenChanged, which runs while refreshLock is held.
-    private readonly AsyncLocal<bool> inRefreshTokenCallback = new();
+    // The scope of the OnRefreshTokenChanged call whose execution flow this is, if any. A token request bypasses
+    // refreshLock only when this matches activeCallbackScope, that is, while that call is still running.
+    private readonly AsyncLocal<object?> callbackScopeInFlow = new();
+
+    // The scope of the OnRefreshTokenChanged call that is running now, which holds refreshLock; otherwise null.
+    private volatile object? activeCallbackScope;
 
     private volatile string? refreshToken;
     private volatile string? accessToken;
@@ -63,8 +67,10 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
     /// </summary>
     /// <remarks>
     /// The callback runs while the provider holds its refresh lock, so that new refresh tokens are reported
-    /// in the order they were issued. If the callback asks this provider for an access token, it gets the
-    /// access token obtained with the refresh token it is reporting, without waiting for the lock.
+    /// in the order they were issued. While the callback is running, a request to this provider for an access
+    /// token from the callback, even a forced one, gets the access token obtained with the refresh token it is
+    /// reporting, straight away and without refreshing. Work the callback starts that asks for a token after
+    /// the callback has returned is treated like any other caller.
     /// </remarks>
     internal Func<string, CancellationToken, Task>? OnRefreshTokenChanged { get; init; }
 
@@ -91,8 +97,10 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         }
 
         // The refresh token callback runs while this provider holds its refresh lock, and the access token
-        // has just been obtained. Return it rather than wait for the lock, which would deadlock.
-        if (this.inRefreshTokenCallback.Value && !string.IsNullOrEmpty(currentAccessToken))
+        // has just been obtained. A request from that callback, while it is still running, gets that token
+        // rather than wait for the lock, which would deadlock. Work that outlives the callback takes the lock.
+        object? scopeInFlow = this.callbackScopeInFlow.Value;
+        if (scopeInFlow != null && ReferenceEquals(scopeInFlow, this.activeCallbackScope) && !string.IsNullOrEmpty(currentAccessToken))
         {
             return currentAccessToken;
         }
@@ -159,8 +167,9 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
                 newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, cancellationToken).ConfigureAwait(false);
                 newRefreshToken = this.rotatedRefreshToken;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                // A cancelled refresh propagates; only a failed one falls back to interactive login.
                 this.logger.LogWarning(ex, "Failed to refresh token using existing refresh token. Falling back to interactive login.");
             }
             finally
@@ -201,8 +210,19 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
             return;
         }
 
-        // Set only for the flow of this call: an async method restores the caller's value when it returns.
-        this.inRefreshTokenCallback.Value = true;
-        await callback(refreshToken, cancellationToken).ConfigureAwait(false);
+        // The AsyncLocal value flows into the callback and anything it starts, and is restored for the caller
+        // when this async method returns. The field identifies the callback that is running now, so a flow
+        // that outlives the callback no longer matches it.
+        object scope = new();
+        this.callbackScopeInFlow.Value = scope;
+        this.activeCallbackScope = scope;
+        try
+        {
+            await callback(refreshToken, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.activeCallbackScope = null;
+        }
     }
 }

@@ -130,6 +130,9 @@ public partial class InteractiveLoginHelper
         this.LogStartingLogin(redirectPort);
         this.LogAuthorizationUrl(loggableAuthorizationUrl);
 
+        // Do not start a listener or open a browser for a login that has already been cancelled
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Start local HTTP listener to receive the callback
         using HttpListener listener = new() { Prefixes = { $"http://localhost:{redirectPort}/" } };
         
