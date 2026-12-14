@@ -344,13 +344,12 @@ public class ResourceEscapingTests
         string resource, Func<FreeAgentClient, string, Task> call, string expectedPathFormat)
     {
         // Act: the empty response body makes most of these methods throw after the request is sent,
-        // which does not matter here; only the request URI is checked. NotSupportedException covers
-        // BankFeeds.GetByIdAsync, whose BankFeedRoot is not registered in FreeAgentJsonContext.
+        // which does not matter here; only the request URI is checked.
         try
         {
             await call(this.freeAgentClient, HostilePathSegment);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or JsonException)
         {
         }
 
