@@ -260,6 +260,14 @@ public abstract class ClientBase
     /// Retries by method: GET retries 5xx, 429, 408 and transport failures; PUT and DELETE retry 5xx and 429;
     /// POST retries only 429.
     /// </para>
+    /// <para>
+    /// Cancellation: once <paramref name="cancellationToken"/> is cancelled, no further attempt is made.
+    /// If the last failure would otherwise have been retried, <see cref="OperationCanceledException"/> is
+    /// thrown with that failure as its <see cref="Exception.InnerException"/>, whether the token was
+    /// cancelled during the request, just after it, or during the wait before the next attempt. A failure
+    /// that would not have been retried, such as a 404, or one received after the retries are used up, is
+    /// thrown as itself even if the token has been cancelled.
+    /// </para>
     /// </remarks>
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
     {
@@ -280,9 +288,41 @@ public abstract class ClientBase
             ?? throw new InvalidOperationException("AuthenticationProvider is not initialized.");
         HttpClient httpClient = this.HttpClient;
 
-        bool haveTriedRefreshingToken = false;
         CancellableDelayStrategy strategy = new(new RetryAfterAwareStrategy(this.RetryStrategyFactory()));
         IRetryPolicy policy = FreeAgentRetryPolicy.ForMethod(method, this.RetryPolicy);
+
+        try
+        {
+            return await this.SendWithRetriesAsync(method, uri, contentFactory, authenticationProvider, httpClient, strategy, policy, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException
+            && cancellationToken.IsCancellationRequested
+            && strategy.CanRetry
+            && policy.CanRetry(ex))
+        {
+            // The failure would have been retried, and only the caller's cancellation stopped it
+            // (Corvus.Retry rethrows the last failure when the token is cancelled). Report the
+            // cancellation, as the caller asked for it, with the failure kept as the inner exception.
+            // Without this, whether the caller saw the failure or OperationCanceledException would
+            // depend on whether the token was cancelled just before or just after the retry decision.
+            throw new OperationCanceledException(
+                "The request was cancelled while waiting to retry after a transient failure. The failure is the inner exception.",
+                ex,
+                cancellationToken);
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendWithRetriesAsync(
+        HttpMethod method,
+        Uri uri,
+        Func<HttpContent?>? contentFactory,
+        IAuthenticationProvider authenticationProvider,
+        HttpClient httpClient,
+        CancellableDelayStrategy strategy,
+        IRetryPolicy policy,
+        CancellationToken cancellationToken)
+    {
+        bool haveTriedRefreshingToken = false;
 
         return await Retriable.RetryAsync(
             async () =>
@@ -306,9 +346,8 @@ public abstract class ClientBase
                     using (response)
                     {
                         // The body is already buffered (ResponseContentRead), so reading it does no I/O.
-                        // It is read without the token so that a failure received just as the caller
-                        // cancels is still reported as that failure; the retry loop then stops because
-                        // the token is cancelled.
+                        // It is read without the token, so the exception is always built in full; SendAsync
+                        // then decides whether to report it or the caller's cancellation.
                         throw await FreeAgentApiException.CreateAsync(response, method, uri, CancellationToken.None).ConfigureAwait(false);
                     }
                 }
