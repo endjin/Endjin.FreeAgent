@@ -50,6 +50,9 @@ public abstract class ClientBase
     private readonly Lock syncRoot = new();
     private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
 
+    // Serializes InitializeAndAuthorizeAsync, so that concurrent first calls run one initialization.
+    private readonly SemaphoreSlim initializationLock = new(1, 1);
+
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
@@ -142,42 +145,68 @@ public abstract class ClientBase
     /// Subsequent calls to this method after initialization complete have no effect.
     /// The initialization state is tracked by the <see cref="IsInitialized"/> property.
     /// </para>
+    /// <para>
+    /// Only one initialization runs at a time. Concurrent callers wait for it, and if it succeeds they
+    /// return without creating a client or fetching a token of their own. An initialization that fails or
+    /// is cancelled leaves the client uninitialized, so the next caller, or one already waiting, tries
+    /// again. Each caller's <paramref name="cancellationToken"/> cancels only that caller's wait or that
+    /// caller's own attempt; it does not fail the other callers.
+    /// </para>
     /// </remarks>
     [MemberNotNull(nameof(HttpClient))]
     public async Task InitializeAndAuthorizeAsync(CancellationToken cancellationToken = default)
     {
-        if (!this.IsInitialized)
+        if (this.IsInitialized)
         {
-            // Initialize HTTP clients using factory - required for proper resource management
-            lock (syncRoot)
+            return;
+        }
+
+        // The compiler checks [MemberNotNull] at each await, where the caller receives an incomplete task.
+        // HttpClient is set before that task completes successfully, which is all a caller that awaits it
+        // can observe. Assigning it earlier would mean creating a client before the single initialization
+        // holds the lock, or before it has succeeded.
+#pragma warning disable CS8774 // Member must have a non-null value when exiting.
+        await this.initializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+#pragma warning restore CS8774
+        try
+        {
+            // Another caller may have initialized the client while this one waited.
+            if (this.IsInitialized)
             {
-                if (this.httpClientFactory == null)
-                {
-                    throw new InvalidOperationException(
-                        "HttpClientFactory is not configured. Please ensure IHttpClientFactory is registered in the dependency injection container " +
-                        "or provide it when creating the FreeAgentClient instance. This is required for proper HTTP connection management.");
-                }
-
-                this.HttpClient = this.httpClientFactory.CreateClient("FreeAgent");
-
-                InitializeHttpClient(this.HttpClient);
+                return;
             }
 
-            // Initialize AuthenticationProvider if not already set
+            if (this.httpClientFactory == null)
+            {
+                throw new InvalidOperationException(
+                    "HttpClientFactory is not configured. Please ensure IHttpClientFactory is registered in the dependency injection container " +
+                    "or provide it when creating the FreeAgentClient instance. This is required for proper HTTP connection management.");
+            }
+
             if (this.AuthenticationProvider == null)
             {
                 throw new InvalidOperationException("AuthenticationProvider is not initialized.");
             }
 
-            // Use AuthenticationProvider
+#pragma warning disable CS8774 // Member must have a non-null value when exiting. See above.
             string accessToken = await this.AuthenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+#pragma warning restore CS8774
 
-            // Set authorization for HttpClient after async operation completes
-            lock (syncRoot)
+            // Create and configure the client only once the token has arrived, so that a failed or
+            // cancelled attempt leaves nothing behind for the next attempt to replace.
+            HttpClient httpClient = this.httpClientFactory.CreateClient("FreeAgent");
+            InitializeHttpClient(httpClient);
+            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+            lock (this.syncRoot)
             {
-                this.HttpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                this.HttpClient = httpClient;
                 this.IsInitialized = true;
             }
+        }
+        finally
+        {
+            this.initializationLock.Release();
         }
     }
 
