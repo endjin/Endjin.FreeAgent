@@ -649,4 +649,49 @@ public class TimeslipsTests
             () => this.timeslips.CreateAsync(timeslip, cancellationTokenSource.Token));
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+    [TestMethod]
+    public async Task GetAllByUserIdAndDateRangeAsync_SandboxClient_FiltersBySandboxUserUrl()
+    {
+        // Arrange
+        FreeAgentClient sandboxClient = new(
+            new FreeAgentOptionsBuilder().WithUseSandbox().Build(),
+            this.cache,
+            this.httpClientFactory,
+            this.loggerFactory);
+        await TestHelper.SetupForTestingAsync(sandboxClient, this.httpClientFactory);
+        Timeslips sandboxTimeslips = new(sandboxClient, this.cache);
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"timeslips\":[]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await sandboxTimeslips.GetAllByUserIdAndDateRangeAsync("42", "2024-01-01", "2024-01-31");
+
+        // Assert
+        Uri requestUri = this.messageHandler.LastRequest!.RequestUri!;
+        requestUri.Host.ShouldBe("api.sandbox.freeagent.com");
+        System.Collections.Specialized.NameValueCollection query = System.Web.HttpUtility.ParseQueryString(requestUri.Query);
+        query["user"].ShouldBe("https://api.sandbox.freeagent.com/v2/users/42");
+        query["from_date"].ShouldBe("2024-01-01");
+        query["to_date"].ShouldBe("2024-01-31");
+        query["view"].ShouldBe("all");
+    }
+
+    [TestMethod]
+    public async Task GetAllByUserIdAndDateRangeAsync_ProductionClient_FiltersByProductionUserUrl()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"timeslips\":[]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await this.timeslips.GetAllByUserIdAndDateRangeAsync("42", "2024-01-01", "2024-01-31");
+
+        // Assert
+        System.Collections.Specialized.NameValueCollection query = System.Web.HttpUtility.ParseQueryString(this.messageHandler.LastRequest!.RequestUri!.Query);
+        query["user"].ShouldBe("https://api.freeagent.com/v2/users/42");
+    }
 }

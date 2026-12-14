@@ -130,7 +130,7 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={status}"];
+        List<string> queryParams = [$"view={Uri.EscapeDataString(status)}"];
 
         if (updatedSince.HasValue)
         {

@@ -100,7 +100,7 @@ public class NotesTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?project={projectUrl}");
+        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?project={Uri.EscapeDataString(projectUrl.ToString())}");
     }
 
     [TestMethod]
@@ -144,7 +144,7 @@ public class NotesTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?contact={contactUrl}");
+        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?contact={Uri.EscapeDataString(contactUrl.ToString())}");
     }
 
     [TestMethod]
@@ -245,7 +245,7 @@ public class NotesTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?project={projectUrl}");
+        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?project={Uri.EscapeDataString(projectUrl.ToString())}");
         this.messageHandler.ShouldHaveJsonContentType();
         await this.messageHandler.ShouldHaveJsonBody<NoteRoot>(body =>
         {
@@ -295,7 +295,7 @@ public class NotesTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?contact={contactUrl}");
+        this.messageHandler.ShouldHaveBeenCalledWithUri($"/v2/notes?contact={Uri.EscapeDataString(contactUrl.ToString())}");
         this.messageHandler.ShouldHaveJsonContentType();
         await this.messageHandler.ShouldHaveJsonBody<NoteRoot>(body =>
         {

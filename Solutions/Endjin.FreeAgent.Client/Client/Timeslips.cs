@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -203,22 +204,22 @@ public class Timeslips
 
         if (!string.IsNullOrEmpty(fromDate))
         {
-            queryParams.Add($"from_date={fromDate}");
+            queryParams.Add($"from_date={Uri.EscapeDataString(fromDate)}");
         }
 
         if (!string.IsNullOrEmpty(toDate))
         {
-            queryParams.Add($"to_date={toDate}");
+            queryParams.Add($"to_date={Uri.EscapeDataString(toDate)}");
         }
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={updatedSince.Value:O}");
+            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.ToString("O", CultureInfo.InvariantCulture))}");
         }
 
         if (!string.IsNullOrEmpty(view))
         {
-            queryParams.Add($"view={view}");
+            queryParams.Add($"view={Uri.EscapeDataString(view)}");
         }
 
         if (nested.HasValue)
@@ -298,7 +299,8 @@ public class Timeslips
     /// <para>
     /// This method calls GET /v2/timeslips?from_date={fromDate}&amp;to_date={toDate}&amp;view=all&amp;user={userUri},
     /// handles pagination automatically, and caches the result for 5 minutes. All timeslips within the date range
-    /// are included regardless of status.
+    /// are included regardless of status. The user URI is built from the client's API base URL, so the
+    /// filter matches the environment (production or sandbox) the client is connected to.
     /// </para>
     /// <para>
     /// Minimum Access Level: Time
@@ -306,18 +308,9 @@ public class Timeslips
     /// </remarks>
     public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TimeslipsEndPoint}?from_date={fromDate}&to_date={toDate}&view=all&user=https://api.freeagent.com/v2/users/{userId}";
-        string cacheKey = urlSegment;
+        Uri user = new(this.freeAgentClient.ApiBaseUrl, $"v2/users/{Uri.EscapeDataString(userId)}");
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
-        {
-            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Timeslips)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
-        }
-
-        return results ?? [];
+        return await this.GetAllAsync(fromDate, toDate, view: "all", user: user, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -91,7 +91,7 @@ public class BankAccounts
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankAccount>? results))
         {
             List<BankAccountsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankAccountsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}?view={view}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}?view={Uri.EscapeDataString(view)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankAccounts)];

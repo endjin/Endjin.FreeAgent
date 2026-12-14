@@ -73,7 +73,7 @@ public class BankTransactions
         bool lastUploadedOnly = false,
         CancellationToken cancellationToken = default)
     {
-        string queryString = $"?view={view}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
         if (fromDate.HasValue)
         {

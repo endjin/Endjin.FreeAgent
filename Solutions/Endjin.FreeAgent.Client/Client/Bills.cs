@@ -100,7 +100,7 @@ public class Bills
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={view}"];
+        List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (nestedBillItems)
         {

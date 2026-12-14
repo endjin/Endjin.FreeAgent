@@ -60,11 +60,14 @@ public class Tasks
     /// </remarks>
     public async Task<TaskItem> CreateAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
-        string projectId = taskItem.Project?.Segments.Last() ?? throw new ArgumentException("TaskItem.Project cannot be null.", nameof(taskItem));
+        // Uri.Segments returns the segment in its escaped form; unescape it so the query-value escaping
+        // below does not escape it twice.
+        string projectId = Uri.UnescapeDataString(
+            taskItem.Project?.Segments.Last() ?? throw new ArgumentException("TaskItem.Project cannot be null.", nameof(taskItem)));
 
         TaskRoot root = new() { TaskItem = taskItem };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={projectId}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={Uri.EscapeDataString(projectId)}"), root, cancellationToken).ConfigureAwait(false);
 
         TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -152,12 +155,12 @@ public class Tasks
 
         if (!string.IsNullOrEmpty(view))
         {
-            queryParams.Add($"view={view}");
+            queryParams.Add($"view={Uri.EscapeDataString(view)}");
         }
 
         if (!string.IsNullOrEmpty(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         if (updatedSince.HasValue)
@@ -203,7 +206,7 @@ public class Tasks
     /// </remarks>
     public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TasksEndPoint}?project={projectUrl}";
+        string urlSegment = $"{TasksEndPoint}?project={Uri.EscapeDataString(projectUrl.ToString())}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))

@@ -171,7 +171,7 @@ public class Users
     /// </remarks>
     public async Task<IEnumerable<User>> GetAllUsersAsync(string? view = null, CancellationToken cancellationToken = default)
     {
-        string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={view}";
+        string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={Uri.EscapeDataString(view)}";
         string cacheKey = $"{UsersEndPoint}{queryString}";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))

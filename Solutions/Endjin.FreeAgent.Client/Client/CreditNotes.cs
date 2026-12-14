@@ -101,7 +101,7 @@ public class CreditNotes
         string? sort = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={view}"];
+        List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (nestedCreditNoteItems)
         {
@@ -125,7 +125,7 @@ public class CreditNotes
 
         if (!string.IsNullOrWhiteSpace(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         string queryString = string.Join("&", queryParams);

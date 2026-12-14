@@ -92,7 +92,7 @@ public class Mileages
         List<string> queryParams = [];
         if (!string.IsNullOrWhiteSpace(userId))
         {
-            queryParams.Add($"user={userId}");
+            queryParams.Add($"user={Uri.EscapeDataString(userId)}");
         }
 
         if (fromDate.HasValue)

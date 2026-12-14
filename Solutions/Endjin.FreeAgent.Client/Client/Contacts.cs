@@ -186,11 +186,11 @@ public class Contacts
         DateTimeOffset? updatedSince = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={view}"];
+        List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (!string.IsNullOrEmpty(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         if (updatedSince.HasValue)

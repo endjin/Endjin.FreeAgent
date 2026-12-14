@@ -112,7 +112,7 @@ public class Invoices
         bool nestedInvoiceItems = false,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={view}"];
+        List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (updatedSince.HasValue)
         {
@@ -121,7 +121,7 @@ public class Invoices
 
         if (!string.IsNullOrEmpty(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         if (nestedInvoiceItems)
