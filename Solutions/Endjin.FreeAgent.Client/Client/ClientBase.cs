@@ -263,9 +263,8 @@ public abstract class ClientBase
     /// <para>
     /// Retries by method: GET retries 5xx, 429, 408 and transport failures; PUT and DELETE retry 5xx and 429;
     /// POST retries only 429. A request to an action endpoint, sent with <see cref="RetryMode.NonIdempotent"/>,
-    /// retries only 429, whatever its method. A DELETE that gets a 404 after an earlier attempt failed
-    /// with a 5xx returns a 204 (No Content) response, because the earlier attempt probably deleted the
-    /// resource; a 404 on the first attempt is thrown as usual.
+    /// retries only 429, whatever its method. A status that is not retried, such as a 404, is thrown as a
+    /// <see cref="FreeAgentApiException"/> whichever attempt receives it, including a DELETE retried after a 5xx.
     /// </para>
     /// <para>
     /// Cancellation: once <paramref name="cancellationToken"/> is cancelled, no further attempt is made.
@@ -350,7 +349,6 @@ public abstract class ClientBase
         CancellationToken cancellationToken)
     {
         bool haveTriedRefreshingToken = false;
-        bool anEarlierAttemptFailedWithServerError = false;
 
         return await Retriable.RetryAsync(
             async () =>
@@ -369,24 +367,8 @@ public abstract class ClientBase
                     response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
                 }
 
-                if (response.StatusCode == HttpStatusCode.NotFound
-                    && method == HttpMethod.Delete
-                    && anEarlierAttemptFailedWithServerError)
-                {
-                    // An earlier attempt got a 5xx, but the server may have deleted the resource before
-                    // the error was returned (for example, a proxy timed out). The 404 then means the
-                    // delete the caller asked for has happened, so report success.
-                    response.Dispose();
-                    return new HttpResponseMessage(HttpStatusCode.NoContent);
-                }
-
                 if (!response.IsSuccessStatusCode)
                 {
-                    if ((int)response.StatusCode is >= 500 and <= 599)
-                    {
-                        anEarlierAttemptFailedWithServerError = true;
-                    }
-
                     using (response)
                     {
                         // The body is already buffered (ResponseContentRead), so reading it does no I/O.

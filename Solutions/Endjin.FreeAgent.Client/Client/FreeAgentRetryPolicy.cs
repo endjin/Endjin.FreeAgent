@@ -27,10 +27,6 @@ namespace Endjin.FreeAgent.Client;
 /// after a 429, as for POST.
 /// </para>
 /// <para>
-/// A DELETE retried after a 5xx that then gets a 404 succeeds: the earlier attempt probably deleted
-/// the resource before the 5xx was returned. A 404 on the first attempt is still an error.
-/// </para>
-/// <para>
 /// Transport failures (an <see cref="HttpRequestException"/> with no status code, or a
 /// <see cref="TaskCanceledException"/> caused by a <see cref="TimeoutException"/>) are retryable.
 /// They carry no request method, so <see cref="ForRequest"/> restricts them to GET and HEAD requests

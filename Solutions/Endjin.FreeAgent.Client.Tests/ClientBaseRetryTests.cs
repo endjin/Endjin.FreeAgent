@@ -387,17 +387,20 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task DeleteAsync_NotFoundAfterServerError_Succeeds()
+    public async Task DeleteAsync_NotFoundAfterServerError_ThrowsNotFound()
     {
-        // Arrange: the first attempt deleted the resource, but a proxy returned 502.
+        // Arrange: a 5xx then a 404. The client cannot tell whether the first attempt deleted the resource
+        // or the id never existed, so it reports the 404 rather than inventing a success.
         this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
         this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.BadGateway), new HttpResponseMessage(HttpStatusCode.NotFound));
 
         // Act
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None);
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None));
 
         // Assert
-        response.IsSuccessStatusCode.ShouldBeTrue();
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        exception.Method.ShouldBe(HttpMethod.Delete);
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
     }
 
