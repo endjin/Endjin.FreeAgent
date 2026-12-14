@@ -16,6 +16,11 @@ namespace Endjin.FreeAgent.Client;
 /// Refreshes and interactive logins are serialised. A caller that waited while another caller obtained a new
 /// access token uses that token instead of refreshing again, so a refresh token that has just been rotated is
 /// never sent again, and each new refresh token is reported in the order it was issued.
+/// <para>
+/// An interactive login starts only when there is no refresh token, or when the authorization server rejects
+/// the refresh token (see <see cref="FreeAgentTokenRefreshException.IsRefreshTokenRejected"/>). Any other
+/// failure to refresh, such as a network error, a timeout or a server error, propagates to the caller.
+/// </para>
 /// </remarks>
 public class InteractiveAuthenticationProvider : IAuthenticationProvider
 {
@@ -167,10 +172,16 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
                 newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, cancellationToken).ConfigureAwait(false);
                 newRefreshToken = this.rotatedRefreshToken;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (FreeAgentTokenRefreshException ex) when (ex.IsRefreshTokenRejected)
             {
-                // A cancelled refresh propagates; only a failed one falls back to interactive login.
-                this.logger.LogWarning(ex, "Failed to refresh token using existing refresh token. Falling back to interactive login.");
+                // Only a refresh token that the authorization server rejected needs a new login. Any other
+                // failure, such as a network error, a timeout, a server error or a cancellation, propagates to
+                // the caller, so that a transient problem never opens a browser.
+                this.logger.LogWarning(
+                    ex,
+                    "The authorization server rejected the refresh token (status {StatusCode}, error {Error}). Falling back to interactive login.",
+                    (int?)ex.StatusCode,
+                    ex.Error);
             }
             finally
             {

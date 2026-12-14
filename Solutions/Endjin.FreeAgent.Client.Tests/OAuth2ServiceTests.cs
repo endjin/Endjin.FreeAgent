@@ -216,6 +216,79 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task RefreshAccessTokenAsync_InvalidGrant_ThrowsTokenRefreshExceptionWithDetailsAndNoToken()
+    {
+        // Arrange
+        this.handler.SetupResponse(
+            TokenEndpointPath,
+            new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent(
+                    """{"error":"invalid_grant","error_description":"The refresh token is invalid"}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            });
+        OAuth2Service service = this.CreateService("refresh-secret-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.ShouldBeAssignableTo<InvalidOperationException>();
+        exception.Message.ShouldBe("Failed to refresh token: invalid_grant - The refresh token is invalid");
+        exception.Message.ShouldNotContain("refresh-secret-1");
+        exception.Error.ShouldBe("invalid_grant");
+        exception.ErrorDescription.ShouldBe("The refresh token is invalid");
+        exception.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        exception.IsRefreshTokenRejected.ShouldBeTrue();
+    }
+
+    [TestMethod]
+    [DataRow(HttpStatusCode.BadRequest, true)]
+    [DataRow(HttpStatusCode.Unauthorized, true)]
+    [DataRow(HttpStatusCode.Forbidden, true)]
+    [DataRow(HttpStatusCode.NotFound, true)]
+    [DataRow(HttpStatusCode.RequestTimeout, false)]
+    [DataRow(HttpStatusCode.TooManyRequests, false)]
+    [DataRow(HttpStatusCode.InternalServerError, false)]
+    [DataRow(HttpStatusCode.BadGateway, false)]
+    [DataRow(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task RefreshAccessTokenAsync_ErrorStatus_SetsIsRefreshTokenRejectedOnlyForPermanentClientErrors(HttpStatusCode statusCode, bool expectedRejected)
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, new HttpResponseMessage(statusCode));
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.StatusCode.ShouldBe(statusCode);
+        exception.IsRefreshTokenRejected.ShouldBe(expectedRejected);
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_TransportFails_ThrowsTokenRefreshExceptionWithoutStatusCode()
+    {
+        // Arrange
+        HttpRequestException transportException = new("Simulated network failure");
+        this.handler.OnRequest = _ => throw transportException;
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.StatusCode.ShouldBeNull();
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+        exception.InnerException.ShouldBeSameAs(transportException);
+        exception.Message.ShouldStartWith("Failed to refresh token: ");
+    }
+
+    [TestMethod]
     public async Task GetAccessTokenAsync_UnexpiredCachedToken_ReturnsItWithoutRefreshing()
     {
         // Arrange

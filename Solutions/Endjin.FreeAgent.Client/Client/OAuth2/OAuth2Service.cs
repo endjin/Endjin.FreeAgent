@@ -6,6 +6,7 @@ using Duende.IdentityModel.Client;
 
 using Microsoft.Extensions.Logging;
 
+using System.Net;
 using System.Threading;
 
 namespace Endjin.FreeAgent.Client.OAuth2;
@@ -104,6 +105,11 @@ public class OAuth2Service : IOAuth2Service
     /// after the new tokens have been cached and the refresh lock has been released. Exceptions thrown by
     /// the callback propagate to the caller.
     /// </remarks>
+    /// <exception cref="FreeAgentTokenRefreshException">
+    /// Thrown when the token endpoint returns an error or cannot be reached. Its
+    /// <see cref="FreeAgentTokenRefreshException.IsRefreshTokenRejected"/> property tells whether the token
+    /// endpoint rejected the refresh token.
+    /// </exception>
     public Task<string> RefreshAccessTokenAsync(string? refreshToken = null, CancellationToken cancellationToken = default)
     {
         // Without an explicit refresh token, a token that another caller cached while this one waited for the
@@ -181,7 +187,7 @@ public class OAuth2Service : IOAuth2Service
             if (tokenResponse.IsError)
             {
                 this.logger.LogError("Token refresh failed: {Error} - {ErrorDescription}", tokenResponse.Error, tokenResponse.ErrorDescription);
-                throw new InvalidOperationException($"Failed to refresh token: {tokenResponse.Error} - {tokenResponse.ErrorDescription}");
+                throw CreateRefreshException(tokenResponse);
             }
 
             // Update the refresh token if a new one was provided
@@ -237,6 +243,21 @@ public class OAuth2Service : IOAuth2Service
         }
 
         return accessToken;
+    }
+
+    private static FreeAgentTokenRefreshException CreateRefreshException(TokenResponse tokenResponse)
+    {
+        // A response that failed before the token endpoint answered (ErrorType.Exception) has no status code.
+        HttpStatusCode? statusCode = tokenResponse.ErrorType != ResponseErrorType.Exception && tokenResponse.HttpResponse != null
+            ? tokenResponse.HttpStatusCode
+            : null;
+
+        return new FreeAgentTokenRefreshException(
+            $"Failed to refresh token: {tokenResponse.Error} - {tokenResponse.ErrorDescription}",
+            tokenResponse.Error,
+            tokenResponse.ErrorDescription,
+            statusCode,
+            tokenResponse.Exception);
     }
 
     /// <summary>
