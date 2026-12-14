@@ -48,6 +48,7 @@ public abstract class ClientBase
 {
     internal const string JsonMediaType = "application/json";
     private readonly Lock syncRoot = new();
+    private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
 
     /// <summary>
     /// Gets or sets the base URL for the FreeAgent API.
@@ -246,7 +247,11 @@ public abstract class ClientBase
     /// <item><description>Initializes the client with <see cref="InitializeAndAuthorizeAsync"/> if needed.</description></item>
     /// <item><description>Refuses a URI with a different origin from the API base URL, so the access token is never sent elsewhere.</description></item>
     /// <item><description>For each attempt, builds a new request and content, and sets the bearer token from <see cref="IAuthenticationProvider.GetAccessTokenAsync"/>.</description></item>
-    /// <item><description>After the first 401 in a call, forces a token refresh and sends the request once more.</description></item>
+    /// <item><description>
+    /// After the first 401 in a call, sends the request once more with a fresh token. If another call has
+    /// already refreshed the token since this one fetched it, that token is used; only if the token is
+    /// unchanged is a refresh forced. Refreshes are serialized, so concurrent 401s cause one refresh, not one each.
+    /// </description></item>
     /// <item><description>Throws <see cref="FreeAgentApiException"/> for any other status that does not indicate success.</description></item>
     /// <item><description>Retries as <see cref="RetryPolicy"/> and <see cref="RetryStrategyFactory"/> allow, waiting at least as long as any <c>Retry-After</c> header asks.</description></item>
     /// </list>
@@ -292,7 +297,7 @@ public abstract class ClientBase
                     haveTriedRefreshingToken = true;
                     response.Dispose();
 
-                    accessToken = await authenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
+                    accessToken = await this.GetTokenAfterUnauthorizedAsync(authenticationProvider, accessToken, cancellationToken).ConfigureAwait(false);
                     response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -380,6 +385,42 @@ public abstract class ClientBase
     /// <seealso cref="SendAsync"/>
     internal Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
         => this.SendAsync(HttpMethod.Put, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), cancellationToken);
+
+    /// <summary>
+    /// Gets the token to replay a request with after it was rejected with 401.
+    /// </summary>
+    /// <param name="authenticationProvider">The authentication provider.</param>
+    /// <param name="rejectedToken">The token the server rejected.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The token to replay with.</returns>
+    /// <remarks>
+    /// Without this, N concurrent calls that all get a 401 would force N refreshes. With refresh-token
+    /// rotation, or a server that accepts only the newest access token, each refresh would invalidate the
+    /// token another call had just obtained. Under the lock, a call first asks for the current token; if
+    /// another call has already refreshed it, that token is used, and a refresh is forced only when the
+    /// token is still the one that was rejected.
+    /// </remarks>
+    private async Task<string> GetTokenAfterUnauthorizedAsync(
+        IAuthenticationProvider authenticationProvider,
+        string rejectedToken,
+        CancellationToken cancellationToken)
+    {
+        await this.tokenRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string currentToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(currentToken, rejectedToken, StringComparison.Ordinal))
+            {
+                return currentToken;
+            }
+
+            return await authenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.tokenRefreshLock.Release();
+        }
+    }
 
     private static async Task<HttpResponseMessage> SendOnceAsync(
         HttpClient httpClient,
