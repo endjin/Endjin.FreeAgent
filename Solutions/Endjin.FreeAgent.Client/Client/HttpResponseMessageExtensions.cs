@@ -55,14 +55,17 @@ public static class HttpResponseMessageExtensions
     /// <param name="response">The HTTP response message to validate and deserialize.</param>
     /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the deserialized object of type <typeparamref name="T"/>.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the response status code indicates an unsuccessful HTTP request (status code outside 200-299 range).</exception>
+    /// <exception cref="FreeAgentApiException">
+    /// Thrown when the response status code indicates an unsuccessful HTTP request (status code outside 200-299 range).
+    /// It carries the status code, the error messages from the response body and the raw body.
+    /// </exception>
     /// <exception cref="InvalidOperationException">Thrown when the JSON response cannot be deserialized.</exception>
     /// <exception cref="JsonException">Thrown when the JSON is invalid or malformed.</exception>
     /// <remarks>
     /// <para>
     /// This convenience method combines two operations:
     /// <list type="number">
-    /// <item><description>Calls <see cref="HttpResponseMessage.EnsureSuccessStatusCode"/> to validate the HTTP status code</description></item>
+    /// <item><description>Checks the HTTP status code, and throws <see cref="FreeAgentApiException"/> if it does not indicate success</description></item>
     /// <item><description>Deserializes the response content using streaming JSON deserialization</description></item>
     /// </list>
     /// </para>
@@ -75,7 +78,15 @@ public static class HttpResponseMessageExtensions
     /// <seealso cref="ReadAsAsync{T}"/>
     public static async Task<T> ReadContentAsJsonAsync<T>(this HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
-        response.EnsureSuccessStatusCode();
+        ArgumentNullException.ThrowIfNull(response);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            // A response built by hand may have no request; "UNKNOWN" then stands in for the method.
+            HttpMethod method = response.RequestMessage?.Method ?? new HttpMethod("UNKNOWN");
+            throw await FreeAgentApiException.CreateAsync(response, method, response.RequestMessage?.RequestUri, cancellationToken).ConfigureAwait(false);
+        }
+
         return await response.Content.ReadFromJsonAsync<T>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Failed to deserialize JSON response. Status: {response.StatusCode}");
     }
