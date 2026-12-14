@@ -104,7 +104,46 @@ public class OAuth2Service : IOAuth2Service
     /// after the new tokens have been cached and the refresh lock has been released. Exceptions thrown by
     /// the callback propagate to the caller.
     /// </remarks>
-    public async Task<string> RefreshAccessTokenAsync(string? refreshToken = null, CancellationToken cancellationToken = default)
+    public Task<string> RefreshAccessTokenAsync(string? refreshToken = null, CancellationToken cancellationToken = default)
+    {
+        // Without an explicit refresh token, a token that another caller cached while this one waited for the
+        // lock is reused, so that concurrent callers make one refresh.
+        return this.RefreshCoreAsync(refreshToken, reuseCachedToken: refreshToken == null, rejectedAccessToken: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Gets the access token currently in the cache, whether or not it has expired.
+    /// </summary>
+    /// <returns>The cached access token, or <see langword="null"/> if there is none.</returns>
+    internal string? PeekCachedAccessToken()
+    {
+        return cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) ? cachedToken?.AccessToken : null;
+    }
+
+    /// <summary>
+    /// Refreshes the access token because the server rejected <paramref name="rejectedAccessToken"/>, even if
+    /// that token has not expired.
+    /// </summary>
+    /// <param name="rejectedAccessToken">
+    /// The access token that the server rejected, or <see langword="null"/> if no token was cached.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    /// <returns>A new access token.</returns>
+    /// <remarks>
+    /// If another caller has cached a different, unexpired access token by the time this one holds the refresh
+    /// lock, that token is returned without another refresh, so that concurrent forced refreshes for the same
+    /// rejected token make one request.
+    /// </remarks>
+    internal Task<string> ForceRefreshAccessTokenAsync(string? rejectedAccessToken, CancellationToken cancellationToken = default)
+    {
+        return this.RefreshCoreAsync(null, reuseCachedToken: true, rejectedAccessToken, cancellationToken);
+    }
+
+    private async Task<string> RefreshCoreAsync(
+        string? refreshToken,
+        bool reuseCachedToken,
+        string? rejectedAccessToken,
+        CancellationToken cancellationToken)
     {
         string accessToken;
         string? rotatedRefreshToken = null;
@@ -113,10 +152,11 @@ public class OAuth2Service : IOAuth2Service
         await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Double-check after acquiring lock
-            if (refreshToken == null && cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
+            // Double-check after acquiring lock. A token the server rejected is never reused, even if it has not expired.
+            if (reuseCachedToken && cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
             {
-                if (cachedToken.ExpiresAt > DateTime.UtcNow.AddSeconds(options.TokenRefreshBufferSeconds))
+                if (cachedToken.ExpiresAt > DateTime.UtcNow.AddSeconds(options.TokenRefreshBufferSeconds)
+                    && !string.Equals(cachedToken.AccessToken, rejectedAccessToken, StringComparison.Ordinal))
                 {
                     return cachedToken.AccessToken;
                 }

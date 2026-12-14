@@ -162,6 +162,80 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task OAuth2AuthenticationProvider_ForcedRefreshWithUnexpiredCachedToken_RefreshesAndReturnsNewToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-1"),
+            CreateTokenResponse("access-2", "refresh-1"));
+        OAuth2AuthenticationProvider provider = new(this.CreateService("refresh-1", null));
+        string firstAccessToken = await provider.GetAccessTokenAsync();
+
+        // Act: the server rejected access-1, which has not expired
+        string secondAccessToken = await provider.GetAccessTokenAsync(forceRefresh: true);
+
+        // Assert
+        firstAccessToken.ShouldBe("access-1");
+        secondAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await provider.GetAccessTokenAsync()).ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task OAuth2AuthenticationProvider_ConcurrentForcedRefreshesForSameToken_MakeOneRequest()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-1"),
+            CreateTokenResponse("access-2", "refresh-1"),
+            CreateTokenResponse("access-3", "refresh-1"));
+        OAuth2AuthenticationProvider provider = new(this.CreateService("refresh-1", null));
+        await provider.GetAccessTokenAsync();
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+        using ManualResetEventSlim forcedRequestStarted = new();
+        using ManualResetEventSlim releaseForcedRequest = new();
+        this.handler.OnRequest = _ =>
+        {
+            forcedRequestStarted.Set();
+            releaseForcedRequest.Wait(TimeSpan.FromSeconds(10));
+        };
+
+        // Act: the second forced refresh for access-1 starts while the first one's request is in flight
+        Task<string> first = Task.Run(() => provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token));
+        forcedRequestStarted.Wait(TimeSpan.FromSeconds(10)).ShouldBeTrue();
+        Task<string> second = provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        releaseForcedRequest.Set();
+        string[] accessTokens = await Task.WhenAll(first, second);
+
+        // Assert
+        accessTokens.ShouldBe(["access-2", "access-2"]);
+        this.handler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetAccessTokenAsync_UnexpiredCachedToken_ReturnsItWithoutRefreshing()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-1"),
+            CreateTokenResponse("access-2", "refresh-1"));
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        string first = await service.GetAccessTokenAsync();
+        string second = await service.GetAccessTokenAsync();
+
+        // Assert
+        first.ShouldBe("access-1");
+        second.ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
     public async Task FreeAgentClient_OptionsWithCallback_CallbackReceivesRotatedRefreshToken()
     {
         // Arrange
