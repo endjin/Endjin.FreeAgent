@@ -101,9 +101,9 @@ public class Tasks
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={Uri.EscapeDataString(projectId)}"), root, cancellationToken).ConfigureAwait(false);
 
-        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTasksCaches();
+
+        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.TaskItem ?? throw new InvalidOperationException("Failed to deserialize task response.");
     }
@@ -277,9 +277,9 @@ public class Tasks
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken).ConfigureAwait(false);
 
-        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTasksCaches();
+
+        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.TaskItem ?? throw new InvalidOperationException("Failed to deserialize task response.");
     }

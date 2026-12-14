@@ -184,11 +184,11 @@ public class Categories
             requestRoot,
             cancellationToken).ConfigureAwait(false);
 
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         // Invalidate cache to ensure GetAllAsync returns updated list
         this.cache.Remove(CategoriesEndPoint);
         this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
+
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.Category ?? throw new HttpRequestException("Failed to create category.");
     }
@@ -226,12 +226,12 @@ public class Categories
             requestRoot,
             cancellationToken).ConfigureAwait(false);
 
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         // Invalidate cache entries
         this.cache.Remove(CategoriesEndPoint);
         this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
         this.cache.Remove($"{CategoriesEndPoint}/{nominalCode}");
+
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.Category ?? throw new HttpRequestException($"Failed to update category with nominal code {nominalCode}.");
     }
@@ -265,12 +265,12 @@ public class Categories
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         // Invalidate cache entries
         this.cache.Remove(CategoriesEndPoint);
         this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
         this.cache.Remove($"{CategoriesEndPoint}/{nominalCode}");
+
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.Category ?? throw new HttpRequestException($"Failed to delete category with nominal code {nominalCode}.");
     }

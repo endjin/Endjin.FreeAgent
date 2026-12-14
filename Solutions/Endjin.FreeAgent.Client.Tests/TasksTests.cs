@@ -706,4 +706,21 @@ public class TasksTests
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        this.messageHandler.Response = TaskJson("{\"tasks\":[]}");
+        await this.tasks.GetAllAsync(view: "all");
+        this.messageHandler.Response = TaskJson("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.tasks.CreateAsync(NewTask(project: new Uri("https://api.freeagent.com/v2/projects/1"))));
+        this.messageHandler.Response = TaskJson("{\"tasks\":[]}");
+        await this.tasks.GetAllAsync(view: "all");
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }

@@ -597,4 +597,27 @@ public class CategoriesTests
         // Assert
         all.Select(x => x.NominalCode).ShouldBe(["001"]);
     }
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        const string emptyList = "{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}";
+        this.messageHandler.Response = CategoryJson(emptyList);
+        await this.categories.GetAllAsync();
+        this.messageHandler.Response = CategoryJson("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.categories.CreateAsync(new CategoryCreateRequest
+        {
+            NominalCode = "250",
+            Description = "New",
+            CategoryGroup = CategoryGroupType.AdminExpenses,
+        }));
+        this.messageHandler.Response = CategoryJson(emptyList);
+        await this.categories.GetAllAsync();
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }

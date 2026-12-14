@@ -107,9 +107,9 @@ public class Timeslips
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTimeslipsCaches();
+
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -141,9 +141,9 @@ public class Timeslips
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTimeslipsCaches();
+
+        TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslips ?? throw new InvalidOperationException("Failed to deserialize timeslips response.");
     }
@@ -434,9 +434,9 @@ public class Timeslips
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken).ConfigureAwait(false);
 
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTimeslipsCaches();
+
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -469,9 +469,9 @@ public class Timeslips
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), cancellationToken).ConfigureAwait(false);
 
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         this.InvalidateAllTimeslipsCaches();
+
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }

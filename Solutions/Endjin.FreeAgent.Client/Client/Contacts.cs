@@ -100,10 +100,10 @@ public class Contacts
             root,
             cancellationToken).ConfigureAwait(false);
 
-        ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         // Invalidate all contact-related caches since the new contact may appear in various cached queries
         this.InvalidateAllContactsCaches();
+
+        ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Contact ?? throw new InvalidOperationException("Failed to deserialize contact response.");
     }
@@ -317,10 +317,10 @@ public class Contacts
             root,
             cancellationToken).ConfigureAwait(false);
 
-        ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
         // Invalidate all contact-related caches since the updated contact may be included in various cached queries
         this.InvalidateAllContactsCaches();
+
+        ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Contact ?? throw new InvalidOperationException("Failed to deserialize contact response.");
     }

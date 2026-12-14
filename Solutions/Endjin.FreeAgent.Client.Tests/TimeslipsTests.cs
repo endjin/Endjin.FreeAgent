@@ -781,4 +781,21 @@ public class TimeslipsTests
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+        this.messageHandler.Response = TimeslipJson("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.timeslips.CreateAsync(new Timeslip { Hours = 1m }));
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }

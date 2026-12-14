@@ -610,4 +610,21 @@ public class ContactsTests
         (await this.contacts.GetByIdAsync("1")).OrganisationName.ShouldBe("Acme");
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
     }
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[]}");
+        await this.contacts.GetAllAsync("active");
+        this.messageHandler.Response = JsonResponseOf("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.contacts.CreateAsync(new Contact { OrganisationName = "Acme" }));
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[]}");
+        await this.contacts.GetAllAsync("active");
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }
