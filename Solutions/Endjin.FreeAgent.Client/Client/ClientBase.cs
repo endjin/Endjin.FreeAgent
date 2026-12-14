@@ -50,6 +50,9 @@ public abstract class ClientBase
     private readonly Lock syncRoot = new();
     private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
 
+    private const string RetryCancelledMessage =
+        "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
+
     /// <summary>
     /// Gets or sets the base URL for the FreeAgent API.
     /// </summary>
@@ -262,11 +265,13 @@ public abstract class ClientBase
     /// </para>
     /// <para>
     /// Cancellation: once <paramref name="cancellationToken"/> is cancelled, no further attempt is made.
-    /// If the last failure would otherwise have been retried, <see cref="OperationCanceledException"/> is
-    /// thrown with that failure as its <see cref="Exception.InnerException"/>, whether the token was
-    /// cancelled during the request, just after it, or during the wait before the next attempt. A failure
-    /// that would not have been retried, such as a 404, or one received after the retries are used up, is
-    /// thrown as itself even if the token has been cancelled.
+    /// If a failure would otherwise have been retried, the exception is always an
+    /// <see cref="OperationCanceledException"/>. When the client has already received the failure (it
+    /// arrived before the cancellation was seen, or the token was cancelled during the wait before a
+    /// retry), the failure is its <see cref="Exception.InnerException"/>. A cancellation while a request
+    /// is in flight stops that request, so no failure is received and the exception may have no inner
+    /// exception. A failure that would not have been retried, such as a 404, or one received after the
+    /// retries are used up, is thrown as itself even if the token has been cancelled.
     /// </para>
     /// </remarks>
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
@@ -306,7 +311,7 @@ public abstract class ClientBase
             // Without this, whether the caller saw the failure or OperationCanceledException would
             // depend on whether the token was cancelled just before or just after the retry decision.
             throw new OperationCanceledException(
-                "The request was cancelled while waiting to retry after a transient failure. The failure is the inner exception.",
+                RetryCancelledMessage,
                 ex,
                 cancellationToken);
         }
@@ -651,6 +656,7 @@ public abstract class ClientBase
     private sealed class CancellableDelayStrategy(IRetryStrategy inner) : IRetryStrategy
     {
         private TimeSpan pendingDelay = TimeSpan.Zero;
+        private Exception? lastFailure;
 
         public event EventHandler<RetryEventArgs> Retrying
         {
@@ -664,6 +670,13 @@ public abstract class ClientBase
 
         public TimeSpan PrepareToRetry(Exception lastException)
         {
+            // Keep the failure that led to the retry, so a cancellation during the wait can report it.
+            // Corvus.Retry also calls this with the cancellation itself; that is not a failure to keep.
+            if (lastException is not OperationCanceledException)
+            {
+                this.lastFailure = lastException;
+            }
+
             this.pendingDelay = inner.PrepareToRetry(lastException);
             return TimeSpan.Zero;
         }
@@ -675,12 +688,20 @@ public abstract class ClientBase
             TimeSpan delay = this.pendingDelay;
             this.pendingDelay = TimeSpan.Zero;
 
-            if (delay > TimeSpan.Zero)
+            try
             {
-                await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-            }
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
 
-            cancellationToken.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (this.lastFailure is not null && cancellationToken.IsCancellationRequested)
+            {
+                // Cancelled while waiting to retry: report the failure that the retry was for.
+                throw new OperationCanceledException(RetryCancelledMessage, this.lastFailure, cancellationToken);
+            }
         }
     }
 }

@@ -378,11 +378,40 @@ public class ClientBaseRetryTests
         System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
-        await Should.ThrowAsync<OperationCanceledException>(
+        OperationCanceledException exception = await CatchCancellationAsync(
             () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
 
-        // Assert: well short of the 30 second wait.
+        // Assert: well short of the 30 second wait, and the 429 the retry was for is kept.
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        exception.CancellationToken.ShouldBe(cts.Token);
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledAfterTheRetryDecision_ThrowsOperationCanceledWithTheFailure()
+    {
+        // Arrange: the token is cancelled at once when the retry is decided, before the wait starts.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(3);
+            strategy.Retrying += (_, _) => cts.Cancel();
+            return strategy;
+        };
+        this.messageHandler.SetupResponseSequence(
+            UsersPath,
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
