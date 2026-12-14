@@ -544,4 +544,44 @@ public class CategoriesTests
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    [TestMethod]
+    public async Task GetAllGroupedAsync_ReturnsTheFourGroupsAndSharesTheCacheWithGetAllAsync()
+    {
+        // Arrange
+        this.messageHandler.Response = CategoryJson(
+            "{\"admin_expenses_categories\":[{\"nominal_code\":\"250\",\"description\":\"Admin\"}]," +
+            "\"cost_of_sales_categories\":[{\"nominal_code\":\"101\",\"description\":\"Cost\"}]," +
+            "\"income_categories\":[{\"nominal_code\":\"001\",\"description\":\"Income\"}]," +
+            "\"general_categories\":[{\"nominal_code\":\"601\",\"description\":\"General\"}]}");
+
+        // Act
+        CategoriesRoot grouped = await this.categories.GetAllGroupedAsync();
+        IEnumerable<Category> all = await this.categories.GetAllAsync();
+
+        // Assert
+        grouped.AdminExpensesCategories.Select(x => x.NominalCode).ShouldBe(["250"]);
+        grouped.CostOfSalesCategories.Select(x => x.NominalCode).ShouldBe(["101"]);
+        grouped.IncomeCategories.Select(x => x.NominalCode).ShouldBe(["001"]);
+        grouped.GeneralCategories.Select(x => x.NominalCode).ShouldBe(["601"]);
+        all.Select(x => x.NominalCode).ShouldBe(["250", "101", "001", "601"]);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAllGroupedAsync_GroupMissingFromResponse_ReturnsAnEmptyList()
+    {
+        // Arrange
+        this.messageHandler.Response = CategoryJson("{\"income_categories\":[{\"nominal_code\":\"001\",\"description\":\"Income\"}]}");
+
+        // Act
+        CategoriesRoot grouped = await this.categories.GetAllGroupedAsync(includeSubAccounts: true);
+
+        // Assert
+        grouped.AdminExpensesCategories.ShouldBeEmpty();
+        grouped.CostOfSalesCategories.ShouldBeEmpty();
+        grouped.IncomeCategories.Select(x => x.NominalCode).ShouldBe(["001"]);
+        grouped.GeneralCategories.ShouldBeEmpty();
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/categories?sub_accounts=true");
+    }
 }

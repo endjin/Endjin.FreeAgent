@@ -57,32 +57,67 @@ public class Categories
     /// <remarks>
     /// This method calls GET /v2/categories and caches the result for 30 minutes. Categories include
     /// nominal codes for assets, liabilities, income, expenses, and other account types used in
-    /// double-entry bookkeeping.
+    /// double-entry bookkeeping. The four groups are combined in this order: admin expenses, cost of
+    /// sales, income, general. To find out which group a category is in, use
+    /// <see cref="GetAllGroupedAsync"/>, which shares this method's cache entry.
     /// </remarks>
     public async Task<IEnumerable<Category>> GetAllAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
+    {
+        CategoriesRoot root = await this.GetAllGroupedAsync(includeSubAccounts, cancellationToken).ConfigureAwait(false);
+
+        // Combine all four category arrays into a single collection
+        return root.AdminExpensesCategories
+            .Concat(root.CostOfSalesCategories)
+            .Concat(root.IncomeCategories)
+            .Concat(root.GeneralCategories)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Retrieves all accounting categories from FreeAgent, keeping the groups the API returns them in.
+    /// </summary>
+    /// <param name="includeSubAccounts">
+    /// If <c>true</c>, includes sub-accounts in the response. Defaults to <c>false</c>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a
+    /// <see cref="CategoriesRoot"/> with the admin expenses, cost of sales, income and general categories
+    /// in separate lists. A group missing from the response is returned as an empty list.
+    /// </returns>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// This method calls GET /v2/categories and caches the result for 30 minutes. The cache entry is
+    /// shared with <see cref="GetAllAsync"/> and is invalidated by <see cref="CreateAsync"/>,
+    /// <see cref="UpdateAsync"/> and <see cref="DeleteAsync"/>.
+    /// </remarks>
+    public async Task<CategoriesRoot> GetAllGroupedAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
     {
         // The cache key is the endpoint, which is what CreateAsync, UpdateAsync and DeleteAsync remove.
         string endpoint = includeSubAccounts ? $"{CategoriesEndPoint}?sub_accounts=true" : CategoriesEndPoint;
         string cacheKey = endpoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Category>? results))
+        if (!this.cache.TryGetValue(cacheKey, out CategoriesRoot? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
             CategoriesRoot? root = await response.Content.ReadFromJsonAsync<CategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            // Combine all four category arrays into a single collection
-            results = root is not null
-                ? root.AdminExpensesCategories
-                    .Concat(root.CostOfSalesCategories)
-                    .Concat(root.IncomeCategories)
-                    .Concat(root.GeneralCategories)
-                    .ToList()
-                : [];
+            // The source-generated serializer sets a group that is missing from the response to null,
+            // so replace any missing group with an empty list.
+            results = root is null
+                ? new CategoriesRoot()
+                : root with
+                {
+                    AdminExpensesCategories = root.AdminExpensesCategories ?? [],
+                    CostOfSalesCategories = root.CostOfSalesCategories ?? [],
+                    IncomeCategories = root.IncomeCategories ?? [],
+                    GeneralCategories = root.GeneralCategories ?? [],
+                };
             this.cache.Set(cacheKey, results, cacheEntryOptions);
         }
 
-        return results ?? [];
+        return results;
     }
 
     /// <summary>
