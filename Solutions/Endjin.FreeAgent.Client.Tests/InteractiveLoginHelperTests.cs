@@ -266,6 +266,70 @@ public class InteractiveLoginHelperTests
     }
 
     [TestMethod]
+    public async Task LoginAsync_FaviconRequestBeforeCallback_RespondsNotFoundAndCompletesLogin()
+    {
+        // Arrange: the browser asks for /favicon.ico before it follows the redirect to the callback
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        using HttpClient browserClient = new(new SocketsHttpHandler { UseProxy = false });
+        HttpStatusCode? faviconStatus = null;
+        Task<HttpResponseMessage>? callback = null;
+        helper.BrowserLauncher = authorizationUrl =>
+        {
+            NameValueCollection query = ParseQuery(authorizationUrl);
+            Uri redirectUri = new(query["redirect_uri"].ShouldNotBeNull());
+            string state = query["state"].ShouldNotBeNull();
+            callback = Task.Run(async () =>
+            {
+                using HttpResponseMessage favicon = await browserClient.GetAsync(new Uri(redirectUri, "/favicon.ico"));
+                faviconStatus = favicon.StatusCode;
+                return await browserClient.GetAsync($"{redirectUri}?code=test-code&state={Uri.EscapeDataString(state)}");
+            });
+        };
+
+        // Act
+        InteractiveLoginResult result = await LoginAsync(helper);
+        HttpResponseMessage callbackResponse = await (callback ?? throw new InvalidOperationException("The browser launcher was not called"))
+            .WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        result.AccessToken.ShouldBe("access-1");
+        faviconStatus.ShouldBe(HttpStatusCode.NotFound);
+        this.tokenHandler.ShouldHaveBeenCalledOnce();
+        (await callbackResponse.Content.ReadAsStringAsync()).ShouldContain("Authorization Successful");
+    }
+
+    [TestMethod]
+    public async Task LoginAsync_CancelledWhileWaitingAfterOtherRequest_ThrowsOperationCanceled()
+    {
+        // Arrange: the browser asks for /favicon.ico, then the login is cancelled before any callback arrives
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        using HttpClient browserClient = new(new SocketsHttpHandler { UseProxy = false });
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
+        HttpStatusCode? faviconStatus = null;
+        Task? browserWork = null;
+        helper.BrowserLauncher = authorizationUrl =>
+        {
+            Uri redirectUri = new(ParseQuery(authorizationUrl)["redirect_uri"].ShouldNotBeNull());
+            browserWork = Task.Run(async () =>
+            {
+                using HttpResponseMessage favicon = await browserClient.GetAsync(new Uri(redirectUri, "/favicon.ico"));
+                faviconStatus = favicon.StatusCode;
+                cancellation.Cancel();
+            });
+        };
+
+        // Act
+        Exception exception = await Should.ThrowAsync<Exception>(
+            () => LoopbackLogin.RunOnFreePortAsync(port => helper.LoginAsync(port, cancellation.Token)));
+        await (browserWork ?? throw new InvalidOperationException("The browser launcher was not called")).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Assert
+        exception.ShouldBeAssignableTo<OperationCanceledException>();
+        faviconStatus.ShouldBe(HttpStatusCode.NotFound);
+        this.tokenHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
     public void Constructor_WithValidOptions_CreatesInstance()
     {
         // Arrange

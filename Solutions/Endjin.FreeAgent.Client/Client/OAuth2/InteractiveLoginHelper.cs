@@ -24,6 +24,7 @@ namespace Endjin.FreeAgent.Client.OAuth2;
 public partial class InteractiveLoginHelper
 {
     private const string RedactedState = "REDACTED";
+    private const string CallbackPath = "/callback";
 
     private readonly OAuth2Options options;
     private readonly HttpClient httpClient;
@@ -87,7 +88,8 @@ public partial class InteractiveLoginHelper
     /// 1. Start a local HTTP listener on the specified port
     /// 2. Open the browser to the FreeAgent authorization page
     /// 3. Wait for the callback with the authorization code, and check that it returns the same
-    ///    <c>state</c> value that was sent in the authorization URL
+    ///    <c>state</c> value that was sent in the authorization URL. Requests for other paths, such as
+    ///    <c>/favicon.ico</c>, get a 404 response and the wait continues
     /// 4. Exchange the code for access and refresh tokens
     /// </summary>
     /// <remarks>
@@ -105,7 +107,7 @@ public partial class InteractiveLoginHelper
         int redirectPort = 5000,
         CancellationToken cancellationToken = default)
     {
-        string redirectUri = $"http://localhost:{redirectPort}/callback";
+        string redirectUri = $"http://localhost:{redirectPort}{CallbackPath}";
         
         // Generate PKCE parameters if enabled
         string? codeVerifier = null;
@@ -171,16 +173,7 @@ public partial class InteractiveLoginHelper
         this.logger.LogInformation("Waiting for authorization callback...");
         this.UserMessage?.Invoke("Waiting for authorization callback from FreeAgent...");
 
-        HttpListenerContext context;
-        try
-        {
-            context = await listener.GetContextAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            this.logger.LogWarning("Authorization callback wait was cancelled");
-            throw;
-        }
+        HttpListenerContext context = await this.WaitForCallbackAsync(listener, cancellationToken).ConfigureAwait(false);
 
         // Extract the authorization code from the callback
         string? code = null;
@@ -257,6 +250,45 @@ public partial class InteractiveLoginHelper
             ExpiresInSeconds = tokenResponse.ExpiresIn,
             TokenType = tokenResponse.TokenType ?? "Bearer"
         };
+    }
+
+    // Returns the first request for the callback path. A browser may request other paths first, such as
+    // /favicon.ico; each of those gets a 404 and does not end the login.
+    private async Task<HttpListenerContext> WaitForCallbackAsync(HttpListener listener, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            HttpListenerContext context;
+            try
+            {
+                context = await listener.GetContextAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                this.logger.LogWarning("Authorization callback wait was cancelled");
+                throw;
+            }
+
+            string? path = context.Request.Url?.AbsolutePath;
+            if (string.Equals(path, CallbackPath, StringComparison.Ordinal))
+            {
+                return context;
+            }
+
+            // Log only the path: the query string of a request is not ours to record.
+            this.LogIgnoredRequest(path);
+
+            try
+            {
+                context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+                context.Response.Close();
+            }
+            catch (HttpListenerException ex)
+            {
+                // The browser may have dropped the request; that must not end the login.
+                this.logger.LogDebug(ex, "Could not send the 404 response for an ignored request");
+            }
+        }
     }
 
     private string BuildAuthorizationUrl(string redirectUri, string? codeChallenge, string state)
@@ -459,4 +491,7 @@ public partial class InteractiveLoginHelper
 
     [LoggerMessage(7, LogLevel.Error, "Token exchange failed: {Error} - {ErrorDescription}")]
     private partial void LogTokenExchangeFailed(string? error, string? errorDescription);
+
+    [LoggerMessage(8, LogLevel.Debug, "Ignored a request for {Path} while waiting for the authorization callback")]
+    private partial void LogIgnoredRequest(string? path);
 }
