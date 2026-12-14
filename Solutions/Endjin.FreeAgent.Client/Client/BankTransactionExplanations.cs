@@ -168,7 +168,7 @@ public class BankTransactionExplanations
         if (!this.cache.TryGetValue(cacheKey, out BankTransactionExplanation? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             BankTransactionExplanationRoot? root = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -200,7 +200,7 @@ public class BankTransactionExplanations
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
 
         BankTransactionExplanationRoot? result = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -225,7 +225,7 @@ public class BankTransactionExplanations
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{BankTransactionExplanationsEndPoint}/{id}";

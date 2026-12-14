@@ -235,7 +235,7 @@ public class Contacts
 
         if (!this.cache.TryGetValue(cacheKey, out Contact? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             ContactRoot? root = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -300,7 +300,7 @@ public class Contacts
         ContactRoot root = new() { Contact = contact };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"),
             root,
             cancellationToken).ConfigureAwait(false);
 
@@ -326,7 +326,7 @@ public class Contacts
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all contact-related caches since the deleted contact may have been included in various cached queries
         this.InvalidateAllContactsCaches();

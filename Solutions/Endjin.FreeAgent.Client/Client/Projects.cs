@@ -94,7 +94,7 @@ public class Projects
         ProjectRoot root = new() { Project = project };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
 
         ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -115,7 +115,7 @@ public class Projects
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -520,7 +520,7 @@ public class Projects
 
         if (!this.cache.TryGetValue(cacheKey, out Project? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             ProjectRoot? root = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

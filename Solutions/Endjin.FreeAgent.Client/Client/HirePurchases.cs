@@ -113,7 +113,7 @@ public class HirePurchases
         }
 
         using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         HirePurchaseRoot? root = await response.Content.ReadFromJsonAsync<HirePurchaseRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

@@ -114,7 +114,7 @@ public class JournalSets
     public async Task<JournalSet> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -200,7 +200,7 @@ public class JournalSets
         JournalSetRoot root = new() { JournalSet = journalSet };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
 
         JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -221,7 +221,7 @@ public class JournalSets
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
     }
 }

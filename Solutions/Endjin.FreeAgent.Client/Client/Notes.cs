@@ -158,7 +158,7 @@ public class Notes
 
         if (!this.cache.TryGetValue(cacheKey, out NoteItem? result))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -249,7 +249,7 @@ public class Notes
         NoteRoot root = new() { Note = note };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -270,7 +270,7 @@ public class Notes
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllNotesCaches();
     }

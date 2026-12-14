@@ -156,7 +156,7 @@ public class Mileages
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -197,7 +197,7 @@ public class Mileages
 
         MileageRoot data = new() { Mileage = mileage };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), data, cancellationToken).ConfigureAwait(false);
 
         MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -223,7 +223,7 @@ public class Mileages
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"mileage_{id}");
         this.cache.Remove("mileages_all");

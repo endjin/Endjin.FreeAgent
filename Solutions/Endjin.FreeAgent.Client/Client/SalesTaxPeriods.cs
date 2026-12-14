@@ -91,7 +91,7 @@ public class SalesTaxPeriods
         }
 
         using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -206,7 +206,7 @@ public class SalesTaxPeriods
         };
 
         using HttpResponseMessage response = await this.client.PutJsonAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"),
             payload,
             cancellationToken).ConfigureAwait(false);
 
@@ -244,6 +244,6 @@ public class SalesTaxPeriods
         }
 
         using HttpResponseMessage response = await this.client.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
     }
 }

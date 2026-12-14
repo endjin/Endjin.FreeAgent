@@ -124,7 +124,7 @@ public class CapitalAssets
             return cached!;
         }
 
-        string url = $"/v2/capital_assets/{id}";
+        string url = $"/v2/capital_assets/{Uri.EscapeDataString(id)}";
         if (includeHistory)
         {
             url += "?include_history=true";

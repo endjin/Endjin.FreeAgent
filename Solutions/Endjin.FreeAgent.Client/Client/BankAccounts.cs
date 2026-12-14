@@ -122,7 +122,7 @@ public class BankAccounts
         if (!this.cache.TryGetValue(cacheKey, out BankAccount? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             BankAccountRoot? root = await response.Content.ReadFromJsonAsync<BankAccountRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -154,7 +154,7 @@ public class BankAccounts
         BankAccountRoot root = new() { BankAccount = bankAccount };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken).ConfigureAwait(false);
 
         BankAccountRoot? result = await response.Content.ReadFromJsonAsync<BankAccountRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -179,7 +179,7 @@ public class BankAccounts
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{BankAccountsEndPoint}/{id}";

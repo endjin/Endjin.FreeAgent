@@ -5,6 +5,7 @@
 using System.Collections.Specialized;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Web;
 
 using Endjin.FreeAgent.Domain;
@@ -287,6 +288,81 @@ public class ResourceEscapingTests
         this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1");
         this.ShouldHaveOnlyQueryParameter("user", user);
     }
+
+    /// <summary>
+    /// An identifier that, if not escaped, would leave its path segment, start a query or start a fragment.
+    /// </summary>
+    private const string HostilePathSegment = "a/b?c#d";
+
+    /// <summary>
+    /// The form <see cref="HostilePathSegment"/> must take on the wire.
+    /// </summary>
+    private const string EscapedPathSegment = "a%2Fb%3Fc%23d";
+
+    public static IEnumerable<object[]> PathSegmentCalls =>
+    [
+        Row("Attachments", (c, s) => c.Attachments.GetByIdAsync(s), "/v2/attachments/{0}"),
+        Row("BankAccounts", (c, s) => c.BankAccounts.GetByIdAsync(s), "/v2/bank_accounts/{0}"),
+        Row("BankFeeds", (c, s) => c.BankFeeds.GetByIdAsync(s), "/v2/bank_feeds/{0}"),
+        Row("BankTransactionExplanations", (c, s) => c.BankTransactionExplanations.GetByIdAsync(s), "/v2/bank_transaction_explanations/{0}"),
+        Row("BankTransactions", (c, s) => c.BankTransactions.GetByIdAsync(s), "/v2/bank_transactions/{0}"),
+        Row("Bills", (c, s) => c.Bills.GetByIdAsync(s), "/v2/bills/{0}"),
+        Row("CapitalAssets", (c, s) => c.CapitalAssets.GetByIdAsync(s), "/v2/capital_assets/{0}"),
+        Row("CapitalAssetTypes", (c, s) => c.CapitalAssetTypes.GetByIdAsync(s), "/v2/capital_asset_types/{0}"),
+        Row("Categories", (c, s) => c.Categories.GetByNominalCodeAsync(s), "/v2/categories/{0}"),
+        Row("Contacts", (c, s) => c.Contacts.GetByIdAsync(s), "/v2/contacts/{0}"),
+        Row("CreditNoteReconciliations", (c, s) => c.CreditNoteReconciliations.GetByIdAsync(s), "/v2/credit_note_reconciliations/{0}"),
+        Row("CreditNotes", (c, s) => c.CreditNotes.GetByIdAsync(s), "/v2/credit_notes/{0}"),
+        Row("EstimateItems", (c, s) => new EstimateItems(c).DeleteAsync(s), "/v2/estimate_items/{0}"),
+        Row("Estimates", (c, s) => c.Estimates.GetByIdAsync(s), "/v2/estimates/{0}"),
+        Row("Expenses", (c, s) => c.Expenses.GetByIdAsync(s), "/v2/expenses/{0}"),
+        Row("HirePurchases", (c, s) => c.HirePurchases.GetByIdAsync(s), "/v2/hire_purchases/{0}"),
+        Row("Invoices", (c, s) => c.Invoices.GetByIdAsync(s), "/v2/invoices/{0}"),
+        Row("JournalSets", (c, s) => c.JournalSets.GetByIdAsync(s), "/v2/journal_sets/{0}"),
+        Row("Mileages", (c, s) => c.Mileages.GetByIdAsync(s), "/v2/mileages/{0}"),
+        Row("Notes", (c, s) => c.Notes.GetByIdAsync(s), "/v2/notes/{0}"),
+        Row("Payroll", (c, s) => c.Payroll.MarkPaymentAsPaidAsync(2024, s), "/v2/payroll/2024/payments/{0}/mark_as_paid"),
+        Row("PriceListItems", (c, s) => c.PriceListItems.GetByIdAsync(s), "/v2/price_list_items/{0}"),
+        Row("Projects", (c, s) => c.Projects.DeleteAsync(s), "/v2/projects/{0}"),
+        Row("Properties", (c, s) => c.Properties.GetByIdAsync(s), "/v2/properties/{0}"),
+        Row("RecurringInvoices", (c, s) => c.RecurringInvoices.GetByIdAsync(s), "/v2/recurring_invoices/{0}"),
+        Row("SalesTaxPeriods", (c, s) => c.SalesTaxPeriods.GetByIdAsync(s), "/v2/sales_tax_periods/{0}"),
+        Row("SelfAssessmentReturns", (c, s) => c.SelfAssessmentReturns.GetAllAsync(s), "/v2/users/{0}/self_assessment_returns"),
+        Row("StockItems", (c, s) => c.StockItems.GetByIdAsync(s), "/v2/stock_items/{0}"),
+        Row("Tasks", (c, s) => c.Tasks.GetByIdAsync(s), "/v2/tasks/{0}"),
+        Row("Timeslips", (c, s) => c.Timeslips.GetByIdAsync(s), "/v2/timeslips/{0}"),
+        Row("Transactions", (c, s) => c.Transactions.GetByIdAsync(s), "/v2/accounting/transactions/{0}"),
+        Row("Users", (c, s) => c.Users.GetByIdAsync(s), "/v2/users/{0}"),
+        Row("VatReturns.GetByIdAsync", (c, s) => c.VatReturns.GetByIdAsync(s), "/v2/vat_returns/{0}"),
+        Row("VatReturns.MarkPaymentAsPaidAsync", (c, s) => c.VatReturns.MarkPaymentAsPaidAsync(s, s), "/v2/vat_returns/{0}/payments/{0}/mark_as_paid"),
+        Row("Webhooks", (c, s) => c.Webhooks.GetByIdAsync(s), "/v2/webhooks/{0}"),
+    ];
+
+    [TestMethod]
+    [DynamicData(nameof(PathSegmentCalls))]
+    public async Task PathSegment_IdWithReservedCharacters_StaysWithinOneEscapedPathSegment(
+        string resource, Func<FreeAgentClient, string, Task> call, string expectedPathFormat)
+    {
+        // Act: the empty response body makes most of these methods throw after the request is sent,
+        // which does not matter here; only the request URI is checked. NotSupportedException covers
+        // BankFeeds.GetByIdAsync, whose BankFeedRoot is not registered in FreeAgentJsonContext.
+        try
+        {
+            await call(this.freeAgentClient, HostilePathSegment);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or JsonException or NotSupportedException)
+        {
+        }
+
+        // Assert
+        Uri requestUri = this.messageHandler.LastRequest.ShouldNotBeNull($"{resource} sent no request.").RequestUri.ShouldNotBeNull();
+        requestUri.AbsolutePath.ShouldBe(string.Format(expectedPathFormat, EscapedPathSegment), resource);
+        requestUri.Query.ShouldBeEmpty(resource);
+        requestUri.Fragment.ShouldBeEmpty(resource);
+    }
+
+    private static object[] Row(string resource, Func<FreeAgentClient, string, Task> call, string expectedPathFormat)
+        => [resource, call, expectedPathFormat];
 
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK)
     {

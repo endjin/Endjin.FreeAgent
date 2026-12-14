@@ -144,7 +144,7 @@ public class Timeslips
         }
 
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? root = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -360,7 +360,7 @@ public class Timeslips
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -389,7 +389,7 @@ public class Timeslips
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), null, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -422,7 +422,7 @@ public class Timeslips
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

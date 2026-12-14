@@ -89,7 +89,7 @@ public class BankFeeds
         if (!this.cache.TryGetValue(cacheKey, out BankFeed? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             BankFeedRoot? root = await response.Content.ReadFromJsonAsync<BankFeedRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

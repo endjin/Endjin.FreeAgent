@@ -100,7 +100,7 @@ public class Tasks
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         TaskRoot? root = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -265,6 +265,6 @@ public class Tasks
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
     }
 }

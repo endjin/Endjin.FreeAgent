@@ -255,7 +255,7 @@ public class CreditNotes
         if (!this.cache.TryGetValue(cacheKey, out CreditNote? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -287,7 +287,7 @@ public class CreditNotes
         CreditNoteRoot root = new() { CreditNote = creditNote };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -313,7 +313,7 @@ public class CreditNotes
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
@@ -339,7 +339,7 @@ public class CreditNotes
     public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/pdf"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/pdf"), cancellationToken).ConfigureAwait(false);
 
         CreditNotePdfRoot? result = await response.Content.ReadFromJsonAsync<CreditNotePdfRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -369,7 +369,7 @@ public class CreditNotes
     public async Task<CreditNote> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/transitions/mark_as_sent"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -399,7 +399,7 @@ public class CreditNotes
     public async Task<CreditNote> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/transitions/mark_as_draft"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -436,7 +436,7 @@ public class CreditNotes
         };
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/send_email"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

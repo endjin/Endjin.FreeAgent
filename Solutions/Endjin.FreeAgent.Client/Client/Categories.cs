@@ -102,7 +102,7 @@ public class Categories
     public async Task<Category> GetByNominalCodeAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CategoriesEndPoint}/{nominalCode}";
-        string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
+        string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
 
         if (!this.cache.TryGetValue<Category>(cacheKey, out Category? result) || result is null)
         {
@@ -176,7 +176,7 @@ public class Categories
     /// </remarks>
     public async Task<Category> UpdateAsync(string nominalCode, CategoryUpdateRequest request, CancellationToken cancellationToken = default)
     {
-        string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
+        string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
         CategoryUpdateRequestRoot requestRoot = new() { Category = request };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
@@ -215,7 +215,7 @@ public class Categories
     /// </remarks>
     public async Task<Category> DeleteAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
-        string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
+        string endpoint = $"{CategoriesEndPoint}/{Uri.EscapeDataString(nominalCode)}";
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);

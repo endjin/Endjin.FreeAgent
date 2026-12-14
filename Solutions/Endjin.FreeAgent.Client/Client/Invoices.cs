@@ -256,7 +256,7 @@ public class Invoices
 
         if (!this.cache.TryGetValue(cacheKey, out Invoice? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -288,7 +288,7 @@ public class Invoices
         InvoiceRoot root = new() { Invoice = invoice };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -313,7 +313,7 @@ public class Invoices
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{InvoicesEndPoint}/{id}";
@@ -344,7 +344,7 @@ public class Invoices
         };
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/send_email"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -375,7 +375,7 @@ public class Invoices
     public async Task<Invoice> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/transitions/mark_as_sent"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -405,7 +405,7 @@ public class Invoices
     public async Task<Invoice> MarkAsCancelledAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/transitions/mark_as_cancelled"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_cancelled"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -435,7 +435,7 @@ public class Invoices
     public async Task<Invoice> MarkAsScheduledAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/transitions/mark_as_scheduled"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_scheduled"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -465,7 +465,7 @@ public class Invoices
     public async Task<Invoice> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/transitions/mark_as_draft"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -495,7 +495,7 @@ public class Invoices
     /// </remarks>
     public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/pdf"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/pdf"), cancellationToken).ConfigureAwait(false);
 
         InvoicePdfRoot? root = await response.Content.ReadFromJsonAsync<InvoicePdfRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -526,7 +526,7 @@ public class Invoices
     public async Task<Invoice> DuplicateAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/duplicate"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -553,7 +553,7 @@ public class Invoices
     public async Task<Invoice> ConvertToCreditNoteAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/transitions/convert_to_credit_note"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_credit_note"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -579,7 +579,7 @@ public class Invoices
     public async Task InitiateDirectDebitAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{id}/direct_debit"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/direct_debit"),
             () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
     }
 

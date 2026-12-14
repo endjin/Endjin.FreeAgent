@@ -102,7 +102,7 @@ public class VatReturns
 
         if (!this.cache.TryGetValue(cacheKey, out VatReturn? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -136,7 +136,7 @@ public class VatReturns
     public async Task<VatReturn> MarkAsFiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_filed"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_filed"),
             null, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -172,7 +172,7 @@ public class VatReturns
     public async Task<VatReturn> MarkAsUnfiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_unfiled"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_unfiled"),
             null, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -209,7 +209,7 @@ public class VatReturns
     public async Task<VatReturn> MarkPaymentAsPaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_paid"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
             null, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -246,7 +246,7 @@ public class VatReturns
     public async Task<VatReturn> MarkPaymentAsUnpaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"),
             null, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

@@ -183,7 +183,7 @@ public partial class Estimates
     /// </remarks>
     public async Task<Estimate> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{EstimatesEndPoint}/{id}";
+        string urlSegment = $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out Estimate? results))
@@ -248,7 +248,7 @@ public partial class Estimates
         EstimateRoot root = new() { Estimate = estimate };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? result = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -273,7 +273,7 @@ public partial class Estimates
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{EstimatesEndPoint}/{id}";
@@ -298,7 +298,7 @@ public partial class Estimates
     public async Task<Estimate> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/transitions/mark_as_sent"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -328,7 +328,7 @@ public partial class Estimates
     public async Task<Estimate> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/transitions/mark_as_draft"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -358,7 +358,7 @@ public partial class Estimates
     public async Task<Estimate> MarkAsApprovedAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/transitions/mark_as_approved"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_approved"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -388,7 +388,7 @@ public partial class Estimates
     public async Task<Estimate> MarkAsRejectedAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/transitions/mark_as_rejected"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_rejected"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -419,7 +419,7 @@ public partial class Estimates
     public async Task<Estimate> ConvertToInvoiceAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/transitions/convert_to_invoice"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_invoice"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -450,7 +450,7 @@ public partial class Estimates
     public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/pdf"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/pdf"), cancellationToken).ConfigureAwait(false);
 
         EstimatePdfRoot? result = await response.Content.ReadFromJsonAsync<EstimatePdfRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -480,7 +480,7 @@ public partial class Estimates
     public async Task<Estimate> DuplicateAsync(string id, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/duplicate"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
             () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -512,7 +512,7 @@ public partial class Estimates
         };
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{id}/send_email"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

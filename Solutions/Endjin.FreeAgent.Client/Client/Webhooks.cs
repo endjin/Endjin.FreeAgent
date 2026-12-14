@@ -129,7 +129,7 @@ public class Webhooks
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -170,7 +170,7 @@ public class Webhooks
 
         WebhookRoot data = new() { Webhook = webhook };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken).ConfigureAwait(false);
 
         WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -196,7 +196,7 @@ public class Webhooks
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"webhook_{id}");
         this.cache.Remove("webhooks_all");

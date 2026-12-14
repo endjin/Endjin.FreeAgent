@@ -211,7 +211,7 @@ public class Users
 
         if (!this.cache.TryGetValue(cacheKey, out User? results))
         {
-            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
+            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
 
             results = response.First().User;
             this.SetCache(cacheKey, results);
@@ -319,7 +319,7 @@ public class Users
         UserRoot root = new() { User = user };
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"),
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"),
             root,
             cancellationToken).ConfigureAwait(false);
 
@@ -387,7 +387,7 @@ public class Users
     public async Task DeleteAsync(string userId, CancellationToken cancellationToken = default)
     {
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate all user-related caches since the deleted user may have been included in various cached queries
         this.InvalidateAllUsersCaches();

@@ -98,7 +98,7 @@ public class CapitalAssetTypes
         }
 
         using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -182,7 +182,7 @@ public class CapitalAssetTypes
         };
 
         using HttpResponseMessage response = await this.client.PutJsonAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"),
             payload,
             cancellationToken).ConfigureAwait(false);
 
@@ -218,7 +218,7 @@ public class CapitalAssetTypes
         }
 
         using HttpResponseMessage response = await this.client.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/capital_asset_types/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache since we've deleted a type
         this.cache.Remove("capital_asset_types_all");

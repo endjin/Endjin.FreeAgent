@@ -65,7 +65,7 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string url = $"/v2/users/{userId}/self_assessment_returns";
+        string url = $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns";
         string cacheKey = $"self_assessment_returns_{userId}";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<SelfAssessmentReturn>? cached))
@@ -112,7 +112,7 @@ public class SelfAssessmentReturns
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}"), cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -153,7 +153,7 @@ public class SelfAssessmentReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
         using HttpResponseMessage response = await this.client.PutAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_filed"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_filed"),
             null, cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -188,7 +188,7 @@ public class SelfAssessmentReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
         using HttpResponseMessage response = await this.client.PutAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
             null, cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -225,7 +225,7 @@ public class SelfAssessmentReturns
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
         using HttpResponseMessage response = await this.client.PutAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_paid"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_paid"),
             null, cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -262,7 +262,7 @@ public class SelfAssessmentReturns
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
         using HttpResponseMessage response = await this.client.PutAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_unpaid"),
+            new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_unpaid"),
             null, cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
