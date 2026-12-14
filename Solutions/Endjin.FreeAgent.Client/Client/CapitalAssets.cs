@@ -88,11 +88,11 @@ public class CapitalAssets
             url += "?" + string.Join("&", queryParams);
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
+        List<CapitalAssetsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<CapitalAssetsRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
 
-        CapitalAssetsRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<CapitalAsset> assets = root?.CapitalAssets ?? [];
+        IEnumerable<CapitalAsset> assets = [.. pages.SelectMany(page => page.CapitalAssets ?? [])];
 
         this.cacheGeneration.Set(cacheKey, assets, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

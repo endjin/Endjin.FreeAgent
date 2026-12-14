@@ -104,11 +104,11 @@ public class PriceListItems
             endpoint += $"?sort={Uri.EscapeDataString(sort)}";
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
+        List<PriceListItemsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<PriceListItemsRoot>(
+            new Uri(this.client.ApiBaseUrl, endpoint),
+            cancellationToken).ConfigureAwait(false);
 
-        PriceListItemsRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<PriceListItem> items = root?.PriceListItems ?? [];
+        IEnumerable<PriceListItem> items = [.. pages.SelectMany(page => page.PriceListItems ?? [])];
 
         this.cacheGeneration.Set(cacheKey, items, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

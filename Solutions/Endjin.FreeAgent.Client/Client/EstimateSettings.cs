@@ -56,6 +56,7 @@ public class EstimateSettings
     /// <see cref="EstimateDefaultAdditionalText"/> with the current default text template.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response body deserializes to <see langword="null"/>. The result is not cached.</exception>
     /// <remarks>
     /// This method retrieves the default text that is automatically added to new estimates.
     /// This text typically includes terms and conditions, validity period, or other standard estimate footer information.
@@ -75,7 +76,12 @@ public class EstimateSettings
 
         EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-        EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
+        if (root is null)
+        {
+            throw new InvalidOperationException("Failed to deserialize estimate default additional text response.");
+        }
+
+        EstimateDefaultAdditionalText result = root.Estimate ?? new EstimateDefaultAdditionalText();
 
         this.cacheGeneration.Set(cacheKey, result, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

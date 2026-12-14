@@ -76,11 +76,11 @@ public class SelfAssessmentReturns
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
+        List<SelfAssessmentReturnsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<SelfAssessmentReturnsRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnsRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<SelfAssessmentReturn> returns = root?.SelfAssessmentReturns ?? [];
+        IEnumerable<SelfAssessmentReturn> returns = [.. pages.SelectMany(page => page.SelfAssessmentReturns ?? [])];
 
         this.cacheGeneration.Set(cacheKey, returns, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

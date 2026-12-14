@@ -72,11 +72,11 @@ public class RecurringInvoices
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={Uri.EscapeDataString(view)}"), cancellationToken).ConfigureAwait(false);
+        List<RecurringInvoicesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<RecurringInvoicesRoot>(
+            new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={Uri.EscapeDataString(view)}"),
+            cancellationToken).ConfigureAwait(false);
 
-        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
+        IEnumerable<RecurringInvoice> invoices = [.. pages.SelectMany(page => page.RecurringInvoices ?? [])];
 
         this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 
@@ -110,11 +110,11 @@ public class RecurringInvoices
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken).ConfigureAwait(false);
+        List<RecurringInvoicesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<RecurringInvoicesRoot>(
+            new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"),
+            cancellationToken).ConfigureAwait(false);
 
-        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
+        IEnumerable<RecurringInvoice> invoices = [.. pages.SelectMany(page => page.RecurringInvoices ?? [])];
 
         this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 

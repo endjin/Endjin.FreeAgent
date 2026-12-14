@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -70,13 +69,11 @@ public class PayrollProfiles
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}"), cancellationToken).ConfigureAwait(false);
+        List<PayrollProfilesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<PayrollProfilesRoot>(
+            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}"),
+            cancellationToken).ConfigureAwait(false);
 
-        PayrollProfilesRoot? root = await response.Content.ReadFromJsonAsync<PayrollProfilesRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<PayrollProfile> profiles = root?.Profiles ?? [];
+        IEnumerable<PayrollProfile> profiles = [.. pages.SelectMany(page => page.Profiles ?? [])];
 
         this.cacheGeneration.Set(cacheKey, profiles, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
@@ -104,12 +101,10 @@ public class PayrollProfiles
         ArgumentNullException.ThrowIfNull(userUrl);
 
         string encodedUserUrl = Uri.EscapeDataString(userUrl.AbsoluteUri);
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"), cancellationToken).ConfigureAwait(false);
+        List<PayrollProfilesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<PayrollProfilesRoot>(
+            new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"),
+            cancellationToken).ConfigureAwait(false);
 
-        PayrollProfilesRoot? root = await response.Content.ReadFromJsonAsync<PayrollProfilesRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        return root?.Profiles ?? [];
+        return [.. pages.SelectMany(page => page.Profiles ?? [])];
     }
 }

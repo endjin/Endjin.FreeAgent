@@ -111,12 +111,11 @@ public class Company
 
         if (!this.cacheGeneration.TryGet(cacheKey, out List<string>? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, BusinessCategoriesEndPoint), cancellationToken).ConfigureAwait(false);
+            List<BusinessCategoriesRoot> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BusinessCategoriesRoot>(
+                new Uri(freeAgentClient.ApiBaseUrl, BusinessCategoriesEndPoint),
+                cancellationToken).ConfigureAwait(false);
 
-            BusinessCategoriesRoot? root = await response.Content.ReadFromJsonAsync<BusinessCategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-            results = root?.BusinessCategories ?? [];
+            results = [.. pages.SelectMany(page => page.BusinessCategories ?? [])];
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
@@ -150,11 +149,10 @@ public class Company
     /// </remarks>
     public async Task<List<TaxTimelineItem>> GetTaxTimelineAsync(CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, TaxTimelineEndPoint), cancellationToken).ConfigureAwait(false);
+        List<TaxTimelineRoot> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TaxTimelineRoot>(
+            new Uri(freeAgentClient.ApiBaseUrl, TaxTimelineEndPoint),
+            cancellationToken).ConfigureAwait(false);
 
-        TaxTimelineRoot? root = await response.Content.ReadFromJsonAsync<TaxTimelineRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        return root?.TimelineItems ?? [];
+        return [.. pages.SelectMany(page => page.TimelineItems ?? [])];
     }
 }

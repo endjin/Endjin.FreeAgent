@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -64,11 +63,11 @@ public class SalesTaxRates
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_rates"), cancellationToken).ConfigureAwait(false);
+        List<SalesTaxRatesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<SalesTaxRatesRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_rates"),
+            cancellationToken).ConfigureAwait(false);
 
-        SalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<SalesTaxRate> rates = root?.SalesTaxRates ?? [];
+        IEnumerable<SalesTaxRate> rates = [.. pages.SelectMany(page => page.SalesTaxRates ?? [])];
 
         this.cacheGeneration.Set(cacheKey, rates, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 

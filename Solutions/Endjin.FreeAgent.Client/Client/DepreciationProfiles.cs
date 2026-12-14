@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -64,11 +63,11 @@ public class DepreciationProfiles
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/depreciation_profiles"), cancellationToken).ConfigureAwait(false);
+        List<DepreciationProfilesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<DepreciationProfilesRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/depreciation_profiles"),
+            cancellationToken).ConfigureAwait(false);
 
-        DepreciationProfilesRoot? root = await response.Content.ReadFromJsonAsync<DepreciationProfilesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<DepreciationProfile> profiles = root?.DepreciationProfiles ?? [];
+        IEnumerable<DepreciationProfile> profiles = [.. pages.SelectMany(page => page.DepreciationProfiles ?? [])];
 
         this.cacheGeneration.Set(cacheKey, profiles, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 

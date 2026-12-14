@@ -69,11 +69,11 @@ public class CorporationTaxReturns
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/corporation_tax_returns"), cancellationToken).ConfigureAwait(false);
-        
-        CorporationTaxReturnsRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-        
-        IEnumerable<CorporationTaxReturn> returns = root?.CorporationTaxReturns ?? [];
+        List<CorporationTaxReturnsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<CorporationTaxReturnsRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/corporation_tax_returns"),
+            cancellationToken).ConfigureAwait(false);
+
+        IEnumerable<CorporationTaxReturn> returns = [.. pages.SelectMany(page => page.CorporationTaxReturns ?? [])];
         
         this.cacheGeneration.Set(cacheKey, returns, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         

@@ -118,12 +118,11 @@ public class Mileages
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
+        List<MileagesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<MileagesRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
 
-        MileagesRoot? root = await response.Content.ReadFromJsonAsync<MileagesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<Mileage> mileages = root?.Mileages ?? [];
+        IEnumerable<Mileage> mileages = [.. pages.SelectMany(page => page.Mileages ?? [])];
 
         this.cacheGeneration.Set(cacheKey, mileages, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
