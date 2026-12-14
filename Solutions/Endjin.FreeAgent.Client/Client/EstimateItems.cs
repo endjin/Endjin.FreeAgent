@@ -32,7 +32,8 @@ public class EstimateItems
     private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="EstimateItems"/> class.
+    /// Initializes a new instance of the <see cref="EstimateItems"/> class. Its writes expire data cached in the
+    /// client's own cache.
     /// </summary>
     /// <param name="freeAgentClient">The FreeAgent HTTP client for making API requests.</param>
     public EstimateItems(FreeAgentClient freeAgentClient)
@@ -40,6 +41,20 @@ public class EstimateItems
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = freeAgentClient.GetCacheGeneration<EstimateItems>();
     }
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EstimateItems"/> class whose writes expire data cached in the given
+    /// cache. Use this when the classes whose data these writes change were created with a cache other
+    /// than the client's own.
+    /// </summary>
+    /// <param name="freeAgentClient">The FreeAgent HTTP client for making API requests.</param>
+    /// <param name="cache">The cache used by the resource classes whose data these writes change.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="freeAgentClient"/> or <paramref name="cache"/> is null.</exception>
+    public EstimateItems(FreeAgentClient freeAgentClient, IMemoryCache cache)
+    {
+        this.freeAgentClient = freeAgentClient ?? throw new ArgumentNullException(nameof(freeAgentClient));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<EstimateItems>(cache);
+    }
+
 
     /// <summary>
     /// Creates a new estimate line item in FreeAgent.

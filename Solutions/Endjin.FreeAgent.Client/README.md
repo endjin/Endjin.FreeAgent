@@ -152,7 +152,7 @@ IEnumerable<Project> projects1 = await client.Projects.GetAllAsync(); // Fetches
 IEnumerable<Project> projects2 = await client.Projects.GetAllAsync(); // Returns cached result
 ```
 
-Every write (a create, update, delete or action such as marking an invoice as sent) expires everything its resource class has cached. It also expires the cached data of the classes it changes. For example, an invoice write also expires cached credit notes, reports and accounting transactions. The write expires the cache when its request completes, even if the request fails, because the server may have carried out a write that ended in an error. A read that was in flight during the write does not cache its result.
+Every write (a create, update, delete or action such as marking an invoice as sent) expires everything its resource class has cached. It also expires the cached data of the classes it changes. For example, an invoice write also expires cached credit notes, timeslips, expenses, estimates, contacts, reports and accounting transactions. The write expires the cache when its request completes, even if the request fails, because the server may have carried out a write that ended in an error. A read that was in flight during the write does not cache its result. Clients that share one `IMemoryCache` also share this expiry, so a write through one client expires what another client cached in the same cache. Clients with separate caches do not affect each other.
 
 ### Error Handling
 

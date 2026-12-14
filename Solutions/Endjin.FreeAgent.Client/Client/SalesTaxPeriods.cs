@@ -37,7 +37,8 @@ public class SalesTaxPeriods
     private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="SalesTaxPeriods"/> class.
+    /// Initializes a new instance of the <see cref="SalesTaxPeriods"/> class. Its writes expire data cached in the
+    /// client's own cache.
     /// </summary>
     /// <param name="client">The FreeAgent HTTP client for making API requests.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="client"/> is null.</exception>
@@ -46,6 +47,20 @@ public class SalesTaxPeriods
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.cacheGeneration = this.client.GetCacheGeneration<SalesTaxPeriods>();
     }
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SalesTaxPeriods"/> class whose writes expire data cached in the given
+    /// cache. Use this when the classes whose data these writes change were created with a cache other
+    /// than the client's own.
+    /// </summary>
+    /// <param name="client">The FreeAgent HTTP client for making API requests.</param>
+    /// <param name="cache">The cache used by the resource classes whose data these writes change.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="client"/> or <paramref name="cache"/> is null.</exception>
+    public SalesTaxPeriods(FreeAgentClient client, IMemoryCache cache)
+    {
+        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.cacheGeneration = this.client.GetCacheGeneration<SalesTaxPeriods>(cache);
+    }
+
 
     /// <summary>
     /// Retrieves all sales tax periods from FreeAgent.

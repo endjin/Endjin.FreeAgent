@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
@@ -50,7 +49,6 @@ public abstract class ClientBase
     internal const string JsonMediaType = "application/json";
     private readonly Lock syncRoot = new();
     private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
-    private readonly ConcurrentDictionary<(Type Resource, IMemoryCache Cache), CacheGeneration> cacheGenerations = new();
 
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
@@ -519,7 +517,8 @@ public abstract class ClientBase
     /// <returns>The generation. The same instance is returned for the same class and cache.</returns>
     /// <remarks>
     /// Sharing the generation means a write through one instance, or through another class whose writes
-    /// change this class's data, invalidates what every instance has cached.
+    /// change this class's data, invalidates what every instance has cached. The generations are kept per
+    /// cache, not per client, so clients that share a cache also share its generations.
     /// </remarks>
     internal CacheGeneration GetCacheGeneration<TResource>(IMemoryCache cache)
         => this.GetCacheGeneration(typeof(TResource), cache);
@@ -541,16 +540,7 @@ public abstract class ClientBase
     /// <param name="cache">The cache the resource class adds its entries to.</param>
     /// <returns>The generation, whose dependents are listed in <see cref="CacheDependencies"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="cache"/> is null.</exception>
-    internal CacheGeneration GetCacheGeneration(Type resource, IMemoryCache cache)
-    {
-        ArgumentNullException.ThrowIfNull(cache);
-
-        return this.cacheGenerations.GetOrAdd(
-            (resource, cache),
-            key => new CacheGeneration(
-                key.Cache,
-                () => CacheDependencies.AlsoInvalidatedBy(key.Resource).Select(other => this.GetCacheGeneration(other, key.Cache))));
-    }
+    internal CacheGeneration GetCacheGeneration(Type resource, IMemoryCache cache) => CacheGeneration.For(resource, cache);
 
     /// <summary>
     /// Serializes a JSON body once, and returns a factory that wraps those bytes in new content for each attempt.
