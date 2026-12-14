@@ -277,12 +277,16 @@ public class BankTransactions
     {
         string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
+        // Copy the caller's bytes once, so a retry or 401 replay sends the same file even if the caller
+        // changes the array while the call is in progress.
+        byte[] statementBytes = statementData.ToArray();
+
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"),
             () =>
             {
                 MultipartFormDataContent content = new();
-                ByteArrayContent fileContent = new(statementData);
+                ByteArrayContent fileContent = new(statementBytes);
                 content.Add(fileContent, "statement", fileName);
                 return content;
             },
