@@ -45,18 +45,6 @@ public class Notes
     }
 
     /// <summary>
-    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
-    private void SetCache<T>(string key, T value, CancellationToken generation)
-    {
-        this.cacheGeneration.Set(key, value, generation);
-    }
-
-    /// <summary>
     /// Retrieves all notes associated with a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUrl">The URL of the project to retrieve notes for.</param>
@@ -82,7 +70,7 @@ public class Notes
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -114,7 +102,7 @@ public class Notes
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -150,7 +138,7 @@ public class Notes
             NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             result = root?.Note;
-            this.SetCache(cacheKey, result, generation);
+            this.cacheGeneration.Set(cacheKey, result, generation);
         }
 
         return result ?? throw new InvalidOperationException($"Note with ID {id} not found.");

@@ -41,18 +41,6 @@ public class Contacts
     }
 
     /// <summary>
-    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
-    private void SetCache<T>(string key, T value, CancellationToken generation)
-    {
-        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
     /// Creates a new contact in FreeAgent.
     /// </summary>
     /// <param name="contact">The <see cref="Contact"/> object containing the contact details to create.</param>
@@ -102,7 +90,7 @@ public class Contacts
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Contact>? results))
         {
             results = await this.GetAllAsync("active_projects", cancellationToken: cancellationToken).ConfigureAwait(false);
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -191,7 +179,7 @@ public class Contacts
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Contacts)];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -228,7 +216,7 @@ public class Contacts
 
             // Throw before caching, so a response without a contact is not served from the cache.
             results = root?.Contact ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results;
@@ -262,7 +250,7 @@ public class Contacts
 
             if (results != null)
             {
-                this.SetCache(cacheKey, results, generation);
+                this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
             }
         }
 

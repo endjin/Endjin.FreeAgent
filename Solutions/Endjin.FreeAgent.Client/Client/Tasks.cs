@@ -43,18 +43,6 @@ public class Tasks
     }
 
     /// <summary>
-    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
-    private void SetCache<T>(string key, T value, CancellationToken generation)
-    {
-        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
     /// Creates a new task in FreeAgent.
     /// </summary>
     /// <param name="taskItem">The <see cref="TaskItem"/> object containing the task details to create.</param>
@@ -125,7 +113,7 @@ public class Tasks
             throw new InvalidOperationException($"Task {id} not found");
         }
 
-        this.SetCache(cacheKey, item, generation);
+        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -200,7 +188,7 @@ public class Tasks
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -232,7 +220,7 @@ public class Tasks
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];

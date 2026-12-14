@@ -44,18 +44,6 @@ public class Properties
     }
 
     /// <summary>
-    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
-    private void SetCache<T>(string key, T value, CancellationToken generation)
-    {
-        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
     /// Creates a new property in FreeAgent.
     /// </summary>
     /// <param name="property">The <see cref="Property"/> object containing the property details to create.</param>
@@ -107,7 +95,7 @@ public class Properties
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Properties)];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -143,7 +131,7 @@ public class Properties
             PropertyRoot? root = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Property;
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? throw new InvalidOperationException($"Property with ID {id} not found.");

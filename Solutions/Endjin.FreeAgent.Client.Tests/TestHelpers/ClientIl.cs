@@ -200,6 +200,8 @@ internal static class ClientIl
             int operand = operandSize switch
             {
                 1 when opCode.OperandType == OperandType.ShortInlineI => (sbyte)il[position],
+                1 when opCode.OperandType == OperandType.ShortInlineVar => il[position],
+                2 => BitConverter.ToUInt16(il, position),
                 4 when opCode.OperandType != OperandType.InlineSwitch => BitConverter.ToInt32(il, position),
                 _ => 0,
             };
@@ -208,6 +210,102 @@ internal static class ClientIl
             position += operandSize;
         }
     }
+
+    /// <summary>
+    /// Gets how many values an instruction pops from the evaluation stack and how many it pushes.
+    /// </summary>
+    /// <param name="method">The method the instruction is in.</param>
+    /// <param name="instruction">The instruction.</param>
+    /// <returns>The number of values popped and pushed.</returns>
+    public static (int Pops, int Pushes) StackEffect(MethodBase method, Instruction instruction)
+    {
+        OpCode opCode = instruction.OpCode;
+        MethodBase? called = opCode.OperandType == OperandType.InlineMethod ? ResolveMethod(method, instruction.Operand) : null;
+
+        int pops = opCode.StackBehaviourPop switch
+        {
+            StackBehaviour.Pop0 => 0,
+            StackBehaviour.Pop1 or StackBehaviour.Popi or StackBehaviour.Popref => 1,
+            StackBehaviour.Pop1_pop1 or StackBehaviour.Popi_pop1 or StackBehaviour.Popi_popi or StackBehaviour.Popi_popi8
+                or StackBehaviour.Popi_popr4 or StackBehaviour.Popi_popr8 or StackBehaviour.Popref_pop1 or StackBehaviour.Popref_popi => 2,
+            StackBehaviour.Varpop when called is not null =>
+                called.GetParameters().Length + (!called.IsStatic && opCode != OpCodes.Newobj ? 1 : 0),
+            StackBehaviour.Varpop => 0,
+            _ => 3,
+        };
+
+        int pushes = opCode.StackBehaviourPush switch
+        {
+            StackBehaviour.Push0 => 0,
+            StackBehaviour.Push1_push1 => 2,
+            StackBehaviour.Varpush when called is MethodInfo info => info.ReturnType == typeof(void) ? 0 : 1,
+            StackBehaviour.Varpush => 0,
+            _ => 1,
+        };
+
+        return (pops, pushes);
+    }
+
+    /// <summary>
+    /// Gets the source method an IL method belongs to: for an async state machine's <c>MoveNext</c>, the
+    /// method that starts the state machine; otherwise the method itself.
+    /// </summary>
+    /// <param name="method">The IL method.</param>
+    /// <returns>The source method.</returns>
+    public static MethodBase Owner(MethodBase method)
+    {
+        if (method.Name == "MoveNext" && method.DeclaringType is { DeclaringType: Type outer } stateMachine)
+        {
+            MethodBase? owner = outer.GetMethods(AllDeclared)
+                .FirstOrDefault(m => m.GetCustomAttribute<StateMachineAttribute>()?.StateMachineType == stateMachine);
+            if (owner is not null)
+            {
+                return owner;
+            }
+        }
+
+        return method;
+    }
+
+    /// <summary>
+    /// Gets whether a method is a compiler-generated local function.
+    /// </summary>
+    /// <param name="method">The method.</param>
+    /// <returns><see langword="true"/> for a local function.</returns>
+    public static bool IsLocalFunction(MethodBase method) => method.Name.StartsWith('<') && method.Name.Contains(">g__", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Gets the local variable or field an instruction loads or stores, if it is one that does.
+    /// </summary>
+    /// <param name="method">The method the instruction is in.</param>
+    /// <param name="instruction">The instruction.</param>
+    /// <param name="store"><see langword="true"/> to match stores; <see langword="false"/> to match loads.</param>
+    /// <returns>A description of the slot, or <see langword="null"/>.</returns>
+    public static string? Slot(MethodBase method, Instruction instruction, bool store)
+    {
+        OpCode o = instruction.OpCode;
+        if (store)
+        {
+            if (o == OpCodes.Stloc_0) { return "loc0"; }
+            if (o == OpCodes.Stloc_1) { return "loc1"; }
+            if (o == OpCodes.Stloc_2) { return "loc2"; }
+            if (o == OpCodes.Stloc_3) { return "loc3"; }
+            if (o == OpCodes.Stloc_S || o == OpCodes.Stloc) { return $"loc{instruction.Operand}"; }
+            if (o == OpCodes.Stfld) { return ResolveField(method, instruction.Operand) is FieldInfo f ? $"fld:{f.DeclaringType!.FullName}.{f.Name}" : null; }
+        }
+        else
+        {
+            if (o == OpCodes.Ldloc_0) { return "loc0"; }
+            if (o == OpCodes.Ldloc_1) { return "loc1"; }
+            if (o == OpCodes.Ldloc_2) { return "loc2"; }
+            if (o == OpCodes.Ldloc_3) { return "loc3"; }
+            if (o == OpCodes.Ldloc_S || o == OpCodes.Ldloc) { return $"loc{instruction.Operand}"; }
+            if (o == OpCodes.Ldfld) { return ResolveField(method, instruction.Operand) is FieldInfo f ? $"fld:{f.DeclaringType!.FullName}.{f.Name}" : null; }
+        }
+
+        return null;
+    }
+
 
     private static IEnumerable<string> FieldStrings(FieldInfo field)
     {
@@ -247,7 +345,7 @@ internal static class ClientIl
         }
     }
 
-    private static MethodBase? ResolveMethod(MethodBase method, int token)
+    public static MethodBase? ResolveMethod(MethodBase method, int token)
     {
         try
         {
@@ -259,7 +357,7 @@ internal static class ClientIl
         }
     }
 
-    private static FieldInfo? ResolveField(MethodBase method, int token)
+    public static FieldInfo? ResolveField(MethodBase method, int token)
     {
         try
         {

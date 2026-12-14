@@ -50,18 +50,6 @@ public class Timeslips
     }
 
     /// <summary>
-    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
-    private void SetCache<T>(string key, T value, CancellationToken generation)
-    {
-        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
     /// Creates a new timeslip in FreeAgent.
     /// </summary>
     /// <param name="timeslip">The <see cref="Timeslip"/> object containing the timeslip details to create.</param>
@@ -170,7 +158,7 @@ public class Timeslips
             throw new InvalidOperationException($"Timeslip {id} not found");
         }
 
-        this.SetCache(cacheKey, item, generation);
+        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -270,7 +258,7 @@ public class Timeslips
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
-            this.SetCache(cacheKey, results, generation);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];

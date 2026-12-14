@@ -640,6 +640,59 @@ public class CacheGenerationTests
     }
 
     [TestMethod]
+    public void CacheDependencies_AreTheReviewedLinks()
+    {
+        // Arrange: written out by hand, so removing or adding a link in CacheDependencies fails here until
+        // the change is reviewed. "L" stands for every ledger-derived class.
+        const string L = "L";
+        Dictionary<string, string[]> expected = new()
+        {
+            [nameof(Attachments)] = [nameof(Expenses), nameof(Bills), nameof(BankTransactionExplanations)],
+            [nameof(BankAccounts)] = [nameof(BankTransactions), L],
+            [nameof(BankStatementUploads)] = [nameof(BankTransactions), nameof(BankAccounts), nameof(BankTransactionExplanations), L],
+            [nameof(BankTransactionExplanations)] = [nameof(BankTransactions), nameof(Invoices), nameof(Bills), nameof(Contacts), L],
+            [nameof(BankTransactions)] = [nameof(BankAccounts), nameof(BankTransactionExplanations), L],
+            [nameof(Bills)] = [nameof(Contacts), L],
+            [nameof(Categories)] = [L],
+            [nameof(Contacts)] = [nameof(Projects), nameof(AgedDebtorsAndCreditors), nameof(Estimates)],
+            [nameof(CreditNoteReconciliations)] = [nameof(CreditNotes), nameof(Invoices), nameof(Contacts), L],
+            [nameof(CreditNotes)] = [nameof(Contacts), L],
+            [nameof(EstimateItems)] = [nameof(Estimates)],
+            [nameof(Estimates)] = [nameof(Invoices), nameof(Contacts), L],
+            [nameof(Expenses)] = [nameof(Mileages), L],
+            [nameof(Invoices)] = [nameof(CreditNotes), nameof(Timeslips), nameof(Expenses), nameof(Mileages), nameof(Estimates), nameof(Contacts), L],
+            [nameof(JournalSets)] = [L],
+            [nameof(Mileages)] = [nameof(Expenses), L],
+            [nameof(OpeningBalances)] = [L],
+            [nameof(Payroll)] = [L],
+            [nameof(Projects)] = [nameof(Tasks), nameof(Timeslips), nameof(Estimates), nameof(Contacts)],
+            [nameof(SalesTaxPeriods)] = [L],
+            [nameof(Tasks)] = [nameof(Projects)],
+            [nameof(Timeslips)] = [nameof(Projects)],
+            [nameof(Users)] = [nameof(Projects)],
+        };
+        string[] ledgerDerived =
+        [
+            nameof(AgedDebtorsAndCreditors), nameof(BalanceSheetReports), nameof(CashFlowReports), nameof(ProfitAndLossReports),
+            nameof(TrialBalances), nameof(Transactions), nameof(VatReturns), nameof(CorporationTaxReturns),
+            nameof(FinalAccountsReports), nameof(SelfAssessmentReturns), nameof(CapitalAssets), nameof(HirePurchases), nameof(StockItems),
+        ];
+
+        // Act
+        Dictionary<string, string> actual = ClientIl.ResourceTypes
+            .Where(t => CacheDependencies.AlsoInvalidatedBy(t).Count > 0)
+            .ToDictionary(t => t.Name, t => string.Join(", ", CacheDependencies.AlsoInvalidatedBy(t).Select(d => d.Name).Order()));
+
+        // Assert
+        actual.Keys.Order().ShouldBe(expected.Keys.Order());
+        foreach ((string writer, string[] dependents) in expected)
+        {
+            string expectedDependents = string.Join(", ", dependents.SelectMany(d => d == L ? ledgerDerived : [d]).Distinct().Order());
+            actual[writer].ShouldBe(expectedDependents, $"{writer} invalidates");
+        }
+    }
+
+    [TestMethod]
     [DynamicData(nameof(DependencyLinks))]
     public async Task Write_ExpiresTheClassesItChanges(string writerName, string dependentName)
     {
