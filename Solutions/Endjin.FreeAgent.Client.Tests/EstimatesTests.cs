@@ -891,6 +891,30 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenGetRequest();
     }
 
+    [TestMethod]
+    public async Task GetAllAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.estimates.GetAllAsync(cancellationToken: cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.estimates.UpdateAsync("123", new Estimate { Reference = "EST-001" }, cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
     [TestCleanup]
     public void Cleanup()
     {

@@ -702,4 +702,28 @@ public class ProjectsTests
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/projects?sort=-updated_at");
     }
+
+    [TestMethod]
+    public async Task GetByIdAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.projects.GetByIdAsync("123", cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.projects.DeleteAsync("123", cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }

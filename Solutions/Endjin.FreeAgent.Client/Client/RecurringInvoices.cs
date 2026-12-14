@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -49,15 +50,16 @@ public class RecurringInvoices
     /// Retrieves recurring invoices from FreeAgent filtered by view.
     /// </summary>
     /// <param name="view">The view filter to apply. Valid values are "active", "draft", or "inactive". Defaults to "active".</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="RecurringInvoice"/> objects matching the specified view.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?view={view} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string view = "active")
+    public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string view = "active", CancellationToken cancellationToken = default)
     {
         string cacheKey = $"recurring_invoices_{view}";
 
@@ -66,12 +68,9 @@ public class RecurringInvoices
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={view}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={view}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
@@ -84,16 +83,17 @@ public class RecurringInvoices
     /// Retrieves recurring invoices for a specific contact from FreeAgent.
     /// </summary>
     /// <param name="contactUri">The URI of the contact to filter recurring invoices by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="RecurringInvoice"/> objects for the specified contact.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="contactUri"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?contact={contactUri} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<RecurringInvoice>> GetAllByContactAsync(Uri contactUri)
+    public async Task<IEnumerable<RecurringInvoice>> GetAllByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(contactUri);
 
@@ -104,12 +104,9 @@ public class RecurringInvoices
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
@@ -122,17 +119,18 @@ public class RecurringInvoices
     /// Retrieves a specific recurring invoice by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the recurring invoice to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="RecurringInvoice"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no recurring invoice with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<RecurringInvoice> GetByIdAsync(string id)
+    public async Task<RecurringInvoice> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -143,12 +141,9 @@ public class RecurringInvoices
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}/{id}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        RecurringInvoiceRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoiceRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        RecurringInvoiceRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         RecurringInvoice? invoice = root?.RecurringInvoice;
 
