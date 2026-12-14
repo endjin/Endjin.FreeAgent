@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -43,28 +44,26 @@ public class EstimateItems
     /// Creates a new estimate line item in FreeAgent.
     /// </summary>
     /// <param name="item">The <see cref="EstimateItem"/> object containing the line item details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="EstimateItem"/> object with server-assigned values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/estimate_items to create a new line item.
     /// The item must be associated with an existing estimate.
     /// </remarks>
-    public async Task<EstimateItem> CreateAsync(EstimateItem item)
+    public async Task<EstimateItem> CreateAsync(EstimateItem item, CancellationToken cancellationToken = default)
     {
         EstimateItemRoot root = new() { EstimateItem = item };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, EstimateItemsEndPoint),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.EstimateItem ?? throw new InvalidOperationException("Failed to deserialize estimate item response.");
     }
@@ -74,27 +73,25 @@ public class EstimateItems
     /// </summary>
     /// <param name="id">The unique identifier of the estimate item to update.</param>
     /// <param name="item">The <see cref="EstimateItem"/> object containing the updated line item details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="EstimateItem"/> object as returned by the API.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimate_items/{id} to update the line item.
     /// </remarks>
-    public async Task<EstimateItem> UpdateAsync(string id, EstimateItem item)
+    public async Task<EstimateItem> UpdateAsync(string id, EstimateItem item, CancellationToken cancellationToken = default)
     {
         EstimateItemRoot root = new() { EstimateItem = item };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.EstimateItem ?? throw new InvalidOperationException("Failed to deserialize estimate item response.");
     }
@@ -103,17 +100,16 @@ public class EstimateItems
     /// Deletes an estimate line item from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the estimate item to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/estimate_items/{id} to delete the line item.
     /// The parent estimate must be in draft status.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
     }
 }

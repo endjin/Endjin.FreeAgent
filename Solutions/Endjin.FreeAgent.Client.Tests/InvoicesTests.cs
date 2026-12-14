@@ -880,6 +880,52 @@ public class InvoicesTests
         this.messageHandler.CallCount.ShouldBe(3);
     }
 
+    [TestMethod]
+    public async Task GetByIdAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.invoices.GetByIdAsync("456", cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_CancelledToken_ThrowsOperationCanceledWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() => this.invoices.CreateAsync(new Invoice { Reference = "INV-001" }, cts.Token));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_UnprocessableEntity_ThrowsFreeAgentApiExceptionWithErrors()
+    {
+        // Arrange
+        const string Body = """{"errors":[{"message":"Contact can't be blank"},{"message":"Dated on is invalid"}]}""";
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(Body, Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.invoices.CreateAsync(new Invoice { Reference = "INV-001" }));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        exception.Errors.ShouldBe(["Contact can't be blank", "Dated on is invalid"]);
+        exception.ResponseBody.ShouldBe(Body);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.ShouldHaveBeenPostRequest();
+    }
+
     [TestCleanup]
     public void TestCleanup()
     {
