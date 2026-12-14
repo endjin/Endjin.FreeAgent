@@ -355,6 +355,48 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task RefreshAccessTokenAsync_HttpClientTimesOut_ThrowsTokenRefreshExceptionWithInnerException()
+    {
+        // Arrange: the token endpoint never answers, so the HttpClient's own timeout ends the request
+        CancellingHttpMessageHandler neverResponding = new(() => { });
+        HttpClient httpClient = new(neverResponding, true) { Timeout = TimeSpan.FromMilliseconds(200) };
+        OAuth2Options options = new OAuth2OptionsBuilder().WithRefreshToken("refresh-1").Build();
+        OAuth2Service service = new(options, httpClient, this.cache, Substitute.For<ILogger<OAuth2Service>>());
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync(cancellationToken: cancellation.Token));
+
+        // Assert
+        cancellation.IsCancellationRequested.ShouldBeFalse();
+        exception.StatusCode.ShouldBeNull();
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+        OperationCanceledException inner = exception.InnerException.ShouldBeAssignableTo<OperationCanceledException>()!;
+        inner.InnerException.ShouldBeOfType<TimeoutException>();
+        exception.Message.ShouldNotContain("refresh-1");
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_CallerCancels_ThrowsOperationCanceled()
+    {
+        // Arrange: the caller cancels while the token endpoint request is in flight
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
+        CancellingHttpMessageHandler cancellingHandler = new(cancellation.Cancel);
+        OAuth2Options options = new OAuth2OptionsBuilder().WithRefreshToken("refresh-1").Build();
+        OAuth2Service service = new(options, new HttpClient(cancellingHandler, true), this.cache, Substitute.For<ILogger<OAuth2Service>>());
+
+        // Act
+        Exception exception = await Should.ThrowAsync<Exception>(
+            () => service.RefreshAccessTokenAsync(cancellationToken: cancellation.Token));
+
+        // Assert
+        exception.ShouldBeAssignableTo<OperationCanceledException>();
+        exception.ShouldNotBeAssignableTo<FreeAgentTokenRefreshException>();
+        cancellingHandler.CallCount.ShouldBe(1);
+    }
+
+    [TestMethod]
     public async Task RefreshAccessTokenAsync_TransportFails_ThrowsTokenRefreshExceptionWithoutStatusCode()
     {
         // Arrange

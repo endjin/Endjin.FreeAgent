@@ -106,9 +106,14 @@ public class OAuth2Service : IOAuth2Service
     /// the callback propagate to the caller.
     /// </remarks>
     /// <exception cref="FreeAgentTokenRefreshException">
-    /// Thrown when the token endpoint returns an error or cannot be reached. Its
+    /// Thrown when the token endpoint returns an error, cannot be reached, or does not answer before the
+    /// <see cref="HttpClient.Timeout"/> expires. Its
     /// <see cref="FreeAgentTokenRefreshException.IsRefreshTokenRejected"/> property tells whether the token
-    /// endpoint rejected the refresh token.
+    /// endpoint rejected the refresh token; it is <see langword="false"/> for a network failure or a timeout,
+    /// which have no <see cref="FreeAgentTokenRefreshException.StatusCode"/>.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">
+    /// Thrown when <paramref name="cancellationToken"/> is cancelled.
     /// </exception>
     public Task<string> RefreshAccessTokenAsync(string? refreshToken = null, CancellationToken cancellationToken = default)
     {
@@ -180,9 +185,25 @@ public class OAuth2Service : IOAuth2Service
 
             string tokenToUse = refreshToken ?? options.RefreshToken ?? throw new InvalidOperationException("RefreshToken is required for token refresh");
 
-            TokenResponse tokenResponse = await tokenClient.RequestRefreshTokenAsync(
-                tokenToUse,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+            TokenResponse tokenResponse;
+            try
+            {
+                tokenResponse = await tokenClient.RequestRefreshTokenAsync(
+                    tokenToUse,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Duende rethrows cancellations, so the HttpClient's own timeout arrives here. The caller did not
+                // cancel, so report it as a failed refresh that did not get a response, not as a cancellation.
+                this.logger.LogError(ex, "Token refresh failed: the request to the token endpoint timed out or was cancelled");
+                throw new FreeAgentTokenRefreshException(
+                    $"Failed to refresh token: {ex.Message}",
+                    ex.Message,
+                    null,
+                    null,
+                    ex);
+            }
 
             if (tokenResponse.IsError)
             {
