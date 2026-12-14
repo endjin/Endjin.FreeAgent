@@ -476,4 +476,73 @@ public class SalesTaxPeriodsTests
         this.messageHandler.ShouldHaveBeenPostRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/sales_tax_periods");
     }
+
+    [TestMethod]
+    public async Task GetAllAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.salesTaxPeriods.GetAllAsync(cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        SalesTaxPeriod periodToCreate = new()
+        {
+            SalesTaxName = "VAT",
+            SalesTaxRegistrationStatus = SalesTaxRegistrationStatus.Registered,
+            SalesTaxIsValueAdded = true,
+            EffectiveDate = new DateOnly(2024, 1, 1),
+        };
+
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.salesTaxPeriods.CreateAsync(periodToCreate, cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithValidationErrors_ThrowsFreeAgentApiExceptionWithErrors()
+    {
+        // Arrange
+        SalesTaxPeriod periodToCreate = new()
+        {
+            SalesTaxName = "VAT",
+            SalesTaxRegistrationStatus = SalesTaxRegistrationStatus.Registered,
+            SalesTaxIsValueAdded = true,
+            EffectiveDate = new DateOnly(2024, 1, 1),
+        };
+
+        const string errorBody = "{\"errors\":[{\"message\":\"Effective date overlaps an existing period\"}]}";
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+        {
+            Content = new StringContent(errorBody, Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            async () => await this.salesTaxPeriods.CreateAsync(periodToCreate));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        exception.Errors.ShouldBe(["Effective date overlaps an existing period"]);
+        exception.ResponseBody.ShouldBe(errorBody);
+        exception.Method.ShouldBe(HttpMethod.Post);
+
+        // Mock Verification
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.ShouldHaveBeenPostRequest();
+    }
 }

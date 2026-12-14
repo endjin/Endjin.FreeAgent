@@ -108,4 +108,37 @@ public class OpeningBalancesTests
         this.messageHandler.ShouldHaveBeenPutRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/opening_balances");
     }
+
+    [TestMethod]
+    public async Task GetAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.openingBalances.GetAsync(cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        OpeningBalance openingBalance = new()
+        {
+            Url = new Uri("https://api.freeagent.com/v2/opening_balances"),
+        };
+
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.openingBalances.UpdateAsync(openingBalance, cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }

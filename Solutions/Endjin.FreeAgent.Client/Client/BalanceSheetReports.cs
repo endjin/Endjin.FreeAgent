@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -47,11 +48,12 @@ public class BalanceSheetReports
     /// When specified, returns values for the annual accounting period containing that date, up to the specified date.
     /// If null, returns current date values from the ongoing period start.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BalanceSheet"/> object with assets, liabilities, and equity data.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -65,10 +67,8 @@ public class BalanceSheetReports
     /// All monetary values are returned as integers rounded to the nearest whole number.
     /// </para>
     /// </remarks>
-    public async Task<BalanceSheet> GetAsync(DateOnly? asAtDate = null)
+    public async Task<BalanceSheet> GetAsync(DateOnly? asAtDate = null, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = "/v2/accounting/balance_sheet";
         if (asAtDate.HasValue)
         {
@@ -82,10 +82,9 @@ public class BalanceSheetReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         BalanceSheet? balanceSheet = (root?.BalanceSheet) ?? throw new InvalidOperationException("Failed to retrieve balance sheet");
 
         this.cache.Set(cacheKey, balanceSheet, TimeSpan.FromMinutes(30));
@@ -96,11 +95,12 @@ public class BalanceSheetReports
     /// <summary>
     /// Retrieves the opening balances for the balance sheet from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BalanceSheet"/> object with opening balance data.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -111,10 +111,8 @@ public class BalanceSheetReports
     /// <c>accounting_period_start_date</c> and <c>as_at_date</c> fields that are present in regular balance sheets.
     /// </para>
     /// </remarks>
-    public async Task<BalanceSheet> GetOpeningBalancesAsync()
+    public async Task<BalanceSheet> GetOpeningBalancesAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = "/v2/accounting/balance_sheet/opening_balances";
         string cacheKey = "balance_sheet_opening_balances";
 
@@ -123,10 +121,9 @@ public class BalanceSheetReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BalanceSheetRoot? root = await response.Content.ReadFromJsonAsync<BalanceSheetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         BalanceSheet? balanceSheet = (root?.BalanceSheet) ?? throw new InvalidOperationException("Failed to retrieve opening balances");
 
         this.cache.Set(cacheKey, balanceSheet, TimeSpan.FromMinutes(30));

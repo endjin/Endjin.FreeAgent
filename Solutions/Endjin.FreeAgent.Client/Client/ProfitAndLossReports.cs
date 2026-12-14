@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -48,11 +49,12 @@ public class ProfitAndLossReports
     /// </summary>
     /// <param name="fromDate">The start date of the reporting period.</param>
     /// <param name="toDate">The end date of the reporting period.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="ProfitAndLoss"/> summary with income, expenses, and profit data for the period.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -64,10 +66,8 @@ public class ProfitAndLossReports
     /// a single accounting year.
     /// </para>
     /// </remarks>
-    public async Task<ProfitAndLoss> GetAsync(DateOnly fromDate, DateOnly toDate)
+    public async Task<ProfitAndLoss> GetAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = $"/v2/accounting/profit_and_loss/summary?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
         string cacheKey = $"profit_loss_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
 
@@ -76,10 +76,9 @@ public class ProfitAndLossReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         ProfitAndLoss? profitAndLoss = root?.ProfitAndLoss;
 
@@ -99,12 +98,13 @@ public class ProfitAndLossReports
     /// <param name="accountingPeriod">
     /// The accounting period in the format "YYYY/YY" (e.g., "2022/23" for the fiscal year 2022-2023).
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="ProfitAndLoss"/> summary with income, expenses, and profit data for the period.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="accountingPeriod"/> is null or empty.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -116,14 +116,12 @@ public class ProfitAndLossReports
     /// the accounting year starting in 2022 and ending in 2023).
     /// </para>
     /// </remarks>
-    public async Task<ProfitAndLoss> GetByAccountingPeriodAsync(string accountingPeriod)
+    public async Task<ProfitAndLoss> GetByAccountingPeriodAsync(string accountingPeriod, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(accountingPeriod))
         {
             throw new ArgumentException("Accounting period cannot be null or empty", nameof(accountingPeriod));
         }
-
-        await this.client.InitializeAndAuthorizeAsync();
 
         string url = $"/v2/accounting/profit_and_loss/summary?accounting_period={Uri.EscapeDataString(accountingPeriod)}";
         string cacheKey = $"profit_loss_period_{accountingPeriod}";
@@ -133,10 +131,9 @@ public class ProfitAndLossReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         ProfitAndLoss? profitAndLoss = root?.ProfitAndLoss;
 
@@ -153,11 +150,12 @@ public class ProfitAndLossReports
     /// <summary>
     /// Retrieves the profit and loss summary report for the current accounting year to date from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="ProfitAndLoss"/> summary with income, expenses, and profit data for the current year to date.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -165,10 +163,8 @@ public class ProfitAndLossReports
     /// which returns the current accounting year to date. The result is cached for 30 minutes.
     /// </para>
     /// </remarks>
-    public async Task<ProfitAndLoss> GetCurrentYearToDateAsync()
+    public async Task<ProfitAndLoss> GetCurrentYearToDateAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = "/v2/accounting/profit_and_loss/summary";
         string cacheKey = "profit_loss_current_ytd";
 
@@ -177,10 +173,9 @@ public class ProfitAndLossReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ProfitAndLossRoot? root = await response.Content.ReadFromJsonAsync<ProfitAndLossRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         ProfitAndLoss? profitAndLoss = root?.ProfitAndLoss;
 
