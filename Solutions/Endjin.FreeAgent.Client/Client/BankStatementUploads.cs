@@ -64,7 +64,8 @@ public class BankStatementUploads
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementData"/> is null, empty, or whitespace, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method posts the statement to the FreeAgent API endpoint /v2/bank_transactions/statement.
     /// The statement data should be base64-encoded before passing it to this method. After a successful
@@ -118,7 +119,8 @@ public class BankStatementUploads
     /// <exception cref="FileNotFoundException">Thrown when the file specified by <paramref name="filePath"/> does not exist.</exception>
     /// <exception cref="ArgumentException">Thrown when the file does not have a supported extension (.ofx, .qif, or .csv).</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method reads the file content, converts it to a base64-encoded string, and calls
     /// <see cref="UploadStatementAsync"/> to perform the upload. The file type is automatically
@@ -153,7 +155,8 @@ public class BankStatementUploads
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementBytes"/> is null or empty, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method converts the byte array to a base64-encoded string and calls
     /// <see cref="UploadStatementAsync"/> to perform the upload. This is useful when you have
@@ -180,7 +183,8 @@ public class BankStatementUploads
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementStream"/> is null or not readable, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method reads the stream into memory, converts it to a byte array, and calls
     /// <see cref="UploadStatementFromBytesAsync"/> to perform the upload. This is useful when
@@ -209,7 +213,8 @@ public class BankStatementUploads
     /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="csvContent"/> is null, empty, or whitespace.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
-    /// <exception cref="FreeAgentApiException">Thrown when the HTTP request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This convenience method is specifically for CSV format statements. It converts the string
     /// content to UTF-8 bytes, encodes it as base64, and calls <see cref="UploadStatementAsync"/>
