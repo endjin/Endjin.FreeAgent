@@ -55,13 +55,47 @@ public partial class InteractiveLoginHelper
     }
 
     /// <summary>
+    /// Gets or sets a callback that receives messages for the user during <see cref="LoginAsync"/>.
+    /// </summary>
+    /// <value>
+    /// A callback that receives each message, or <see langword="null"/> (the default) to only log the messages.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// The messages tell the user what is happening during the login, and include the authorization URL
+    /// to open if the browser does not open by itself. A console application can set this to a method
+    /// that writes each message to standard output.
+    /// </para>
+    /// <para>
+    /// This helper never writes to the console itself, so it is safe to use in hosts that use standard
+    /// output for other purposes, such as MCP servers that communicate over stdio.
+    /// </para>
+    /// </remarks>
+    public Action<string>? UserMessage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the action that opens the authorization URL in a browser. Tests replace it so that no
+    /// browser is opened.
+    /// </summary>
+    internal Action<string> BrowserLauncher { get; set; } = OpenBrowser;
+
+    /// <summary>
     /// Performs an interactive login flow to retrieve access and refresh tokens.
     /// This method will:
     /// 1. Start a local HTTP listener on the specified port
     /// 2. Open the browser to the FreeAgent authorization page
-    /// 3. Wait for the callback with the authorization code
+    /// 3. Wait for the callback with the authorization code, and check that it returns the same
+    ///    <c>state</c> value that was sent in the authorization URL
     /// 4. Exchange the code for access and refresh tokens
     /// </summary>
+    /// <remarks>
+    /// This method does not write to the console. Set <see cref="UserMessage"/> to show progress
+    /// messages and the authorization URL to the user.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the listener cannot start, when the callback has a missing or wrong <c>state</c> value
+    /// or reports an error, or when the token exchange fails.
+    /// </exception>
     /// <param name="redirectPort">The local port to listen on for the OAuth callback. Default is 5000.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="InteractiveLoginResult"/> containing the access token, refresh token, and expiration information.</returns>
@@ -82,8 +116,11 @@ public partial class InteractiveLoginHelper
             this.logger.LogDebug("Generated PKCE code verifier and challenge");
         }
 
+        // Generate the state value that ties the callback to this login attempt (CSRF protection)
+        string state = CryptoRandom.CreateUniqueId(32);
+
         // Build the authorization URL
-        string authorizationUrl = this.BuildAuthorizationUrl(redirectUri, codeChallenge);
+        string authorizationUrl = this.BuildAuthorizationUrl(redirectUri, codeChallenge, state);
 
         this.LogStartingLogin(redirectPort);
         this.LogAuthorizationUrl(authorizationUrl);
@@ -107,18 +144,19 @@ public partial class InteractiveLoginHelper
         // Open the browser to the authorization URL
         try
         {
-            OpenBrowser(authorizationUrl);
+            this.BrowserLauncher(authorizationUrl);
             this.logger.LogInformation("Browser opened to authorization URL");
+            this.UserMessage?.Invoke($"If your browser does not open, navigate to: {authorizationUrl}");
         }
         catch (Exception ex)
         {
             this.LogBrowserOpenFailed(ex, authorizationUrl);
-            Console.WriteLine($"\nPlease open your browser and navigate to:\n{authorizationUrl}\n");
+            this.UserMessage?.Invoke($"Please open your browser and navigate to: {authorizationUrl}");
         }
 
         // Wait for the callback
         this.logger.LogInformation("Waiting for authorization callback...");
-        Console.WriteLine("\nWaiting for authorization callback from FreeAgent...");
+        this.UserMessage?.Invoke("Waiting for authorization callback from FreeAgent...");
 
         HttpListenerContext context;
         try
@@ -134,6 +172,7 @@ public partial class InteractiveLoginHelper
         // Extract the authorization code from the callback
         string? code = null;
         string? error = null;
+        string? returnedState = null;
 
         try
         {
@@ -143,11 +182,23 @@ public partial class InteractiveLoginHelper
                 NameValueCollection queryParams = HttpUtility.ParseQueryString(query);
                 code = queryParams["code"];
                 error = queryParams["error"];
+                returnedState = queryParams["state"];
             }
         }
         catch (Exception ex)
         {
             this.logger.LogError(ex, "Failed to parse callback URL");
+        }
+
+        // Check the state before anything else, so that a callback this login did not start is never exchanged
+        if (!IsExpectedState(state, returnedState))
+        {
+            await SendCallbackResponseAsync(context.Response, null, "invalid_state").ConfigureAwait(false);
+
+            this.logger.LogError("The authorization callback did not include the expected state value");
+            throw new InvalidOperationException(
+                "Authorization failed: the callback did not include the expected state value. " +
+                "The callback may not have come from the login that this application started.");
         }
 
         // Send response to browser
@@ -167,7 +218,7 @@ public partial class InteractiveLoginHelper
         }
 
         this.logger.LogInformation("Received authorization code, exchanging for tokens");
-        Console.WriteLine("\nAuthorization successful! Exchanging code for tokens...");
+        this.UserMessage?.Invoke("Authorization successful! Exchanging code for tokens...");
 
         // Exchange the authorization code for tokens
         TokenResponse tokenResponse = await this.ExchangeCodeForTokensAsync(code, redirectUri, codeVerifier, cancellationToken).ConfigureAwait(false);
@@ -180,7 +231,7 @@ public partial class InteractiveLoginHelper
         }
 
         this.logger.LogInformation("Token exchange successful");
-        Console.WriteLine("Login successful! Tokens retrieved.\n");
+        this.UserMessage?.Invoke("Login successful! Tokens retrieved.");
 
         // Calculate expiration time
         DateTime expiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn > 0 ? tokenResponse.ExpiresIn : 3600);
@@ -195,13 +246,14 @@ public partial class InteractiveLoginHelper
         };
     }
 
-    private string BuildAuthorizationUrl(string redirectUri, string? codeChallenge)
+    private string BuildAuthorizationUrl(string redirectUri, string? codeChallenge, string state)
     {
         Dictionary<string, string> queryParams = new()
         {
             { "response_type", "code" },
             { "client_id", this.options.ClientId },
-            { "redirect_uri", redirectUri }
+            { "redirect_uri", redirectUri },
+            { "state", state }
         };
 
         if (!string.IsNullOrEmpty(this.options.Scope))
@@ -239,6 +291,19 @@ public partial class InteractiveLoginHelper
             redirectUri,
             codeVerifier: codeVerifier,
             cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool IsExpectedState(string expectedState, string? returnedState)
+    {
+        if (returnedState is null)
+        {
+            return false;
+        }
+
+        // Compare in constant time, so that the comparison does not reveal how much of the value matched
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(expectedState),
+            Encoding.UTF8.GetBytes(returnedState));
     }
 
     private static string GenerateCodeChallenge(string codeVerifier)
