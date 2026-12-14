@@ -349,10 +349,8 @@ public class CacheGenerationTests
             }
         }))];
 
-        await window.RunAsync(TimeSpan.FromMilliseconds(500), static () => true);
-
         // Assert
-        await Should.NotThrowAsync(() => Task.WhenAll([invalidator, .. readers]));
+        await Should.NotThrowAsync(() => window.RunAsync(TimeSpan.FromMilliseconds(500), static () => true, [invalidator, .. readers]));
     }
 
     [TestMethod]
@@ -417,8 +415,7 @@ public class CacheGenerationTests
         }))];
 
         // Act
-        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 1000 && Volatile.Read(ref serverVersion) > 10);
-        await Task.WhenAll([.. writers, .. readers]);
+        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 1000 && Volatile.Read(ref serverVersion) > 10, [.. writers, .. readers]);
 
         // Assert
         Console.WriteLine($"readersShareKeys={readersShareKeys} reads={reads} writes={serverVersion} violations={violations}");
@@ -488,8 +485,7 @@ public class CacheGenerationTests
         }))];
 
         // Act
-        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 100 && Volatile.Read(ref serverVersion) > 10);
-        await Task.WhenAll([writer, .. readers]);
+        await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 100 && Volatile.Read(ref serverVersion) > 10, [writer, .. readers]);
         int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!);
 
         // Assert
@@ -497,6 +493,42 @@ public class CacheGenerationTests
         finalRead.ShouldBe(Volatile.Read(ref serverVersion), "No stale entry should outlive the writes.");
         reads.ShouldBeGreaterThan(100);
         violations.ShouldBe(0);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task StressWindow_ALoopThrows_FailsWithoutWaitingForTheTimeToRunOut(bool throwsAfterStarting)
+    {
+        // Arrange: one loop throws, whether or not it has signalled that it started; another runs until stopped.
+        using StressWindow window = new(loops: 2);
+        Task failing = Task.Run(() =>
+        {
+            if (throwsAfterStarting)
+            {
+                window.Started();
+            }
+
+            throw new InvalidOperationException("The loop failed.");
+        });
+        Task running = Task.Run(async () =>
+        {
+            window.Started();
+            while (window.Running)
+            {
+                await Task.Yield();
+            }
+        });
+        System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        InvalidOperationException thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => window.RunAsync(TimeSpan.FromMinutes(10), static () => false, [failing, running]));
+
+        // Assert
+        thrown.Message.ShouldBe("The loop failed.");
+        elapsed.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+        running.IsCompleted.ShouldBeTrue();
     }
 
     [TestMethod]
