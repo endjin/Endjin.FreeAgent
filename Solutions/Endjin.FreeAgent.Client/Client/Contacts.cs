@@ -88,8 +88,8 @@ public class Contacts
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/contacts to create a new contact. The cache is not updated as
-    /// only aggregate queries are cached.
+    /// This method calls POST /v2/contacts to create a new contact. All cached contact queries are
+    /// invalidated after a successful create, so a list read afterwards includes the new contact.
     /// </remarks>
     public async Task<Contact> CreateAsync(Contact contact, CancellationToken cancellationToken = default)
     {
@@ -101,6 +101,9 @@ public class Contacts
             cancellationToken).ConfigureAwait(false);
 
         ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        // Invalidate all contact-related caches since the new contact may appear in various cached queries
+        this.InvalidateAllContactsCaches();
 
         return result?.Contact ?? throw new InvalidOperationException("Failed to deserialize contact response.");
     }

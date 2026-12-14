@@ -61,8 +61,9 @@ public class Categories
     /// </remarks>
     public async Task<IEnumerable<Category>> GetAllAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
     {
-        string cacheKey = $"{CategoriesEndPoint}?sub_accounts={includeSubAccounts}";
+        // The cache key is the endpoint, which is what CreateAsync, UpdateAsync and DeleteAsync remove.
         string endpoint = includeSubAccounts ? $"{CategoriesEndPoint}?sub_accounts=true" : CategoriesEndPoint;
+        string cacheKey = endpoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Category>? results))
         {

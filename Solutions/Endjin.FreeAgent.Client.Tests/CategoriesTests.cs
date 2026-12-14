@@ -482,4 +482,66 @@ public class CategoriesTests
             RetryStrategyFactory = () => new Count(1),
         };
     }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CreateAsync_AfterListWasCached_NextListIsFetchedAgain(bool includeSubAccounts)
+    {
+        // Arrange
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+        await this.categories.GetAllAsync(includeSubAccounts);
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":{\"nominal_code\":\"250\",\"description\":\"New\"}}");
+        await this.categories.CreateAsync(new CategoryCreateRequest
+        {
+            NominalCode = "250",
+            Description = "New",
+            CategoryGroup = CategoryGroupType.AdminExpenses,
+        });
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[{\"nominal_code\":\"250\",\"description\":\"New\"}],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+
+        // Act
+        IEnumerable<Category> result = await this.categories.GetAllAsync(includeSubAccounts);
+
+        // Assert
+        result.Select(x => x.NominalCode).ShouldBe(["250"]);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+        await this.categories.GetAllAsync();
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":{\"nominal_code\":\"250\",\"description\":\"Renamed\"}}");
+        await this.categories.UpdateAsync("250", new CategoryUpdateRequest { Description = "Renamed" });
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+        await this.categories.GetAllAsync();
+
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+        await this.categories.GetAllAsync();
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":{\"nominal_code\":\"250\",\"description\":\"Gone\"}}");
+        await this.categories.DeleteAsync("250");
+
+        this.messageHandler.Response = CategoryJson("{\"admin_expenses_categories\":[],\"cost_of_sales_categories\":[],\"income_categories\":[],\"general_categories\":[]}");
+        await this.categories.GetAllAsync();
+
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    private static HttpResponseMessage CategoryJson(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
 }

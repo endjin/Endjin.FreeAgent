@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -23,6 +24,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving timeslips for projects or users.
+/// Every successful write (create, batch create, update, delete, and starting or stopping a timer)
+/// invalidates all cached timeslip queries.
 /// </para>
 /// </remarks>
 /// <seealso cref="Timeslip"/>
@@ -35,6 +38,7 @@ public class Timeslips
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
+    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Timeslips"/> class.
@@ -46,6 +50,34 @@ public class Timeslips
         this.freeAgentClient = client;
         this.cache = cache;
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+    }
+
+    /// <summary>
+    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// </summary>
+    /// <typeparam name="T">The type of the value to cache.</typeparam>
+    /// <param name="key">The cache key.</param>
+    /// <param name="value">The value to cache.</param>
+    private void SetCache<T>(string key, T value)
+    {
+        this.cache.Set(key, value, this.cacheEntryOptions);
+        this.cacheKeys.TryAdd(key, 0);
+    }
+
+    /// <summary>
+    /// Invalidates all timeslip-related cache entries.
+    /// </summary>
+    /// <remarks>
+    /// This method removes every cached entry this instance has added (individual timeslips and
+    /// filtered lists), so that queries made after a write return fresh data from the API.
+    /// </remarks>
+    private void InvalidateAllTimeslipsCaches()
+    {
+        foreach (string key in this.cacheKeys.Keys)
+        {
+            this.cache.Remove(key);
+            this.cacheKeys.TryRemove(key, out _);
+        }
     }
 
     /// <summary>
@@ -76,6 +108,8 @@ public class Timeslips
             new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -108,6 +142,8 @@ public class Timeslips
             new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
         TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
 
         return result?.Timeslips ?? throw new InvalidOperationException("Failed to deserialize timeslips response.");
     }
@@ -155,7 +191,7 @@ public class Timeslips
             throw new InvalidOperationException($"Timeslip {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, this.cacheEntryOptions);
+        this.SetCache(cacheKey, item);
 
         return item;
     }
@@ -253,7 +289,7 @@ public class Timeslips
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.SetCache(cacheKey, results);
         }
 
         return results ?? [];
@@ -337,6 +373,8 @@ public class Timeslips
 
         using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), root, cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
     }
 
     /// <summary>
@@ -361,6 +399,8 @@ public class Timeslips
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
     }
 
     /// <summary>
@@ -392,6 +432,8 @@ public class Timeslips
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -425,6 +467,8 @@ public class Timeslips
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        this.InvalidateAllTimeslipsCaches();
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
