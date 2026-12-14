@@ -252,9 +252,13 @@ public class OAuth2Service : IOAuth2Service
             ? tokenResponse.HttpStatusCode
             : null;
 
+        // For a status other than 200 or 400, Duende reports the HTTP reason phrase as the error, even when the
+        // body is an OAuth error. Prefer the OAuth error code from the body, so that it can be inspected.
+        string? error = tokenResponse.TryGet("error") ?? tokenResponse.Error;
+
         return new FreeAgentTokenRefreshException(
             $"Failed to refresh token: {tokenResponse.Error} - {tokenResponse.ErrorDescription}",
-            tokenResponse.Error,
+            error,
             tokenResponse.ErrorDescription,
             statusCode,
             tokenResponse.Exception);

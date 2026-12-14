@@ -73,8 +73,8 @@ public class FreeAgentTokenRefreshException : InvalidOperationException
     }
 
     /// <summary>
-    /// Gets the error code that the token endpoint returned, such as <c>invalid_grant</c>, or a description of
-    /// the failure when the token endpoint did not return one.
+    /// Gets the OAuth error code that the token endpoint returned, such as <c>invalid_grant</c>, or, when the
+    /// response has no OAuth error code, the HTTP reason phrase or a description of the failure.
     /// </summary>
     public string? Error { get; }
 
@@ -84,8 +84,8 @@ public class FreeAgentTokenRefreshException : InvalidOperationException
     public string? ErrorDescription { get; }
 
     /// <summary>
-    /// Gets the HTTP status code of the token endpoint's response, or <see langword="null"/> if no response was
-    /// received, for example because of a network error.
+    /// Gets the HTTP status code of the token endpoint's response, or <see langword="null"/> if no usable response
+    /// was received: for example because of a network error, a timeout, or a 400 response whose body is not JSON.
     /// </summary>
     public HttpStatusCode? StatusCode { get; }
 
@@ -93,14 +93,36 @@ public class FreeAgentTokenRefreshException : InvalidOperationException
     /// Gets a value indicating whether the token endpoint rejected the refresh token.
     /// </summary>
     /// <value>
+    /// <para>
     /// <see langword="true"/> when the token endpoint answered with a 4xx status code other than
-    /// 408 (Request Timeout) or 429 (Too Many Requests); otherwise <see langword="false"/>. When this is
-    /// <see langword="true"/>, sending the same refresh token again will not succeed, and a new login is needed.
+    /// 408 (Request Timeout) or 429 (Too Many Requests), and the OAuth error code does not show that the client
+    /// itself is misconfigured; otherwise <see langword="false"/>. When this is <see langword="true"/>, sending the
+    /// same refresh token again will not succeed, and a new login is needed.
+    /// </para>
+    /// <para>
+    /// The error codes <c>invalid_client</c>, <c>unauthorized_client</c> and <c>unsupported_grant_type</c> mean
+    /// that the client ID, the client secret or the client's permissions are wrong. A new login would fail in the
+    /// same way, so for these codes this property is <see langword="false"/>, whatever the status code.
+    /// </para>
+    /// <para>
+    /// A response whose body is not JSON, such as an HTML error page from a proxy, has no OAuth error code, so
+    /// only its status code counts. The one exception is a 400 response whose body is not JSON: it cannot be read
+    /// as an OAuth response at all, so it has no <see cref="StatusCode"/> and this property is
+    /// <see langword="false"/> for it. Any other 4xx HTML page, such as a 403, counts as a rejection.
+    /// </para>
     /// </value>
     public bool IsRefreshTokenRejected =>
-        this.StatusCode is HttpStatusCode statusCode
+        !IsClientConfigurationError(this.Error)
+        && this.StatusCode is HttpStatusCode statusCode
         && (int)statusCode >= 400
         && (int)statusCode < 500
         && statusCode != HttpStatusCode.RequestTimeout
         && statusCode != HttpStatusCode.TooManyRequests;
+
+    private static bool IsClientConfigurationError(string? error)
+    {
+        return string.Equals(error, "invalid_client", StringComparison.Ordinal)
+            || string.Equals(error, "unauthorized_client", StringComparison.Ordinal)
+            || string.Equals(error, "unsupported_grant_type", StringComparison.Ordinal);
+    }
 }

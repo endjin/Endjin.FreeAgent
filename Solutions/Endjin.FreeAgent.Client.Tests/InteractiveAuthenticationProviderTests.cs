@@ -62,6 +62,32 @@ public class InteractiveAuthenticationProviderTests
     }
 
     [TestMethod]
+    [DataRow(HttpStatusCode.Unauthorized, "invalid_client")]
+    [DataRow(HttpStatusCode.BadRequest, "unauthorized_client")]
+    [DataRow(HttpStatusCode.BadRequest, "unsupported_grant_type")]
+    public async Task GetAccessTokenAsync_ClientConfigurationError_PropagatesWithoutOpeningBrowser(HttpStatusCode statusCode, string error)
+    {
+        // Arrange: the client ID or secret is wrong, so a login would fail its code exchange in the same way
+        this.handler.SetupResponse(
+            TokenEndpointPath,
+            new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { error }), Encoding.UTF8, "application/json"),
+            });
+        InteractiveAuthenticationProvider provider = this.CreateProvider(this.CreateHttpClientFactory());
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => this.GetAccessTokenOnFreePortAsync(provider, cancellation.Token));
+
+        // Assert
+        exception.Error.ShouldBe(error);
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+        this.browserLaunches.ShouldBe(0);
+    }
+
+    [TestMethod]
     public async Task GetAccessTokenAsync_RefreshFailsWithTransportException_PropagatesWithoutOpeningBrowser()
     {
         // Arrange

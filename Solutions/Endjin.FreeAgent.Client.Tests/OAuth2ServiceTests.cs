@@ -270,6 +270,91 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    [DataRow("invalid_client", HttpStatusCode.Unauthorized)]
+    [DataRow("invalid_client", HttpStatusCode.BadRequest)]
+    [DataRow("unauthorized_client", HttpStatusCode.BadRequest)]
+    [DataRow("unsupported_grant_type", HttpStatusCode.BadRequest)]
+    public async Task RefreshAccessTokenAsync_ClientConfigurationError_IsNotRefreshTokenRejected(string error, HttpStatusCode statusCode)
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateErrorResponse(statusCode, error));
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.Error.ShouldBe(error);
+        exception.StatusCode.ShouldBe(statusCode);
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+    }
+
+    [TestMethod]
+    [DataRow("invalid_grant", HttpStatusCode.BadRequest)]
+    [DataRow("invalid_scope", HttpStatusCode.BadRequest)]
+    [DataRow("some_unknown_error", HttpStatusCode.BadRequest)]
+    [DataRow("invalid_grant", HttpStatusCode.Unauthorized)]
+    public async Task RefreshAccessTokenAsync_OtherClientErrorCode_IsRefreshTokenRejected(string error, HttpStatusCode statusCode)
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateErrorResponse(statusCode, error));
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.Error.ShouldBe(error);
+        exception.IsRefreshTokenRejected.ShouldBeTrue();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_BadRequestWithHtmlBody_HasNoStatusCodeAndIsNotRefreshTokenRejected()
+    {
+        // Arrange: a 400 body that is not JSON cannot be read as an OAuth response at all, so the failure is
+        // treated like a transport failure, not a rejected token.
+        this.handler.SetupResponse(
+            TokenEndpointPath,
+            new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("<html><body>Bad request</body></html>", Encoding.UTF8, "text/html"),
+            });
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.StatusCode.ShouldBeNull();
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public async Task RefreshAccessTokenAsync_ForbiddenWithHtmlBody_KeepsStatusCodeAndIsRefreshTokenRejected()
+    {
+        // Arrange: a 403 HTML page has no OAuth error code, so only its status counts, and any 4xx other than
+        // 408 or 429 is a rejection.
+        this.handler.SetupResponse(
+            TokenEndpointPath,
+            new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent("<html><body>Forbidden</body></html>", Encoding.UTF8, "text/html"),
+            });
+        OAuth2Service service = this.CreateService("refresh-1", null);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        exception.IsRefreshTokenRejected.ShouldBeTrue();
+    }
+
+    [TestMethod]
     public async Task RefreshAccessTokenAsync_TransportFails_ThrowsTokenRefreshExceptionWithoutStatusCode()
     {
         // Arrange
@@ -660,6 +745,14 @@ public class OAuth2ServiceTests
         return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+    }
+
+    private static HttpResponseMessage CreateErrorResponse(HttpStatusCode statusCode, string error)
+    {
+        return new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { error }), Encoding.UTF8, "application/json"),
         };
     }
 
