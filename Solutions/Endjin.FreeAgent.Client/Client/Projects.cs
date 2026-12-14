@@ -212,7 +212,7 @@ public class Projects
             // If nested is not true, fetch contacts separately for backward compatibility
             if (!nested.GetValueOrDefault(false))
             {
-                Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync() ?? Task.FromResult(Enumerable.Empty<Contact>());
+                Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
                 Task<List<ProjectsRoot>> projectsTask = this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken);
 
                 await Task.WhenAll(contactsTask, projectsTask).ConfigureAwait(false);
@@ -596,9 +596,9 @@ public class Projects
         {
             results = [];
 
-            Task<IEnumerable<Contact>> contactsTask = freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync() ?? Task.FromResult(Enumerable.Empty<Contact>());
+            Task<IEnumerable<Contact>> contactsTask = freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
             Task<IEnumerable<Project>> projectsTask = freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
-            Task<IEnumerable<User>> usersTask = freeAgentClient.Users?.GetAllUsersAsync() ?? Task.FromResult(Enumerable.Empty<User>());
+            Task<IEnumerable<User>> usersTask = freeAgentClient.Users?.GetAllUsersAsync(cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<User>());
 
             await Task.WhenAll(contactsTask, projectsTask, usersTask).ConfigureAwait(false);
 
@@ -610,8 +610,8 @@ public class Projects
             {
                 Project project = projects[i];
 
-                List<TaskItem> tasks = project.Url != null ? [.. (await (freeAgentClient.Tasks?.GetAllByProjectUrlAsync(project.Url) ?? Task.FromResult(Enumerable.Empty<TaskItem>())).ConfigureAwait(false))] : [];
-                List<Timeslip> timeslips = project.Url != null ? [.. (await (freeAgentClient.Timeslips?.GetByProjectUrlAsync(project.Url.ToString()) ?? Task.FromResult(Enumerable.Empty<Timeslip>())).ConfigureAwait(false)).Where(x => x.DatedOn.HasValue && range.Contains(LocalDate.FromDateTime(x.DatedOn.Value.ToDateTime(TimeOnly.MinValue))))] : [];
+                List<TaskItem> tasks = project.Url != null ? [.. (await (freeAgentClient.Tasks?.GetAllByProjectUrlAsync(project.Url, cancellationToken) ?? Task.FromResult(Enumerable.Empty<TaskItem>())).ConfigureAwait(false))] : [];
+                List<Timeslip> timeslips = project.Url != null ? [.. (await (freeAgentClient.Timeslips?.GetByProjectUrlAsync(project.Url.ToString(), cancellationToken) ?? Task.FromResult(Enumerable.Empty<Timeslip>())).ConfigureAwait(false)).Where(x => x.DatedOn.HasValue && range.Contains(LocalDate.FromDateTime(x.DatedOn.Value.ToDateTime(TimeOnly.MinValue))))] : [];
 
                 // Update timeslips with their related entries using immutable pattern
                 timeslips = [.. timeslips.Select(timeslip =>

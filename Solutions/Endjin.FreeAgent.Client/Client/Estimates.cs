@@ -758,7 +758,7 @@ public partial class Estimates
 
         if (!this.cache.TryGetValue(cacheKey, out Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>>? results))
         {
-            Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync() ?? Task.FromResult(Enumerable.Empty<Contact>());
+            Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
             Task<IEnumerable<Project>> projectsTask = this.freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
             Task<IEnumerable<Estimate>> approvedEstimatesTask = this.freeAgentClient.Estimates?.GetAllByStatusAsync("approved", cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<Estimate>());
             Task<IEnumerable<Estimate>> draftEstimatesTask = this.freeAgentClient.Estimates?.GetAllByStatusAsync("draft", cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<Estimate>());
