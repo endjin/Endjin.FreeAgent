@@ -121,8 +121,17 @@ public record OAuth2Options
     /// The callback is invoked by <see cref="OAuth2Service.RefreshAccessTokenAsync"/> after the new
     /// tokens have been cached, and only when the refresh token in the response differs from the one
     /// that was sent. It is not invoked while the service holds its internal refresh lock, so it can
-    /// safely request another token. Exceptions thrown by the callback propagate to the caller of the
-    /// refresh.
+    /// safely request another token: <see cref="OAuth2Service.GetAccessTokenAsync"/> returns the access
+    /// token that has just been cached, straight away.
+    /// </para>
+    /// <para>
+    /// The refresh does not complete until the callback does, so a slow or hanging callback delays the
+    /// caller that is waiting for the new token. A caller that holds its own lock around the refresh,
+    /// as the client created by <c>FreeAgentClient.CreateInteractive</c> does, delays every caller that
+    /// needs a token. Keep the callback quick, and apply your own timeout to any work it does.
+    /// </para>
+    /// <para>
+    /// Exceptions thrown by the callback propagate to the caller of the refresh.
     /// </para>
     /// </remarks>
     public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; init; }

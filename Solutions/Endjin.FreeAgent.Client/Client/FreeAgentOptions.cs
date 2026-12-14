@@ -121,8 +121,19 @@ public class FreeAgentOptions
     /// </para>
     /// <para>
     /// The callback is invoked only when the new refresh token differs from the one that was sent.
-    /// Exceptions thrown by the callback propagate to the operation that caused the refresh.
     /// This value is not read from configuration.
+    /// </para>
+    /// <para>
+    /// The refresh does not complete until the callback does, so a slow or hanging callback delays the
+    /// operation that is waiting for the new token. Keep the callback quick, and apply your own timeout to
+    /// any work it does, such as writing to a secret store.
+    /// </para>
+    /// <para>
+    /// The new access token is cached before the callback runs, so a token request made from inside the
+    /// callback gets it straight away, without refreshing, unless the request forces a refresh.
+    /// </para>
+    /// <para>
+    /// Exceptions thrown by the callback propagate to the operation that caused the refresh.
     /// </para>
     /// </remarks>
     public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; set; }

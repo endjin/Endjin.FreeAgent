@@ -99,8 +99,20 @@ public class FreeAgentClient : ClientBase
     /// <param name="onRefreshTokenRotated">
     /// A callback that receives each new refresh token: one that FreeAgent issues when the access token is
     /// refreshed, and one obtained by an interactive login. Store this value to use it as
-    /// <paramref name="refreshToken"/> next time. Exceptions thrown by the callback propagate to the
-    /// operation that caused the refresh or login.
+    /// <paramref name="refreshToken"/> next time.
+    /// <para>
+    /// The callback runs while the client's refresh lock is held, so that new refresh tokens are reported in
+    /// the order they were issued. A slow or hanging callback therefore delays every caller that needs a
+    /// token. Keep the callback quick, and apply your own timeout to any work it does, such as writing to a
+    /// secret store.
+    /// </para>
+    /// <para>
+    /// A token request made from inside the callback, while it runs, returns the current access token
+    /// straight away, without refreshing.
+    /// </para>
+    /// <para>
+    /// Exceptions thrown by the callback propagate to the operation that caused the refresh or login.
+    /// </para>
     /// </param>
     /// <param name="userMessage">
     /// An optional callback that receives messages for the user during an interactive login, such as the
