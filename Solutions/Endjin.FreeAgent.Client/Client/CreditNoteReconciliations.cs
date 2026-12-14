@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -48,28 +49,26 @@ public class CreditNoteReconciliations
     /// Creates a new credit note reconciliation in FreeAgent.
     /// </summary>
     /// <param name="reconciliation">The <see cref="CreditNoteReconciliation"/> object containing the reconciliation details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="CreditNoteReconciliation"/> object with server-assigned values (e.g., URL, timestamps).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/credit_note_reconciliations to create a new reconciliation. The reconciliation
     /// links a credit note to an invoice, reducing the invoice's outstanding balance by the gross value.
     /// </remarks>
-    public async Task<CreditNoteReconciliation> CreateAsync(CreditNoteReconciliation reconciliation)
+    public async Task<CreditNoteReconciliation> CreateAsync(CreditNoteReconciliation reconciliation, CancellationToken cancellationToken = default)
     {
         CreditNoteReconciliationRoot root = new() { CreditNoteReconciliation = reconciliation };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, CreditNoteReconciliationsEndPoint),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteReconciliationRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteReconciliationRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for list endpoint (no filters case)
         this.cache.Remove($"{CreditNoteReconciliationsEndPoint}/all/all/all");
@@ -92,16 +91,17 @@ public class CreditNoteReconciliations
     /// Optional end date to filter reconciliations dated on or before this date.
     /// Format: YYYY-MM-DD
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNoteReconciliation"/> objects matching the specified filters.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_note_reconciliations with optional query parameters, handles pagination
     /// automatically, and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<CreditNoteReconciliation>> GetAllAsync(DateTimeOffset? updatedSince = null, string? fromDate = null, string? toDate = null)
+    public async Task<IEnumerable<CreditNoteReconciliation>> GetAllAsync(DateTimeOffset? updatedSince = null, string? fromDate = null, string? toDate = null, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{updatedSince?.ToString("O") ?? "all"}/{fromDate ?? "all"}/{toDate ?? "all"}";
 
@@ -127,7 +127,7 @@ public class CreditNoteReconciliations
             string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
 
             List<CreditNoteReconciliationsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNoteReconciliationsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNoteReconciliations)];
@@ -141,27 +141,26 @@ public class CreditNoteReconciliations
     /// Retrieves a specific credit note reconciliation by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note reconciliation to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CreditNoteReconciliation"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no credit note reconciliation with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_note_reconciliations/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<CreditNoteReconciliation> GetByIdAsync(string id)
+    public async Task<CreditNoteReconciliation> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out CreditNoteReconciliation? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CreditNoteReconciliationRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CreditNoteReconciliationRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.CreditNoteReconciliation;
             this.cache.Set(cacheKey, results, this.cacheEntryOptions);
@@ -175,28 +174,26 @@ public class CreditNoteReconciliations
     /// </summary>
     /// <param name="id">The unique identifier of the credit note reconciliation to update.</param>
     /// <param name="reconciliation">The <see cref="CreditNoteReconciliation"/> object containing the updated reconciliation details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNoteReconciliation"/> object as returned by the API.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_note_reconciliations/{id} to update the reconciliation. The cache entry
     /// for this reconciliation is invalidated after a successful update.
     /// </remarks>
-    public async Task<CreditNoteReconciliation> UpdateAsync(string id, CreditNoteReconciliation reconciliation)
+    public async Task<CreditNoteReconciliation> UpdateAsync(string id, CreditNoteReconciliation reconciliation, CancellationToken cancellationToken = default)
     {
         CreditNoteReconciliationRoot root = new() { CreditNoteReconciliation = reconciliation };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteReconciliationRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteReconciliationRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for this reconciliation and list endpoint
         string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{id}";
@@ -210,18 +207,17 @@ public class CreditNoteReconciliations
     /// Deletes a credit note reconciliation from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note reconciliation to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/credit_note_reconciliations/{id} to delete the reconciliation. The cache entry
     /// for this reconciliation is invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for this reconciliation and list endpoint
         string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{id}";

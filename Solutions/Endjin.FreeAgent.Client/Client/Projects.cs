@@ -8,6 +8,7 @@ using NodaTime;
 using NodaTime.Calendars;
 
 using System.Net.Http.Json;
+using System.Threading;
 
 namespace Endjin.FreeAgent.Client;
 
@@ -52,28 +53,24 @@ public class Projects
     /// Creates a new project in FreeAgent.
     /// </summary>
     /// <param name="project">The <see cref="Project"/> object containing the project details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Project"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/projects to create a new project. The cache is not updated as
     /// only aggregate queries are cached.
     /// </remarks>
-    public async Task<Project> CreateAsync(Project project)
+    public async Task<Project> CreateAsync(Project project, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         ProjectRoot root = new() { Project = project };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(new Uri(freeAgentClient.ApiBaseUrl, ProjectEndPoint), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(freeAgentClient.ApiBaseUrl, ProjectEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Project ?? throw new InvalidOperationException("Failed to deserialize project response.");
     }
@@ -83,28 +80,24 @@ public class Projects
     /// </summary>
     /// <param name="id">The unique identifier of the project to update.</param>
     /// <param name="project">The <see cref="Project"/> object containing the updated project details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Project"/> object with server-assigned values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/projects/{id} to update an existing project.
     /// </remarks>
-    public async Task<Project> UpdateAsync(string id, Project project)
+    public async Task<Project> UpdateAsync(string id, Project project, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         ProjectRoot root = new() { Project = project };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        ProjectRoot? result = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Project ?? throw new InvalidOperationException("Failed to deserialize project response.");
     }
@@ -113,43 +106,41 @@ public class Projects
     /// Deletes a project from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the project to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/projects/{id} to delete a project. The project must be deletable
     /// (check <see cref="Project.IsDeletable"/>) before calling this method.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Retrieves all projects associated with a specific contact from FreeAgent.
     /// </summary>
     /// <param name="contactUri">The URI of the contact whose projects to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Project"/> objects associated with the specified contact.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?contact={contactUri} and handles pagination automatically.
     /// Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetByContactAsync(Uri contactUri)
+    public async Task<IEnumerable<Project>> GetByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
         string urlSegment = $"{ProjectEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
@@ -162,19 +153,20 @@ public class Projects
     /// <summary>
     /// Retrieves all active projects from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// active <see cref="Project"/> objects with their associated <see cref="Contact"/> entries populated.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=active, handles pagination automatically, and enriches each
     /// project with its associated contact information. Both projects and contacts are retrieved concurrently
     /// for optimal performance. Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllActiveAsync()
+    public async Task<IEnumerable<Project>> GetAllActiveAsync(CancellationToken cancellationToken = default)
     {
-        return await GetAllActiveAsync(sort: null, nested: null).ConfigureAwait(false);
+        return await GetAllActiveAsync(sort: null, nested: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -189,17 +181,18 @@ public class Projects
     /// When false, returns only contact URIs and ContactEntry will be populated via separate query.
     /// When null, defaults to false and ContactEntry will be populated for backward compatibility.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// active <see cref="Project"/> objects with their associated <see cref="Contact"/> entries populated.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=active with optional parameters, handles pagination automatically,
     /// and enriches each project with contact information. When nested is false or null, contacts are retrieved
     /// separately for backward compatibility. Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllActiveAsync(string? sort, bool? nested)
+    public async Task<IEnumerable<Project>> GetAllActiveAsync(string? sort, bool? nested, CancellationToken cancellationToken = default)
     {
         List<string> queryParams = ["view=active"];
         if (!string.IsNullOrEmpty(sort))
@@ -220,7 +213,7 @@ public class Projects
             if (!nested.GetValueOrDefault(false))
             {
                 Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync() ?? Task.FromResult(Enumerable.Empty<Contact>());
-                Task<List<ProjectsRoot>> projectsTask = this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment));
+                Task<List<ProjectsRoot>> projectsTask = this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken);
 
                 await Task.WhenAll(contactsTask, projectsTask).ConfigureAwait(false);
 
@@ -233,7 +226,7 @@ public class Projects
             else
             {
                 // When nested is true, the API returns contacts inline
-                List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+                List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
                 results = [.. response.SelectMany(x => x.Projects)];
             }
 
@@ -246,18 +239,19 @@ public class Projects
     /// <summary>
     /// Retrieves all completed projects from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// completed <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=completed and handles pagination automatically.
     /// Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllCompletedAsync()
+    public async Task<IEnumerable<Project>> GetAllCompletedAsync(CancellationToken cancellationToken = default)
     {
-        return await GetAllCompletedAsync(sort: null, nested: null).ConfigureAwait(false);
+        return await GetAllCompletedAsync(sort: null, nested: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -271,16 +265,17 @@ public class Projects
     /// When true, returns full contact objects inline instead of just references.
     /// When false or null, returns only contact URIs.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// completed <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=completed with optional parameters and handles
     /// pagination automatically. Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllCompletedAsync(string? sort, bool? nested)
+    public async Task<IEnumerable<Project>> GetAllCompletedAsync(string? sort, bool? nested, CancellationToken cancellationToken = default)
     {
         List<string> queryParams = ["view=completed"];
         if (!string.IsNullOrEmpty(sort))
@@ -297,7 +292,7 @@ public class Projects
 
         if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
@@ -310,18 +305,19 @@ public class Projects
     /// <summary>
     /// Retrieves all cancelled projects from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// cancelled <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=cancelled and handles pagination automatically.
     /// Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllCancelledAsync()
+    public async Task<IEnumerable<Project>> GetAllCancelledAsync(CancellationToken cancellationToken = default)
     {
-        return await GetAllCancelledAsync(sort: null, nested: null).ConfigureAwait(false);
+        return await GetAllCancelledAsync(sort: null, nested: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -335,16 +331,17 @@ public class Projects
     /// When true, returns full contact objects inline instead of just references.
     /// When false or null, returns only contact URIs.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// cancelled <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=cancelled with optional parameters and handles
     /// pagination automatically. Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllCancelledAsync(string? sort, bool? nested)
+    public async Task<IEnumerable<Project>> GetAllCancelledAsync(string? sort, bool? nested, CancellationToken cancellationToken = default)
     {
         List<string> queryParams = ["view=cancelled"];
         if (!string.IsNullOrEmpty(sort))
@@ -361,7 +358,7 @@ public class Projects
 
         if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
@@ -374,18 +371,19 @@ public class Projects
     /// <summary>
     /// Retrieves all hidden projects from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// hidden <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=hidden and handles pagination automatically.
     /// Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllHiddenAsync()
+    public async Task<IEnumerable<Project>> GetAllHiddenAsync(CancellationToken cancellationToken = default)
     {
-        return await GetAllHiddenAsync(sort: null, nested: null).ConfigureAwait(false);
+        return await GetAllHiddenAsync(sort: null, nested: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -399,16 +397,17 @@ public class Projects
     /// When true, returns full contact objects inline instead of just references.
     /// When false or null, returns only contact URIs.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// hidden <see cref="Project"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects?view=hidden with optional parameters and handles
     /// pagination automatically. Results are cached for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllHiddenAsync(string? sort, bool? nested)
+    public async Task<IEnumerable<Project>> GetAllHiddenAsync(string? sort, bool? nested, CancellationToken cancellationToken = default)
     {
         List<string> queryParams = ["view=hidden"];
         if (!string.IsNullOrEmpty(sort))
@@ -425,7 +424,7 @@ public class Projects
 
         if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
@@ -438,18 +437,19 @@ public class Projects
     /// <summary>
     /// Retrieves all projects from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="Project"/> objects in the FreeAgent account.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects, handles pagination automatically, and caches the result for
     /// 5 minutes. All projects are included regardless of status.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllAsync()
+    public async Task<IEnumerable<Project>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        return await GetAllAsync(sort: null, nested: null).ConfigureAwait(false);
+        return await GetAllAsync(sort: null, nested: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -463,16 +463,17 @@ public class Projects
     /// When true, returns full contact objects inline instead of just references.
     /// When false or null, returns only contact URIs.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="Project"/> objects in the FreeAgent account.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects with optional query parameters, handles pagination automatically,
     /// and caches the result for 5 minutes. All projects are included regardless of status.
     /// </remarks>
-    public async Task<IEnumerable<Project>> GetAllAsync(string? sort, bool? nested)
+    public async Task<IEnumerable<Project>> GetAllAsync(string? sort, bool? nested, CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [];
         if (!string.IsNullOrEmpty(sort))
@@ -490,7 +491,7 @@ public class Projects
 
         if (!this.cache.TryGetValue(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Projects)];
 
@@ -504,28 +505,25 @@ public class Projects
     /// Retrieves a specific project by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the project to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Project"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no project with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/projects/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Project> GetByIdAsync(string id)
+    public async Task<Project> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         string cacheKey = $"{ProjectEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Project? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{ProjectEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            ProjectRoot? root = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            ProjectRoot? root = await response.Content.ReadFromJsonAsync<ProjectRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Project;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -538,23 +536,24 @@ public class Projects
     /// Retrieves a specific project by its name from FreeAgent.
     /// </summary>
     /// <param name="name">The name of the project to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Project"/> object with the specified name.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no project with the specified name is found.</exception>
     /// <remarks>
-    /// This method retrieves all projects (using <see cref="GetAllAsync()"/>) and performs a case-insensitive
+    /// This method retrieves all projects (using <see cref="GetAllAsync(CancellationToken)"/>) and performs a case-insensitive
     /// search by project name. Results are cached for 5 minutes once found.
     /// </remarks>
-    public async Task<Project> GetByNameAsync(string name)
+    public async Task<Project> GetByNameAsync(string name, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{ProjectEndPoint}/{name}";
 
         if (!this.cache.TryGetValue(cacheKey, out Project? results))
         {
-            IEnumerable<Project> projects = await this.GetAllAsync().ConfigureAwait(false);
+            IEnumerable<Project> projects = await this.GetAllAsync(cancellationToken).ConfigureAwait(false);
 
             results = projects.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.InvariantCultureIgnoreCase)) ?? throw new InvalidOperationException($"Project with name '{name}' not found.");
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -567,12 +566,13 @@ public class Projects
     /// Retrieves detailed timeslip information for all active projects within a specified date range.
     /// </summary>
     /// <param name="range">The date range to filter timeslips by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a dictionary where
     /// each key is a <see cref="Project"/> and the value is a list of tuples containing detailed timeslip
     /// information including customer, project, user, date, effort, rates, and costs.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method retrieves active projects and their associated timeslips within the specified date range.
@@ -588,7 +588,7 @@ public class Projects
     /// Only projects with non-zero costs in the date range are included in the result.
     /// </para>
     /// </remarks>
-    public async Task<Dictionary<Project, List<(string Customer, string Project, string User, DateTimeOffset Date, int Year, int WeekNumber, decimal Effort, decimal? DayRate, decimal? HourlyRate, string Level, decimal? Cost, string Comment)>>> GetActiveProjectsDetailsByDateRangeAsync(DateInterval range)
+    public async Task<Dictionary<Project, List<(string Customer, string Project, string User, DateTimeOffset Date, int Year, int WeekNumber, decimal Effort, decimal? DayRate, decimal? HourlyRate, string Level, decimal? Cost, string Comment)>>> GetActiveProjectsDetailsByDateRangeAsync(DateInterval range, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{ProjectEndPoint}/active/date/{range.Start.ToFreeAgentDateString()}/{range.End.ToFreeAgentDateString()}";
 
@@ -597,10 +597,10 @@ public class Projects
             results = [];
 
             Task<IEnumerable<Contact>> contactsTask = freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync() ?? Task.FromResult(Enumerable.Empty<Contact>());
-            Task<IEnumerable<Project>> projectsTask = freeAgentClient.Projects?.GetAllActiveAsync() ?? Task.FromResult(Enumerable.Empty<Project>());
+            Task<IEnumerable<Project>> projectsTask = freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
             Task<IEnumerable<User>> usersTask = freeAgentClient.Users?.GetAllUsersAsync() ?? Task.FromResult(Enumerable.Empty<User>());
 
-            await Task.WhenAll(contactsTask, projectsTask, usersTask);
+            await Task.WhenAll(contactsTask, projectsTask, usersTask).ConfigureAwait(false);
 
             List<Contact> contacts = [.. (contactsTask.Result)];
             List<Project> projects = [.. (projectsTask.Result)];

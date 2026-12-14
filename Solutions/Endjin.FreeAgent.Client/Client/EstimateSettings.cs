@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 
@@ -50,16 +51,17 @@ public class EstimateSettings
     /// <summary>
     /// Gets the default additional text that appears on all estimates.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A task that represents the asynchronous operation. The task result contains the
     /// <see cref="EstimateDefaultAdditionalText"/> with the current default text template.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method retrieves the default text that is automatically added to new estimates.
     /// This text typically includes terms and conditions, validity period, or other standard estimate footer information.
     /// </remarks>
-    public async Task<EstimateDefaultAdditionalText> GetDefaultAdditionalTextAsync()
+    public async Task<EstimateDefaultAdditionalText> GetDefaultAdditionalTextAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = $"estimate_default_text";
 
@@ -68,12 +70,9 @@ public class EstimateSettings
             return cachedResult!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint)).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
 
@@ -86,28 +85,24 @@ public class EstimateSettings
     /// Updates the default additional text that appears on all estimates.
     /// </summary>
     /// <param name="text">The new default text to set for estimates.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A task that represents the asynchronous operation. The task result contains the
     /// updated <see cref="EstimateDefaultAdditionalText"/>.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method updates the default text template that is automatically added to new estimates.
     /// Existing estimates are not affected by this change.
     /// </remarks>
-    public async Task<EstimateDefaultAdditionalText> UpdateDefaultAdditionalTextAsync(string text)
+    public async Task<EstimateDefaultAdditionalText> UpdateDefaultAdditionalTextAsync(string text, CancellationToken cancellationToken = default)
     {
         EstimateDefaultAdditionalText textObject = new() { Text = text };
         EstimateDefaultAdditionalTextRoot wrapper = new() { Estimate = textObject };
 
-        using JsonContent content = JsonContent.Create(wrapper, options: SharedJsonOptions.SourceGenOptions);
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken).ConfigureAwait(false);
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), content).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
 
@@ -121,18 +116,16 @@ public class EstimateSettings
     /// <summary>
     /// Deletes the default additional text for estimates.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous delete operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method removes the default additional text template. After deletion, new estimates
     /// will not have any default additional text unless it is set again.
     /// </remarks>
-    public async Task DeleteDefaultAdditionalTextAsync()
+    public async Task DeleteDefaultAdditionalTextAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint)).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"estimate_default_text";
