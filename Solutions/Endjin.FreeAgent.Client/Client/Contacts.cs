@@ -236,17 +236,18 @@ public class Contacts
     {
         string cacheKey = $"{ContactsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Contact? results))
+        if (!this.cache.TryGetValue(cacheKey, out Contact? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             ContactRoot? root = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            results = root?.Contact;
+            // Throw before caching, so a response without a contact is not served from the cache.
+            results = root?.Contact ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
             this.SetCache(cacheKey, results);
         }
 
-        return results ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
+        return results;
     }
 
     /// <summary>

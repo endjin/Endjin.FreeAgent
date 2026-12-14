@@ -590,4 +590,24 @@ public class ContactsTests
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    [TestMethod]
+    public async Task GetByIdAsync_ResponseWithoutContact_ThrowsAndDoesNotCacheTheMissingContact()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponseOf("{}");
+
+        // Act & Assert: a response without a contact throws.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.contacts.GetByIdAsync("1"));
+
+        // The next call makes a new request, and a valid result is returned.
+        this.messageHandler.Response = JsonResponseOf("{\"contact\":{\"organisation_name\":\"Acme\"}}");
+        Contact contact = await this.contacts.GetByIdAsync("1");
+        contact.OrganisationName.ShouldBe("Acme");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+
+        // The valid result is cached.
+        (await this.contacts.GetByIdAsync("1")).OrganisationName.ShouldBe("Acme");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
 }

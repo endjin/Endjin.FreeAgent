@@ -766,4 +766,50 @@ public class UsersTests
             RetryStrategyFactory = () => new Count(1),
         };
     }
+
+    [TestMethod]
+    public async Task GetCurrentUserAsync_ResponseWithoutUser_ThrowsAndDoesNotCacheTheMissingUser()
+    {
+        // Arrange
+        this.messageHandler.Response = UserJson("{}");
+
+        // Act & Assert: a response without a user throws.
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(() => this.users.GetCurrentUserAsync());
+        exception.Message.ShouldBe("Failed to retrieve current user.");
+
+        // The next call makes a new request, and a valid result is returned.
+        this.messageHandler.Response = UserJson("{\"user\":{\"first_name\":\"Ada\",\"last_name\":\"Lovelace\"}}");
+        User user = await this.users.GetCurrentUserAsync();
+        user.FirstName.ShouldBe("Ada");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+
+        // The valid result is cached.
+        (await this.users.GetCurrentUserAsync()).FirstName.ShouldBe("Ada");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_ResponseWithoutUser_ThrowsAndDoesNotCacheTheMissingUser()
+    {
+        // Arrange
+        this.messageHandler.Response = UserJson("{}");
+
+        // Act & Assert: a response without a user throws.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.users.GetByIdAsync("1"));
+
+        // The next call makes a new request, and a valid result is returned.
+        this.messageHandler.Response = UserJson("{\"user\":{\"first_name\":\"Ada\",\"last_name\":\"Lovelace\"}}");
+        User user = await this.users.GetByIdAsync("1");
+        user.FirstName.ShouldBe("Ada");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+
+        // The valid result is cached.
+        (await this.users.GetByIdAsync("1")).FirstName.ShouldBe("Ada");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    private static HttpResponseMessage UserJson(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
 }

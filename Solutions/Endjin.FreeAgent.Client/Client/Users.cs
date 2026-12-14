@@ -209,15 +209,16 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/{userId}";
 
-        if (!this.cache.TryGetValue(cacheKey, out User? results))
+        if (!this.cache.TryGetValue(cacheKey, out User? results) || results is null)
         {
             List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
 
-            results = response.First().User;
+            // Throw before caching, so a response without a user is not served from the cache.
+            results = response.FirstOrDefault()?.User ?? throw new InvalidOperationException($"User with ID {userId} not found.");
             this.SetCache(cacheKey, results);
         }
 
-        return results ?? throw new InvalidOperationException($"User with ID {userId} not found.");
+        return results;
     }
 
     /// <summary>
@@ -242,18 +243,19 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/me";
 
-        if (!this.cache.TryGetValue(cacheKey, out User? results))
+        if (!this.cache.TryGetValue(cacheKey, out User? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me"), cancellationToken).ConfigureAwait(false);
 
             UserRoot? root = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            results = root?.User;
+            // Throw before caching, so a response without a user is not served from the cache.
+            results = root?.User ?? throw new InvalidOperationException("Failed to retrieve current user.");
             this.SetCache(cacheKey, results);
         }
 
-        return results ?? throw new InvalidOperationException("Failed to retrieve current user.");
+        return results;
     }
 
     /// <summary>
