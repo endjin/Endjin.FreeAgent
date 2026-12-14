@@ -143,7 +143,7 @@ public class VatReturns
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -182,7 +182,7 @@ public class VatReturns
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -224,7 +224,7 @@ public class VatReturns
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -266,7 +266,7 @@ public class VatReturns
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

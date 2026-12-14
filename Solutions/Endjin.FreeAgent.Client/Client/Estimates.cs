@@ -314,7 +314,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -347,7 +347,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -380,7 +380,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_approved"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -413,7 +413,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_rejected"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -447,7 +447,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_invoice"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -514,7 +514,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -549,7 +549,7 @@ public partial class Estimates
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, cancellationToken).ConfigureAwait(false);
+            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

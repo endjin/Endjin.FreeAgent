@@ -133,7 +133,7 @@ public class CorporationTaxReturns
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -164,7 +164,7 @@ public class CorporationTaxReturns
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -195,7 +195,7 @@ public class CorporationTaxReturns
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_paid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -226,7 +226,7 @@ public class CorporationTaxReturns
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unpaid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

@@ -432,7 +432,7 @@ public class Timeslips
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllTimeslipsCaches();
 
@@ -467,7 +467,7 @@ public class Timeslips
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllTimeslipsCaches();
 

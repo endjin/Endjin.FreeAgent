@@ -93,7 +93,8 @@ public abstract class ClientBase
     /// <remarks>
     /// Defaults to <see cref="FreeAgentRetryPolicy"/>. Whatever policy is set, a request other than
     /// GET or HEAD is retried only after a <see cref="FreeAgentApiException"/>, never after a
-    /// transport failure (see <see cref="FreeAgentRetryPolicy.ForMethod"/>).
+    /// transport failure, and a request sent with <see cref="RetryMode.NonIdempotent"/> is retried only
+    /// after a 429 (see <see cref="FreeAgentRetryPolicy.ForRequest"/>).
     /// </remarks>
     internal IRetryPolicy RetryPolicy { get; set; } = new FreeAgentRetryPolicy();
 
@@ -261,7 +262,10 @@ public abstract class ClientBase
     /// </para>
     /// <para>
     /// Retries by method: GET retries 5xx, 429, 408 and transport failures; PUT and DELETE retry 5xx and 429;
-    /// POST retries only 429.
+    /// POST retries only 429. A request to an action endpoint, sent with <see cref="RetryMode.NonIdempotent"/>,
+    /// retries only 429, whatever its method. A DELETE that gets a 404 after an earlier attempt failed
+    /// with a 5xx returns a 204 (No Content) response, because the earlier attempt probably deleted the
+    /// resource; a 404 on the first attempt is thrown as usual.
     /// </para>
     /// <para>
     /// Cancellation: once <paramref name="cancellationToken"/> is cancelled, no further attempt is made.
@@ -274,7 +278,25 @@ public abstract class ClientBase
     /// retries are used up, is thrown as itself even if the token has been cancelled.
     /// </para>
     /// </remarks>
-    internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
+    internal Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
+        => this.SendAsync(method, uri, contentFactory, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a request to the FreeAgent API through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="uri">The absolute request URI. It must have the same scheme, host and port as the API base URL.</param>
+    /// <param name="contentFactory">
+    /// Creates the request content, or <see langword="null"/> for a request with no body. It is called
+    /// once for each attempt, because content cannot be sent twice; it must return new content each time.
+    /// </param>
+    /// <param name="retryMode">
+    /// <see cref="RetryMode.NonIdempotent"/> for an action endpoint, which is then retried only after a 429.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation, including any delay between retries.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, CancellationToken)"/>
+    internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, RetryMode retryMode, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(uri);
@@ -294,7 +316,7 @@ public abstract class ClientBase
         HttpClient httpClient = this.HttpClient;
 
         CancellableDelayStrategy strategy = new(new RetryAfterAwareStrategy(this.RetryStrategyFactory()));
-        IRetryPolicy policy = FreeAgentRetryPolicy.ForMethod(method, this.RetryPolicy);
+        IRetryPolicy policy = FreeAgentRetryPolicy.ForRequest(method, retryMode, this.RetryPolicy);
 
         try
         {
@@ -328,6 +350,7 @@ public abstract class ClientBase
         CancellationToken cancellationToken)
     {
         bool haveTriedRefreshingToken = false;
+        bool anEarlierAttemptFailedWithServerError = false;
 
         return await Retriable.RetryAsync(
             async () =>
@@ -346,8 +369,24 @@ public abstract class ClientBase
                     response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
                 }
 
+                if (response.StatusCode == HttpStatusCode.NotFound
+                    && method == HttpMethod.Delete
+                    && anEarlierAttemptFailedWithServerError)
+                {
+                    // An earlier attempt got a 5xx, but the server may have deleted the resource before
+                    // the error was returned (for example, a proxy timed out). The 404 then means the
+                    // delete the caller asked for has happened, so report success.
+                    response.Dispose();
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                }
+
                 if (!response.IsSuccessStatusCode)
                 {
+                    if ((int)response.StatusCode is >= 500 and <= 599)
+                    {
+                        anEarlierAttemptFailedWithServerError = true;
+                    }
+
                     using (response)
                     {
                         // The body is already buffered (ResponseContentRead), so reading it does no I/O.
@@ -370,9 +409,20 @@ public abstract class ClientBase
     /// <param name="uri">The absolute request URI.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Get, uri, contentFactory: null, cancellationToken);
+        => this.GetAsync(uri, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a GET request through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> GetAsync(Uri uri, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Get, uri, contentFactory: null, retryMode, cancellationToken);
 
     /// <summary>
     /// Sends a POST request through the request pipeline.
@@ -381,9 +431,21 @@ public abstract class ClientBase
     /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> PostAsync(Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Post, uri, contentFactory, cancellationToken);
+        => this.PostAsync(uri, contentFactory, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a POST request through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> PostAsync(Uri uri, Func<HttpContent?>? contentFactory, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Post, uri, contentFactory, retryMode, cancellationToken);
 
     /// <summary>
     /// Sends a PUT request through the request pipeline.
@@ -392,9 +454,21 @@ public abstract class ClientBase
     /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> PutAsync(Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Put, uri, contentFactory, cancellationToken);
+        => this.PutAsync(uri, contentFactory, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a PUT request through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> PutAsync(Uri uri, Func<HttpContent?>? contentFactory, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Put, uri, contentFactory, retryMode, cancellationToken);
 
     /// <summary>
     /// Sends a DELETE request through the request pipeline.
@@ -402,9 +476,20 @@ public abstract class ClientBase
     /// <param name="uri">The absolute request URI.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> DeleteAsync(Uri uri, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Delete, uri, contentFactory: null, cancellationToken);
+        => this.DeleteAsync(uri, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a DELETE request through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> DeleteAsync(Uri uri, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Delete, uri, contentFactory: null, retryMode, cancellationToken);
 
     /// <summary>
     /// Sends a POST request with a JSON body through the request pipeline.
@@ -414,9 +499,22 @@ public abstract class ClientBase
     /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> PostJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Post, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), cancellationToken);
+        => this.PostJsonAsync(uri, body, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a POST request with a JSON body through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <typeparam name="TBody">The type of the body.</typeparam>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> PostJsonAsync<TBody>(Uri uri, TBody body, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Post, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), retryMode, cancellationToken);
 
     /// <summary>
     /// Sends a PUT request with a JSON body through the request pipeline.
@@ -426,9 +524,22 @@ public abstract class ClientBase
     /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The successful response. The caller owns it and must dispose it.</returns>
-    /// <seealso cref="SendAsync"/>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
     internal Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
-        => this.SendAsync(HttpMethod.Put, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), cancellationToken);
+        => this.PutJsonAsync(uri, body, RetryMode.Default, cancellationToken);
+
+    /// <summary>
+    /// Sends a PUT request with a JSON body through the request pipeline, with the given retry mode.
+    /// </summary>
+    /// <typeparam name="TBody">The type of the body.</typeparam>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="body">The body, serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> for each attempt.</param>
+    /// <param name="retryMode"><see cref="RetryMode.NonIdempotent"/> for an action endpoint.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync(HttpMethod, Uri, Func{HttpContent?}?, RetryMode, CancellationToken)"/>
+    internal Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, RetryMode retryMode, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Put, uri, () => JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions), retryMode, cancellationToken);
 
     /// <summary>
     /// Gets the token to replay a request with after it was rejected with 401.

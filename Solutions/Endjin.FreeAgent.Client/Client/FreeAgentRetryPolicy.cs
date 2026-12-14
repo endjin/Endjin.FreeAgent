@@ -21,9 +21,20 @@ namespace Endjin.FreeAgent.Client;
 /// </list>
 /// </para>
 /// <para>
+/// Action endpoints, such as <c>/transitions/...</c>, <c>mark_as_...</c>, <c>send_email</c> and
+/// <c>convert_...</c>, change state and are not idempotent, whatever their HTTP method. Their call sites
+/// pass <see cref="RetryMode.NonIdempotent"/>, and <see cref="ForRequest"/> then retries them only
+/// after a 429, as for POST.
+/// </para>
+/// <para>
+/// A DELETE retried after a 5xx that then gets a 404 succeeds: the earlier attempt probably deleted
+/// the resource before the 5xx was returned. A 404 on the first attempt is still an error.
+/// </para>
+/// <para>
 /// Transport failures (an <see cref="HttpRequestException"/> with no status code, or a
 /// <see cref="TaskCanceledException"/> caused by a <see cref="TimeoutException"/>) are retryable.
-/// They carry no request method, so <see cref="ForMethod"/> restricts them to GET and HEAD.
+/// They carry no request method, so <see cref="ForRequest"/> restricts them to GET and HEAD requests
+/// that are not to action endpoints.
 /// </para>
 /// <para>
 /// A response whose <c>Retry-After</c> header asks for longer than <see cref="MaxRetryAfter"/>
@@ -62,18 +73,33 @@ internal sealed class FreeAgentRetryPolicy : IRetryPolicy
     }
 
     /// <summary>
-    /// Gets the policy to use for a request with the given method.
+    /// Gets the policy to use for a request with the given method and retry mode.
     /// </summary>
     /// <param name="method">The HTTP method of the request.</param>
+    /// <param name="retryMode">Whether the request is to an action endpoint that is not idempotent.</param>
     /// <param name="policy">The configured policy.</param>
     /// <returns>
-    /// <paramref name="policy"/> itself for GET and HEAD. For any other method, a policy that refuses
-    /// anything other than a <see cref="FreeAgentApiException"/> and otherwise defers to
-    /// <paramref name="policy"/>, so a write is never retried after a transport failure, when it is
-    /// not known whether the server acted on it.
+    /// <list type="bullet">
+    /// <item><description>
+    /// For <see cref="RetryMode.NonIdempotent"/>, whatever the method: a policy that refuses anything
+    /// other than a 429 <see cref="FreeAgentApiException"/> and otherwise defers to <paramref name="policy"/>.
+    /// A 429 means the server did not process the request; after anything else it may have.
+    /// </description></item>
+    /// <item><description><paramref name="policy"/> itself for GET and HEAD.</description></item>
+    /// <item><description>
+    /// For any other method, a policy that refuses anything other than a <see cref="FreeAgentApiException"/>
+    /// and otherwise defers to <paramref name="policy"/>, so a write is never retried after a transport
+    /// failure, when it is not known whether the server acted on it.
+    /// </description></item>
+    /// </list>
     /// </returns>
-    internal static IRetryPolicy ForMethod(HttpMethod method, IRetryPolicy policy)
+    internal static IRetryPolicy ForRequest(HttpMethod method, RetryMode retryMode, IRetryPolicy policy)
     {
+        if (retryMode == RetryMode.NonIdempotent)
+        {
+            return new NonIdempotentRequestPolicy(policy);
+        }
+
         return IsReadMethod(method) ? policy : new WriteRequestPolicy(policy);
     }
 
@@ -110,5 +136,11 @@ internal sealed class FreeAgentRetryPolicy : IRetryPolicy
     private sealed class WriteRequestPolicy(IRetryPolicy inner) : IRetryPolicy
     {
         public bool CanRetry(Exception exception) => exception is FreeAgentApiException && inner.CanRetry(exception);
+    }
+
+    private sealed class NonIdempotentRequestPolicy(IRetryPolicy inner) : IRetryPolicy
+    {
+        public bool CanRetry(Exception exception) =>
+            exception is FreeAgentApiException { StatusCode: HttpStatusCode.TooManyRequests } && inner.CanRetry(exception);
     }
 }

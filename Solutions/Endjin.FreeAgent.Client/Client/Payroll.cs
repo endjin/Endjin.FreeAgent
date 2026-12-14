@@ -155,7 +155,7 @@ public class Payroll
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -194,7 +194,7 @@ public class Payroll
 
         // Note: The FreeAgent API documentation specifies GET for this endpoint
         using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

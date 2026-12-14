@@ -134,7 +134,7 @@ public class FinalAccountsReports
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -165,7 +165,7 @@ public class FinalAccountsReports
 
         using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

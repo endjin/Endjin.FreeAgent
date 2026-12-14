@@ -388,7 +388,7 @@ public class CreditNotes
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -421,7 +421,7 @@ public class CreditNotes
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -461,7 +461,7 @@ public class CreditNotes
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, cancellationToken).ConfigureAwait(false);
+            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

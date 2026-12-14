@@ -360,7 +360,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
-            emailRoot, cancellationToken).ConfigureAwait(false);
+            emailRoot, RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -394,7 +394,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -427,7 +427,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_cancelled"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -460,7 +460,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_scheduled"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -493,7 +493,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -560,7 +560,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -590,7 +590,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_credit_note"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
 
         InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -619,7 +619,7 @@ public class Invoices
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/direct_debit"),
-            () => JsonContent.Create(new object()), cancellationToken).ConfigureAwait(false);
+            () => JsonContent.Create(new object()), RetryMode.NonIdempotent, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
