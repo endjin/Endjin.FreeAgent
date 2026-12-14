@@ -29,7 +29,7 @@ public class Expenses
     private const string ExpensesEndPoint = "v2/expenses";
     private readonly FreeAgentClient client;
     private readonly IMemoryCache cache;
-    private readonly HashSet<string> expenseCacheKeys = [];
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Expenses"/> class.
@@ -41,6 +41,7 @@ public class Expenses
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
@@ -174,6 +175,8 @@ public class Expenses
 
         string cacheKey = $"expenses_{view ?? "all"}_{fromDate?.ToString("yyyyMMdd")}_{toDate?.ToString("yyyyMMdd")}_{updatedSince?.ToString("yyyyMMddHHmmss")}_{project?.ToString() ?? ""}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<Expense>? cached))
         {
             return cached!;
@@ -185,8 +188,7 @@ public class Expenses
 
         IEnumerable<Expense> expenses = [.. pages.SelectMany(page => page.Expenses ?? [])];
 
-        this.cache.Set(cacheKey, expenses, TimeSpan.FromMinutes(5));
-        this.expenseCacheKeys.Add(cacheKey);
+        this.cacheGeneration.Set(cacheKey, expenses, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return expenses;
     }
@@ -212,6 +214,8 @@ public class Expenses
 
         string cacheKey = $"expense_{id}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (this.cache.TryGetValue(cacheKey, out Expense? cached))
         {
             return cached!;
@@ -223,8 +227,7 @@ public class Expenses
 
         Expense expense = root?.Expense ?? throw new InvalidOperationException($"Expense {id} not found");
 
-        this.cache.Set(cacheKey, expense, TimeSpan.FromMinutes(5));
-        this.expenseCacheKeys.Add(cacheKey);
+        this.cacheGeneration.Set(cacheKey, expense, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return expense;
     }
@@ -303,6 +306,8 @@ public class Expenses
     {
         string cacheKey = "expenses_mileage_settings";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (this.cache.TryGetValue(cacheKey, out MileageSettings? cached))
         {
             return cached!;
@@ -314,8 +319,7 @@ public class Expenses
 
         MileageSettings settings = root?.MileageSettings ?? throw new InvalidOperationException("Failed to deserialize mileage settings response.");
 
-        this.cache.Set(cacheKey, settings, TimeSpan.FromMinutes(30));
-        this.expenseCacheKeys.Add(cacheKey);
+        this.cacheGeneration.Set(cacheKey, settings, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return settings;
     }
@@ -324,16 +328,12 @@ public class Expenses
     /// Invalidates all expense-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method clears all cached expenses, including individual expenses, filtered queries,
-    /// and mileage settings. This ensures that any subsequent queries return fresh data from the API.
+    /// Expires every entry this instance has cached, including individual expenses, filtered queries
+    /// and mileage settings, and any query whose request was in flight, so that subsequent queries return
+    /// fresh data from the API.
     /// </remarks>
     private void InvalidateExpenseCache()
     {
-        foreach (string key in this.expenseCacheKeys)
-        {
-            this.cache.Remove(key);
-        }
-
-        this.expenseCacheKeys.Clear();
+        this.cacheGeneration.Invalidate();
     }
 }

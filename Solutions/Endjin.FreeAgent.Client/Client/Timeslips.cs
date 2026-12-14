@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
 
@@ -37,8 +36,7 @@ public class Timeslips
     private const string TimeslipsEndPoint = "v2/timeslips";
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Timeslips"/> class.
@@ -49,35 +47,31 @@ public class Timeslips
     {
         this.freeAgentClient = client;
         this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
     /// </summary>
     /// <typeparam name="T">The type of the value to cache.</typeparam>
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
+    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
+    private void SetCache<T>(string key, T value, CancellationToken generation)
     {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
+        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
     /// Invalidates all timeslip-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method removes every cached entry this instance has added (individual timeslips and
-    /// filtered lists), so that queries made after a write return fresh data from the API.
+    /// Expires every entry this instance has cached (individual items and lists), including any list
+    /// whose request was in flight, so queries made after a write return fresh data from the API.
     /// </remarks>
     private void InvalidateAllTimeslipsCaches()
     {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            this.cache.Remove(key);
-            this.cacheKeys.TryRemove(key, out _);
-        }
+        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -174,6 +168,8 @@ public class Timeslips
 
         string cacheKey = $"{TimeslipsEndPoint}/{id}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (this.cache.TryGetValue(cacheKey, out Timeslip? cached))
         {
             return cached!;
@@ -191,7 +187,7 @@ public class Timeslips
             throw new InvalidOperationException($"Timeslip {id} not found");
         }
 
-        this.SetCache(cacheKey, item);
+        this.SetCache(cacheKey, item, generation);
 
         return item;
     }
@@ -281,6 +277,8 @@ public class Timeslips
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
         string cacheKey = $"{TimeslipsEndPoint}{queryString}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
         {
             List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
@@ -289,7 +287,7 @@ public class Timeslips
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];

@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -32,8 +31,7 @@ public class Properties
     private const string PropertiesEndPoint = "v2/properties";
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Properties"/> class.
@@ -44,39 +42,31 @@ public class Properties
     {
         this.freeAgentClient = freeAgentClient;
         this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
     /// </summary>
     /// <typeparam name="T">The type of the value to cache.</typeparam>
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
+    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
+    private void SetCache<T>(string key, T value, CancellationToken generation)
     {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
+        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
     /// Invalidates all property-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method removes all cached entries whose keys start with the properties endpoint path,
-    /// ensuring that any cached property data (individual properties, lists) is cleared
-    /// when properties are created, updated, or deleted.
+    /// Expires every entry this instance has cached (individual items and lists), including any list
+    /// whose request was in flight, so queries made after a write return fresh data from the API.
     /// </remarks>
     private void InvalidateAllPropertiesCaches()
     {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(PropertiesEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -126,6 +116,8 @@ public class Properties
     {
         string cacheKey = PropertiesEndPoint;
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Property>? results))
         {
             List<PropertiesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<PropertiesRoot>(
@@ -133,7 +125,7 @@ public class Properties
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Properties)];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -160,6 +152,8 @@ public class Properties
 
         string cacheKey = $"{PropertiesEndPoint}/{id}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out Property? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -167,7 +161,7 @@ public class Properties
             PropertyRoot? root = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Property;
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? throw new InvalidOperationException($"Property with ID {id} not found.");

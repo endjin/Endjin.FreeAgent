@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -33,8 +32,7 @@ public class Notes
     private const string NotesEndPoint = "v2/notes";
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Notes"/> class.
@@ -45,37 +43,31 @@ public class Notes
     {
         this.freeAgentClient = client;
         this.cache = cache;
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
     /// </summary>
     /// <typeparam name="T">The type of the value to cache.</typeparam>
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
+    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
+    private void SetCache<T>(string key, T value, CancellationToken generation)
     {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
+        this.cacheGeneration.Set(key, value, generation);
     }
 
     /// <summary>
     /// Invalidates all note-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method removes all cached entries whose keys start with the notes endpoint path,
-    /// ensuring that any cached note data is cleared when notes are created, updated, or deleted.
+    /// Expires every entry this instance has cached (individual items and lists), including any list
+    /// whose request was in flight, so queries made after a write return fresh data from the API.
     /// </remarks>
     private void InvalidateAllNotesCaches()
     {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(NotesEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -97,12 +89,14 @@ public class Notes
         string urlSegment = $"{NotesEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
         {
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -127,12 +121,14 @@ public class Notes
         string urlSegment = $"{NotesEndPoint}?contact={Uri.EscapeDataString(contactUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
         {
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -159,6 +155,8 @@ public class Notes
 
         string cacheKey = $"{NotesEndPoint}/{id}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out NoteItem? result))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -166,7 +164,7 @@ public class Notes
             NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             result = root?.Note;
-            this.SetCache(cacheKey, result);
+            this.SetCache(cacheKey, result, generation);
         }
 
         return result ?? throw new InvalidOperationException($"Note with ID {id} not found.");

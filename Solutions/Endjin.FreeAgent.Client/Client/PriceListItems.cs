@@ -29,6 +29,7 @@ public class PriceListItems
 {
     private readonly FreeAgentClient client;
     private readonly IMemoryCache cache;
+    private readonly CacheGeneration listCacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PriceListItems"/> class.
@@ -40,6 +41,7 @@ public class PriceListItems
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.listCacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
@@ -93,6 +95,8 @@ public class PriceListItems
     {
         string cacheKey = string.IsNullOrEmpty(sort) ? "price_list_items_all" : $"price_list_items_all_{sort}";
 
+        CancellationToken generation = this.listCacheGeneration.Capture();
+
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<PriceListItem>? cached))
         {
             return cached!;
@@ -110,7 +114,7 @@ public class PriceListItems
 
         IEnumerable<PriceListItem> items = root?.PriceListItems ?? [];
 
-        this.cache.Set(cacheKey, items, TimeSpan.FromMinutes(5));
+        this.listCacheGeneration.Set(cacheKey, items, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return items;
     }
@@ -218,19 +222,12 @@ public class PriceListItems
     /// Invalidates all cached price list item queries.
     /// </summary>
     /// <remarks>
-    /// This method removes all cache entries that start with "price_list_items_all" to ensure
-    /// that subsequent queries return fresh data from the API. This is called after any
+    /// This expires every cached list, whatever its sort order, including any list whose request was in
+    /// flight, so that subsequent queries return fresh data from the API. This is called after any
     /// mutation operation (create, update, delete).
     /// </remarks>
     private void InvalidateAllCache()
     {
-        // Remove the default cache key and any sorted variants
-        this.cache.Remove("price_list_items_all");
-        this.cache.Remove("price_list_items_all_created_at");
-        this.cache.Remove("price_list_items_all_-created_at");
-        this.cache.Remove("price_list_items_all_code");
-        this.cache.Remove("price_list_items_all_-code");
-        this.cache.Remove("price_list_items_all_updated_at");
-        this.cache.Remove("price_list_items_all_-updated_at");
+        this.listCacheGeneration.Invalidate();
     }
 }

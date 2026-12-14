@@ -29,6 +29,7 @@ public class Categories
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
+    private readonly CacheGeneration listCacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Categories"/> class.
@@ -40,6 +41,7 @@ public class Categories
         this.freeAgentClient = freeAgentClient;
         this.cache = cache;
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(30)); // Categories don't change often
+        this.listCacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
@@ -93,9 +95,11 @@ public class Categories
     /// </remarks>
     public async Task<CategoriesRoot> GetAllGroupedAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
     {
-        // The cache key is the endpoint, which is what CreateAsync, UpdateAsync and DeleteAsync remove.
+        // The list is cached under the list generation, which CreateAsync, UpdateAsync and DeleteAsync invalidate.
         string endpoint = includeSubAccounts ? $"{CategoriesEndPoint}?sub_accounts=true" : CategoriesEndPoint;
         string cacheKey = endpoint;
+
+        CancellationToken generation = this.listCacheGeneration.Capture();
 
         if (!this.cache.TryGetValue(cacheKey, out CategoriesRoot? results) || results is null)
         {
@@ -114,7 +118,7 @@ public class Categories
                     IncomeCategories = root.IncomeCategories ?? [],
                     GeneralCategories = root.GeneralCategories ?? [],
                 };
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.listCacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(30));
         }
 
         return results;
@@ -184,9 +188,8 @@ public class Categories
             requestRoot,
             cancellationToken).ConfigureAwait(false);
 
-        // Invalidate cache to ensure GetAllAsync returns updated list
-        this.cache.Remove(CategoriesEndPoint);
-        this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
+        // Invalidate the lists, including any list request in flight, so GetAllAsync returns the updated list.
+        this.listCacheGeneration.Invalidate();
 
         CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -226,9 +229,8 @@ public class Categories
             requestRoot,
             cancellationToken).ConfigureAwait(false);
 
-        // Invalidate cache entries
-        this.cache.Remove(CategoriesEndPoint);
-        this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
+        // Invalidate the lists, including any list request in flight, and this category.
+        this.listCacheGeneration.Invalidate();
         this.cache.Remove($"{CategoriesEndPoint}/{nominalCode}");
 
         CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
@@ -265,9 +267,8 @@ public class Categories
         using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-        // Invalidate cache entries
-        this.cache.Remove(CategoriesEndPoint);
-        this.cache.Remove($"{CategoriesEndPoint}?sub_accounts=true");
+        // Invalidate the lists, including any list request in flight, and this category.
+        this.listCacheGeneration.Invalidate();
         this.cache.Remove($"{CategoriesEndPoint}/{nominalCode}");
 
         CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);

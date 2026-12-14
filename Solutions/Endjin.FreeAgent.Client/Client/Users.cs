@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -30,8 +29,7 @@ public class Users
     private const string UsersEndPoint = "v2/users";
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Users"/> class.
@@ -42,39 +40,31 @@ public class Users
     {
         this.freeAgentClient = client;
         this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
     /// </summary>
     /// <typeparam name="T">The type of the value to cache.</typeparam>
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
+    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
+    private void SetCache<T>(string key, T value, CancellationToken generation)
     {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
+        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
     /// Invalidates all user-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method removes all cached entries whose keys start with the users endpoint path,
-    /// ensuring that any cached user data (individual users, lists, filtered views) is cleared
-    /// when users are created, updated, or deleted.
+    /// Expires every entry this instance has cached (individual items and lists), including any list
+    /// whose request was in flight, so queries made after a write return fresh data from the API.
     /// </remarks>
     private void InvalidateAllUsersCaches()
     {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(UsersEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -100,13 +90,15 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/employees/active";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IList<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Employee }).OrderBy(x => x.LastName)];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -134,13 +126,15 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/directors/active";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Director })];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -174,13 +168,15 @@ public class Users
         string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={Uri.EscapeDataString(view)}";
         string cacheKey = $"{UsersEndPoint}{queryString}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Users)];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -212,13 +208,15 @@ public class Users
 
         string cacheKey = $"{UsersEndPoint}/{userId}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out User? results) || results is null)
         {
             List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
 
             // Throw before caching, so a response without a user is not served from the cache.
             results = response.FirstOrDefault()?.User ?? throw new InvalidOperationException($"User with ID {userId} not found.");
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results;
@@ -246,6 +244,8 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/me";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out User? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
@@ -255,7 +255,7 @@ public class Users
 
             // Throw before caching, so a response without a user is not served from the cache.
             results = root?.User ?? throw new InvalidOperationException("Failed to retrieve current user.");
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results;

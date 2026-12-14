@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -29,8 +28,7 @@ public class Contacts
     private const string ContactsEndPoint = "v2/contacts";
     private readonly FreeAgentClient freeAgentClient;
     private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Contacts"/> class.
@@ -41,39 +39,31 @@ public class Contacts
     {
         this.freeAgentClient = freeAgentClient;
         this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = new CacheGeneration(cache);
     }
 
     /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
+    /// Adds an item to the cache under the invalidation generation captured before it was fetched.
     /// </summary>
     /// <typeparam name="T">The type of the value to cache.</typeparam>
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
+    /// <param name="generation">The token from <see cref="CacheGeneration.Capture"/>, taken before the request was sent.</param>
+    private void SetCache<T>(string key, T value, CancellationToken generation)
     {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
+        this.cacheGeneration.Set(key, value, generation, slidingExpiration: TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
     /// Invalidates all contact-related cache entries.
     /// </summary>
     /// <remarks>
-    /// This method removes all cached entries whose keys start with the contacts endpoint path,
-    /// ensuring that any cached contact data (individual contacts, lists, filtered views) is cleared
-    /// when contacts are created, updated, or deleted.
+    /// Expires every entry this instance has cached (individual items and lists), including any list
+    /// whose request was in flight, so queries made after a write return fresh data from the API.
     /// </remarks>
     private void InvalidateAllContactsCaches()
     {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(ContactsEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration.Invalidate();
     }
 
     /// <summary>
@@ -125,10 +115,12 @@ public class Contacts
     {
         string cacheKey = $"{ContactsEndPoint}/active/projects";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Contact>? results))
         {
             results = await this.GetAllAsync("active_projects", cancellationToken: cancellationToken).ConfigureAwait(false);
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -207,6 +199,8 @@ public class Contacts
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{ContactsEndPoint}?{queryString}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Contact>? results))
         {
             List<ContactsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ContactsRoot>(
@@ -215,7 +209,7 @@ public class Contacts
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Contacts)];
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -242,6 +236,8 @@ public class Contacts
 
         string cacheKey = $"{ContactsEndPoint}/{id}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out Contact? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
@@ -250,7 +246,7 @@ public class Contacts
 
             // Throw before caching, so a response without a contact is not served from the cache.
             results = root?.Contact ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
-            this.SetCache(cacheKey, results);
+            this.SetCache(cacheKey, results, generation);
         }
 
         return results;
@@ -275,6 +271,8 @@ public class Contacts
     {
         string cacheKey = $"{ContactsEndPoint}/{organisationName}";
 
+        CancellationToken generation = this.cacheGeneration.Capture();
+
         if (!this.cache.TryGetValue(cacheKey, out Contact? results))
         {
             IEnumerable<Contact> contacts = await this.GetAllAsync("active", cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -282,7 +280,7 @@ public class Contacts
 
             if (results != null)
             {
-                this.SetCache(cacheKey, results);
+                this.SetCache(cacheKey, results, generation);
             }
         }
 
