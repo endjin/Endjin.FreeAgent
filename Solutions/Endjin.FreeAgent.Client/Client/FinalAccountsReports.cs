@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -48,16 +49,17 @@ public class FinalAccountsReports
     /// <summary>
     /// Retrieves all Final Accounts reports from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="FinalAccountsReport"/> objects for all accounting periods.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/final_accounts_reports and caches the result for 5 minutes.
     /// Returns include both filed and unfiled Final Accounts periods.
     /// </remarks>
-    public async Task<IEnumerable<FinalAccountsReport>> GetAllAsync()
+    public async Task<IEnumerable<FinalAccountsReport>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = "final_accounts_reports_all";
 
@@ -66,12 +68,9 @@ public class FinalAccountsReports
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/final_accounts_reports"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/final_accounts_reports")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        FinalAccountsReportsRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        FinalAccountsReportsRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<FinalAccountsReport> reports = root?.FinalAccountsReports ?? [];
 
@@ -84,17 +83,18 @@ public class FinalAccountsReports
     /// Retrieves a specific Final Accounts report by its period end date from FreeAgent.
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the Final Accounts report.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="FinalAccountsReport"/> object with all report details.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the report is not found or cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/final_accounts_reports/{period_ends_on} where period_ends_on is formatted as yyyy-MM-dd.
     /// The result is cached for 5 minutes.
     /// </remarks>
-    public async Task<FinalAccountsReport> GetByPeriodEndDateAsync(DateOnly periodEndsOn)
+    public async Task<FinalAccountsReport> GetByPeriodEndDateAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string cacheKey = $"final_accounts_report_{periodEndsOnFormatted}";
@@ -104,12 +104,9 @@ public class FinalAccountsReports
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         FinalAccountsReport? report = (root?.FinalAccountsReport) ?? throw new InvalidOperationException($"Final Accounts report for period ending {periodEndsOnFormatted} not found");
 
         this.cache.Set(cacheKey, report, TimeSpan.FromMinutes(5));
@@ -121,28 +118,26 @@ public class FinalAccountsReports
     /// Marks a Final Accounts report as filed with Companies House.
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the Final Accounts report to mark as filed.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="FinalAccountsReport"/> object reflecting the filed status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_filed where period_ends_on is formatted as yyyy-MM-dd.
     /// It invalidates the cache entries for the report. The filing_status is updated to "marked_as_filed" automatically.
     /// </remarks>
-    public async Task<FinalAccountsReport> MarkAsFiledAsync(DateOnly periodEndsOn)
+    public async Task<FinalAccountsReport> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_filed"),
-            null).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"final_accounts_report_{periodEndsOnFormatted}");
         this.cache.Remove("final_accounts_reports_all");
@@ -154,28 +149,26 @@ public class FinalAccountsReports
     /// Marks a Final Accounts report as unfiled with Companies House.
     /// </summary>
     /// <param name="periodEndsOn">The period end date of the Final Accounts report to mark as unfiled.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="FinalAccountsReport"/> object reflecting the unfiled status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_unfiled where period_ends_on is formatted as yyyy-MM-dd.
     /// It invalidates the cache entries for the report. The filing_status is updated to "unfiled" automatically.
     /// </remarks>
-    public async Task<FinalAccountsReport> MarkAsUnfiledAsync(DateOnly periodEndsOn)
+    public async Task<FinalAccountsReport> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"final_accounts_report_{periodEndsOnFormatted}");
         this.cache.Remove("final_accounts_reports_all");

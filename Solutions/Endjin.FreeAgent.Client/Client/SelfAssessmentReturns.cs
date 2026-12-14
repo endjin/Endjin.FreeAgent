@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -50,17 +51,18 @@ public class SelfAssessmentReturns
     /// Retrieves all self assessment returns for a specific user from FreeAgent.
     /// </summary>
     /// <param name="userId">The user ID for which to retrieve self assessment returns.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="SelfAssessmentReturn"/> objects for the specified user.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/users/{userId}/self_assessment_returns and caches the result for 5 minutes.
     /// Returns include both filed and unfiled self assessment periods.
     /// </remarks>
-    public async Task<IEnumerable<SelfAssessmentReturn>> GetAllAsync(string userId)
+    public async Task<IEnumerable<SelfAssessmentReturn>> GetAllAsync(string userId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
@@ -72,12 +74,9 @@ public class SelfAssessmentReturns
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
-
-        SelfAssessmentReturnsRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnsRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<SelfAssessmentReturn> returns = root?.SelfAssessmentReturns ?? [];
 
@@ -91,17 +90,18 @@ public class SelfAssessmentReturns
     /// </summary>
     /// <param name="userId">The user ID who owns the self assessment return.</param>
     /// <param name="periodEndsOn">The period end date that identifies the self assessment return (typically 5 April).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="SelfAssessmentReturn"/> object with all return details including payments.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the return is not found or cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/users/{userId}/self_assessment_returns/{periodEndsOn} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<SelfAssessmentReturn> GetByPeriodEndAsync(string userId, DateOnly periodEndsOn)
+    public async Task<SelfAssessmentReturn> GetByPeriodEndAsync(string userId, DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
@@ -113,12 +113,9 @@ public class SelfAssessmentReturns
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}"));
-        response.EnsureSuccessStatusCode();
-
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         SelfAssessmentReturn? taxReturn = root?.SelfAssessmentReturn;
 
@@ -137,32 +134,30 @@ public class SelfAssessmentReturns
     /// </summary>
     /// <param name="userId">The user ID who owns the self assessment return.</param>
     /// <param name="periodEndsOn">The period end date that identifies the self assessment return.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="SelfAssessmentReturn"/> object reflecting the filed status.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_filed
     /// and invalidates the cache entries for the return. Use this operation to mark returns that were
     /// submitted to HMRC outside of FreeAgent (e.g., paper submissions or third-party software).
     /// </remarks>
-    public async Task<SelfAssessmentReturn> MarkAsFiledAsync(string userId, DateOnly periodEndsOn)
+    public async Task<SelfAssessmentReturn> MarkAsFiledAsync(string userId, DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_filed"),
-            null);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateCache(userId, periodEndsOnFormatted);
 
@@ -174,32 +169,30 @@ public class SelfAssessmentReturns
     /// </summary>
     /// <param name="userId">The user ID who owns the self assessment return.</param>
     /// <param name="periodEndsOn">The period end date that identifies the self assessment return.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="SelfAssessmentReturn"/> object reflecting the unfiled status.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/mark_as_unfiled
     /// and invalidates the cache entries for the return. Use this operation to reverse a manually
     /// marked filed status if the return was incorrectly marked.
     /// </remarks>
-    public async Task<SelfAssessmentReturn> MarkAsUnfiledAsync(string userId, DateOnly periodEndsOn)
+    public async Task<SelfAssessmentReturn> MarkAsUnfiledAsync(string userId, DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateCache(userId, periodEndsOnFormatted);
 
@@ -212,33 +205,31 @@ public class SelfAssessmentReturns
     /// <param name="userId">The user ID who owns the self assessment return.</param>
     /// <param name="periodEndsOn">The period end date that identifies the self assessment return.</param>
     /// <param name="paymentDate">The due date of the payment to mark as paid.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="SelfAssessmentReturn"/> object reflecting the payment status change.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_paid
     /// and invalidates the cache entries for the return. Use this operation to record that a tax payment
     /// has been made to HMRC.
     /// </remarks>
-    public async Task<SelfAssessmentReturn> MarkPaymentAsPaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate)
+    public async Task<SelfAssessmentReturn> MarkPaymentAsPaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_paid"),
-            null);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateCache(userId, periodEndsOnFormatted);
 
@@ -251,33 +242,31 @@ public class SelfAssessmentReturns
     /// <param name="userId">The user ID who owns the self assessment return.</param>
     /// <param name="periodEndsOn">The period end date that identifies the self assessment return.</param>
     /// <param name="paymentDate">The due date of the payment to mark as unpaid.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="SelfAssessmentReturn"/> object reflecting the payment status change.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/users/{userId}/self_assessment_returns/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid
     /// and invalidates the cache entries for the return. Use this operation to reverse a previously
     /// marked payment if it was incorrectly recorded.
     /// </remarks>
-    public async Task<SelfAssessmentReturn> MarkPaymentAsUnpaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate)
+    public async Task<SelfAssessmentReturn> MarkPaymentAsUnpaidAsync(string userId, DateOnly periodEndsOn, DateOnly paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{userId}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_unpaid"),
-            null);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateCache(userId, periodEndsOnFormatted);
 

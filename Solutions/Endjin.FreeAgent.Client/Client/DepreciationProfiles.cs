@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -43,19 +44,18 @@ public class DepreciationProfiles
     /// <summary>
     /// Retrieves all depreciation profiles from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="DepreciationProfile"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/depreciation_profiles and caches the result for 24 hours, as
     /// depreciation profiles rarely change during typical usage.
     /// </remarks>
-    public async Task<IEnumerable<DepreciationProfile>> GetAllAsync()
+    public async Task<IEnumerable<DepreciationProfile>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = "depreciation_profiles_all";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<DepreciationProfile>? cached))
@@ -63,10 +63,9 @@ public class DepreciationProfiles
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/depreciation_profiles"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/depreciation_profiles"), cancellationToken).ConfigureAwait(false);
 
-        DepreciationProfilesRoot? root = await response.Content.ReadFromJsonAsync<DepreciationProfilesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        DepreciationProfilesRoot? root = await response.Content.ReadFromJsonAsync<DepreciationProfilesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<DepreciationProfile> profiles = root?.DepreciationProfiles ?? [];
 

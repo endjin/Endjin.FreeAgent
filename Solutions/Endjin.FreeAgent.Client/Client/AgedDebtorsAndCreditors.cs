@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -47,21 +48,20 @@ public class AgedDebtorsAndCreditors
     /// Retrieves an aged debtors (receivables) report for a specific date from FreeAgent.
     /// </summary>
     /// <param name="date">The date for which to retrieve the aged debtors report. If null, returns the current report.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="SalesAgedDebtors"/> object with outstanding receivables categorized by age.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/sales_aged_debtors?date={date} and caches the result for 30 minutes.
     /// The report shows which customers owe money and how overdue their invoices are, helping with
     /// credit control and cash flow management.
     /// </remarks>
-    public async Task<SalesAgedDebtors> GetSalesAgedDebtorsAsync(DateOnly? date = null)
+    public async Task<SalesAgedDebtors> GetSalesAgedDebtorsAsync(DateOnly? date = null, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = "/v2/sales_aged_debtors";
         if (date.HasValue)
         {
@@ -75,10 +75,9 @@ public class AgedDebtorsAndCreditors
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
         
-        SalesAgedDebtorsRoot? root = await response.Content.ReadFromJsonAsync<SalesAgedDebtorsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SalesAgedDebtorsRoot? root = await response.Content.ReadFromJsonAsync<SalesAgedDebtorsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         
         SalesAgedDebtors? debtors = (root?.SalesAgedDebtors) ?? throw new InvalidOperationException("Failed to retrieve sales aged debtors");
         this.cache.Set(cacheKey, debtors, TimeSpan.FromMinutes(30));
@@ -90,21 +89,20 @@ public class AgedDebtorsAndCreditors
     /// Retrieves an aged creditors (payables) report for a specific date from FreeAgent.
     /// </summary>
     /// <param name="date">The date for which to retrieve the aged creditors report. If null, returns the current report.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="PurchaseAgedCreditors"/> object with outstanding payables categorized by age.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/purchase_aged_creditors?date={date} and caches the result for 30 minutes.
     /// The report shows which suppliers are owed money and how overdue the bills are, helping with
     /// payment prioritization and supplier relationship management.
     /// </remarks>
-    public async Task<PurchaseAgedCreditors> GetPurchaseAgedCreditorsAsync(DateOnly? date = null)
+    public async Task<PurchaseAgedCreditors> GetPurchaseAgedCreditorsAsync(DateOnly? date = null, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = "/v2/purchase_aged_creditors";
         if (date.HasValue)
         {
@@ -118,10 +116,9 @@ public class AgedDebtorsAndCreditors
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
         
-        PurchaseAgedCreditorsRoot? root = await response.Content.ReadFromJsonAsync<PurchaseAgedCreditorsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PurchaseAgedCreditorsRoot? root = await response.Content.ReadFromJsonAsync<PurchaseAgedCreditorsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         PurchaseAgedCreditors? creditors = (root?.PurchaseAgedCreditors) ?? throw new InvalidOperationException("Failed to retrieve purchase aged creditors");
 
         this.cache.Set(cacheKey, creditors, TimeSpan.FromMinutes(30));

@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Threading;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -45,17 +46,18 @@ public class OpeningBalances
     /// <summary>
     /// Retrieves the opening balance data from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="OpeningBalance"/> object with all initial financial position data.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/opening_balances and caches the result for 1 hour. Opening balances
     /// represent the starting financial state when migrating to FreeAgent.
     /// </remarks>
-    public async Task<OpeningBalance> GetAsync()
+    public async Task<OpeningBalance> GetAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = "opening_balance";
         
@@ -64,12 +66,9 @@ public class OpeningBalances
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), cancellationToken).ConfigureAwait(false);
         
-        OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         
         OpeningBalance? openingBalance = root?.OpeningBalance;
         
@@ -87,30 +86,27 @@ public class OpeningBalances
     /// Updates the opening balance data in FreeAgent.
     /// </summary>
     /// <param name="openingBalance">The <see cref="OpeningBalance"/> object containing the updated opening balance data.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="OpeningBalance"/> object.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="openingBalance"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/opening_balances and invalidates the cache entry. Opening balances are
     /// typically set once during initial system configuration and rarely modified thereafter.
     /// </remarks>
-    public async Task<OpeningBalance> UpdateAsync(OpeningBalance openingBalance)
+    public async Task<OpeningBalance> UpdateAsync(OpeningBalance openingBalance, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(openingBalance);
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         OpeningBalanceRoot data = new() { OpeningBalance = openingBalance };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), content);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), data, cancellationToken).ConfigureAwait(false);
 
-        OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove("opening_balance");
 
