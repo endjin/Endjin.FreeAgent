@@ -23,6 +23,8 @@ namespace Endjin.FreeAgent.Client.OAuth2;
 /// </summary>
 public partial class InteractiveLoginHelper
 {
+    private const string RedactedState = "REDACTED";
+
     private readonly OAuth2Options options;
     private readonly HttpClient httpClient;
     private readonly ILogger<InteractiveLoginHelper> logger;
@@ -122,8 +124,11 @@ public partial class InteractiveLoginHelper
         // Build the authorization URL
         string authorizationUrl = this.BuildAuthorizationUrl(redirectUri, codeChallenge, state);
 
+        // Logs get the URL without the state value; only the user is shown the full URL
+        string loggableAuthorizationUrl = this.BuildAuthorizationUrl(redirectUri, codeChallenge, RedactedState);
+
         this.LogStartingLogin(redirectPort);
-        this.LogAuthorizationUrl(authorizationUrl);
+        this.LogAuthorizationUrl(loggableAuthorizationUrl);
 
         // Start local HTTP listener to receive the callback
         using HttpListener listener = new() { Prefixes = { $"http://localhost:{redirectPort}/" } };
@@ -142,17 +147,22 @@ public partial class InteractiveLoginHelper
         }
 
         // Open the browser to the authorization URL
+        bool browserOpened;
         try
         {
             this.BrowserLauncher(authorizationUrl);
             this.logger.LogInformation("Browser opened to authorization URL");
-            this.UserMessage?.Invoke($"If your browser does not open, navigate to: {authorizationUrl}");
+            browserOpened = true;
         }
         catch (Exception ex)
         {
-            this.LogBrowserOpenFailed(ex, authorizationUrl);
-            this.UserMessage?.Invoke($"Please open your browser and navigate to: {authorizationUrl}");
+            this.LogBrowserOpenFailed(ex, loggableAuthorizationUrl);
+            browserOpened = false;
         }
+
+        this.UserMessage?.Invoke(browserOpened
+            ? $"If your browser does not open, navigate to: {authorizationUrl}"
+            : $"Please open your browser and navigate to: {authorizationUrl}");
 
         // Wait for the callback
         this.logger.LogInformation("Waiting for authorization callback...");
@@ -429,7 +439,7 @@ public partial class InteractiveLoginHelper
     [LoggerMessage(1, LogLevel.Information, "Starting interactive login flow on port {Port}")]
     private partial void LogStartingLogin(int port);
 
-    [LoggerMessage(2, LogLevel.Information, "Authorization URL: {Url}")]
+    [LoggerMessage(2, LogLevel.Information, "Authorization URL, with the state value removed: {Url}")]
     private partial void LogAuthorizationUrl(string url);
 
     [LoggerMessage(3, LogLevel.Debug, "HTTP listener started on port {Port}")]
@@ -438,7 +448,7 @@ public partial class InteractiveLoginHelper
     [LoggerMessage(4, LogLevel.Error, "Failed to start HTTP listener on port {Port}")]
     private partial void LogHttpListenerFailed(Exception ex, int port);
 
-    [LoggerMessage(5, LogLevel.Warning, "Failed to open browser automatically. Please navigate to: {Url}")]
+    [LoggerMessage(5, LogLevel.Warning, "Failed to open browser automatically. Authorization URL, with the state value removed: {Url}")]
     private partial void LogBrowserOpenFailed(Exception ex, string url);
 
     [LoggerMessage(6, LogLevel.Error, "Authorization failed with error: {Error}")]
