@@ -108,12 +108,12 @@ public class BankTransactionExplanations
 
         if (bankAccountUri != null)
         {
-            queryParams.Add($"bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}");
+            queryParams.Add($"bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}");
         }
 
         if (bankTransactionUri != null)
         {
-            queryParams.Add($"bank_transaction={Uri.EscapeDataString(bankTransactionUri.ToString())}");
+            queryParams.Add($"bank_transaction={Uri.EscapeDataString(bankTransactionUri.AbsoluteUri)}");
         }
 
         if (fromDate.HasValue)

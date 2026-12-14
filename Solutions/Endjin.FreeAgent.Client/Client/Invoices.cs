@@ -198,7 +198,7 @@ public class Invoices
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
@@ -229,7 +229,7 @@ public class Invoices
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];

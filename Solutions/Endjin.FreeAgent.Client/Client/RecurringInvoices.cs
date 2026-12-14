@@ -106,7 +106,7 @@ public class RecurringInvoices
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken).ConfigureAwait(false);
 
         RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

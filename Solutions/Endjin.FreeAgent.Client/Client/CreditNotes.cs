@@ -113,12 +113,12 @@ public class CreditNotes
 
         if (contact != null)
         {
-            queryParams.Add($"contact={Uri.EscapeDataString(contact.ToString())}");
+            queryParams.Add($"contact={Uri.EscapeDataString(contact.AbsoluteUri)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         if (updatedSince.HasValue)
@@ -196,7 +196,7 @@ public class CreditNotes
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
@@ -227,7 +227,7 @@ public class CreditNotes
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];

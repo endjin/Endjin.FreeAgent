@@ -76,7 +76,7 @@ public class BankTransactions
     {
         ArgumentNullException.ThrowIfNull(view);
 
-        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         if (fromDate.HasValue)
         {
@@ -284,7 +284,7 @@ public class BankTransactions
     /// </remarks>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsync(Uri bankAccountUri, byte[] statementData, string fileName, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"),
@@ -338,7 +338,7 @@ public class BankTransactions
     /// <seealso cref="BankTransactionUpload"/>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsJsonAsync(Uri bankAccountUri, IEnumerable<BankTransactionUpload> transactions, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         BankTransactionUploadRoot uploadRoot = new()
         {

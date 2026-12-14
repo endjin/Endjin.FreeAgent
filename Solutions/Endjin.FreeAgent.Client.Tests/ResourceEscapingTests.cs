@@ -289,6 +289,38 @@ public class ResourceEscapingTests
         this.ShouldHaveOnlyQueryParameter("user", user);
     }
 
+    public static IEnumerable<object[]> UrlFilterCalls =>
+    [
+        UrlRow("Notes.GetAllByProjectUrlAsync", (c, u) => c.Notes.GetAllByProjectUrlAsync(u), "project"),
+        UrlRow("Notes.GetAllByContactUrlAsync", (c, u) => c.Notes.GetAllByContactUrlAsync(u), "contact"),
+        UrlRow("Tasks.GetAllByProjectUrlAsync", (c, u) => c.Tasks.GetAllByProjectUrlAsync(u), "project"),
+        UrlRow("Tasks.GetAllAsync", (c, u) => c.Tasks.GetAllAsync(project: u), "project"),
+        UrlRow("Timeslips.GetAllAsync", (c, u) => c.Timeslips.GetAllAsync(user: u), "user"),
+        UrlRow("Expenses.GetAllAsync", (c, u) => c.Expenses.GetAllAsync(project: u), "project"),
+        UrlRow("Bills.GetAllByContactAsync", (c, u) => c.Bills.GetAllByContactAsync(u), "contact"),
+        UrlRow("Invoices.GetAllByProjectAsync", (c, u) => c.Invoices.GetAllByProjectAsync(u), "project"),
+        UrlRow("CreditNotes.GetAllAsync", (c, u) => c.CreditNotes.GetAllAsync(contact: u), "contact"),
+        UrlRow("RecurringInvoices.GetAllByContactAsync", (c, u) => c.RecurringInvoices.GetAllByContactAsync(u), "contact"),
+        UrlRow("Projects.GetByContactAsync", (c, u) => c.Projects.GetByContactAsync(u), "contact"),
+    ];
+
+    [TestMethod]
+    [DynamicData(nameof(UrlFilterCalls))]
+    public async Task UrlFilter_UrlWithEscapedCharacters_KeepsItsEscaping(string resource, Func<FreeAgentClient, Uri, Task> call, string parameterName)
+    {
+        // Arrange: Uri.ToString() would turn the %20 back into a space; AbsoluteUri keeps it.
+        Uri url = new("https://api.freeagent.com/v2/items/a%20b");
+
+        // Act
+        await call(this.freeAgentClient, url);
+
+        // Assert
+        this.LastQuery().GetValues(parameterName).ShouldBe(["https://api.freeagent.com/v2/items/a%20b"], resource);
+    }
+
+    private static object[] UrlRow(string resource, Func<FreeAgentClient, Uri, Task> call, string parameterName)
+        => [resource, call, parameterName];
+
     /// <summary>
     /// An identifier that, if not escaped, would leave its path segment, start a query or start a fragment.
     /// </summary>

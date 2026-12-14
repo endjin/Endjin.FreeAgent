@@ -101,7 +101,7 @@ public class PayrollProfiles
     {
         ArgumentNullException.ThrowIfNull(userUrl);
 
-        string encodedUserUrl = Uri.EscapeDataString(userUrl.ToString());
+        string encodedUserUrl = Uri.EscapeDataString(userUrl.AbsoluteUri);
         using HttpResponseMessage response = await this.client.GetAsync(
             new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"), cancellationToken).ConfigureAwait(false);
 

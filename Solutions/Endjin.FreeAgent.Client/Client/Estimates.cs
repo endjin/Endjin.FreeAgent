@@ -586,7 +586,7 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"contact={Uri.EscapeDataString(contactUri.ToString())}"];
+        List<string> queryParams = [$"contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"];
 
         if (updatedSince.HasValue)
         {
@@ -649,7 +649,7 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"project={Uri.EscapeDataString(projectUri.ToString())}"];
+        List<string> queryParams = [$"project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"];
 
         if (updatedSince.HasValue)
         {
@@ -712,7 +712,7 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"invoice={Uri.EscapeDataString(invoiceUri.ToString())}"];
+        List<string> queryParams = [$"invoice={Uri.EscapeDataString(invoiceUri.AbsoluteUri)}"];
 
         if (updatedSince.HasValue)
         {

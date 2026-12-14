@@ -265,17 +265,17 @@ public class Timeslips
 
         if (user != null)
         {
-            queryParams.Add($"user={Uri.EscapeDataString(user.ToString())}");
+            queryParams.Add($"user={Uri.EscapeDataString(user.AbsoluteUri)}");
         }
 
         if (task != null)
         {
-            queryParams.Add($"task={Uri.EscapeDataString(task.ToString())}");
+            queryParams.Add($"task={Uri.EscapeDataString(task.AbsoluteUri)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;

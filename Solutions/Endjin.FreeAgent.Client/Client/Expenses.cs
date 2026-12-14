@@ -163,7 +163,7 @@ public class Expenses
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         string url = $"/{ExpensesEndPoint}";

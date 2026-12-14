@@ -204,7 +204,7 @@ public class Tasks
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
@@ -240,7 +240,7 @@ public class Tasks
     /// </remarks>
     public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TasksEndPoint}?project={Uri.EscapeDataString(projectUrl.ToString())}";
+        string urlSegment = $"{TasksEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
