@@ -167,6 +167,89 @@ public class ClientBaseRequestPipelineTests
     }
 
     [TestMethod]
+    [DataRow(HttpStatusCode.Unauthorized, DisplayName = "401 replay")]
+    [DataRow(HttpStatusCode.TooManyRequests, DisplayName = "429 retry")]
+    public async Task PostJsonAsync_OneShotEnumerableBodyRepeated_SendsIdenticalNonEmptyBodies(HttpStatusCode firstStatus)
+    {
+        // Arrange: the statement can be enumerated only once, as a streamed or LINQ-over-reader source can.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        OneShotEnumerable<BankTransactionUpload> statement = new(
+            new BankTransactionUpload { DatedOn = new DateOnly(2025, 1, 2), Description = "Coffee", Amount = -3.5m });
+        BankTransactionUploadRoot body = new() { Statement = statement };
+        this.messageHandler.SetupResponseSequence(
+            ContactsPath,
+            new HttpResponseMessage(firstStatus),
+            new HttpResponseMessage(HttpStatusCode.Created));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(this.ContactsUri, body, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        statement.EnumerationCount.ShouldBe(1);
+
+        byte[] firstBody = await this.messageHandler.GetRequest(0)!.Content!.ReadAsByteArrayAsync();
+        byte[] repeatedBody = await this.messageHandler.GetRequest(1)!.Content!.ReadAsByteArrayAsync();
+        System.Text.Encoding.UTF8.GetString(firstBody).ShouldContain("Coffee");
+        repeatedBody.ShouldBe(firstBody);
+    }
+
+    [TestMethod]
+    public async Task PutJsonAsync_BodyChangedAfterTheCallStarted_RetriesTheOriginalBytes()
+    {
+        // Arrange: PUT retries a 503. The caller's list is changed while the first attempt is in flight.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        List<BankTransactionUpload> statement =
+        [
+            new BankTransactionUpload { DatedOn = new DateOnly(2025, 1, 2), Description = "Original", Amount = 10m },
+        ];
+        BankTransactionUploadRoot body = new() { Statement = statement };
+        this.messageHandler.OnRequest = _ =>
+        {
+            statement.Clear();
+            statement.Add(new BankTransactionUpload { DatedOn = new DateOnly(2030, 1, 1), Description = "Changed", Amount = 99m });
+        };
+        this.messageHandler.SetupResponseSequence(
+            ContactsPath,
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(this.ContactsUri, body, CancellationToken.None);
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        string firstBody = await this.messageHandler.GetRequest(0)!.Content!.ReadAsStringAsync();
+        string retriedBody = await this.messageHandler.GetRequest(1)!.Content!.ReadAsStringAsync();
+        firstBody.ShouldContain("Original");
+        retriedBody.ShouldBe(firstBody);
+        retriedBody.ShouldNotContain("Changed");
+    }
+
+    [TestMethod]
+    [DataRow("POST")]
+    [DataRow("PUT")]
+    public async Task JsonHelpers_Body_MatchesJsonContentBytesAndContentType(string method)
+    {
+        // Arrange: what the helpers sent before they serialized once.
+        ContactRoot body = new() { Contact = new Contact { FirstName = "Ada", LastName = "Lovelace £ é" } };
+        using System.Net.Http.Json.JsonContent expected = System.Net.Http.Json.JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions);
+        byte[] expectedBytes = await expected.ReadAsByteArrayAsync();
+
+        // Act
+        using HttpResponseMessage response = method == "POST"
+            ? await this.freeAgentClient.PostJsonAsync(this.ContactsUri, body, CancellationToken.None)
+            : await this.freeAgentClient.PutJsonAsync(this.ContactsUri, body, CancellationToken.None);
+
+        // Assert
+        HttpContent sent = this.messageHandler.LastRequest!.Content!;
+        (await sent.ReadAsByteArrayAsync()).ShouldBe(expectedBytes);
+        sent.Headers.ContentType!.ToString().ShouldBe(expected.Headers.ContentType!.ToString());
+        sent.Headers.ContentType.ToString().ShouldBe("application/json; charset=utf-8");
+    }
+
+    [TestMethod]
     public async Task GetAsync_ConcurrentUnauthorized_BothSucceed()
     {
         // Arrange: a server that accepts only the refreshed token.
@@ -423,5 +506,23 @@ public class ClientBaseRequestPipelineTests
                 ? new HttpResponseMessage(HttpStatusCode.OK)
                 : new HttpResponseMessage(HttpStatusCode.Unauthorized);
         }
+    }
+
+    /// <summary>
+    /// A sequence that yields its items on the first enumeration only, and nothing after that.
+    /// </summary>
+    private sealed class OneShotEnumerable<T>(params T[] items) : IEnumerable<T>
+    {
+        public int EnumerationCount { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            this.EnumerationCount++;
+            return this.EnumerationCount == 1
+                ? ((IEnumerable<T>)items).GetEnumerator()
+                : Enumerable.Empty<T>().GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => this.GetEnumerator();
     }
 }
