@@ -584,4 +584,17 @@ public class CategoriesTests
         grouped.GeneralCategories.ShouldBeEmpty();
         this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/categories?sub_accounts=true");
     }
+
+    [TestMethod]
+    public async Task GetAllAsync_GroupMissingFromResponse_ReturnsTheCategoriesOfTheOtherGroups()
+    {
+        // Arrange
+        this.messageHandler.Response = CategoryJson("{\"income_categories\":[{\"nominal_code\":\"001\",\"description\":\"Income\"}]}");
+
+        // Act
+        IEnumerable<Category> all = await this.categories.GetAllAsync();
+
+        // Assert
+        all.Select(x => x.NominalCode).ShouldBe(["001"]);
+    }
 }
