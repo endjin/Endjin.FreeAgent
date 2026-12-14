@@ -355,6 +355,33 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task RefreshAccessTokenAsync_ResponseHasRefreshTokenButNoAccessToken_ThrowsAndDoesNotAdoptRefreshToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"refresh_token":"refresh-2","token_type":"bearer","expires_in":3600}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            },
+            CreateTokenResponse("access-2", "refresh-3"));
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(() => service.RefreshAccessTokenAsync());
+        string accessToken = await service.RefreshAccessTokenAsync();
+
+        // Assert
+        exception.Message.ShouldBe("No access token in response");
+        accessToken.ShouldBe("access-2");
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-1");
+        this.rotatedTokens.ShouldBe(["refresh-3"]);
+    }
+
+    [TestMethod]
     public async Task RefreshAccessTokenAsync_HttpClientTimesOut_ThrowsTokenRefreshExceptionWithInnerException()
     {
         // Arrange: the token endpoint never answers, so the HttpClient's own timeout ends the request
@@ -765,7 +792,8 @@ public class OAuth2ServiceTests
     {
         InteractiveAuthenticationProvider provider = client.AuthenticationProvider.ShouldBeOfType<InteractiveAuthenticationProvider>();
 
-        // If a refresh fails the provider falls back to an interactive login; make sure that cannot open a browser.
+        // If the authorization server rejects the refresh token, or there is none, the provider falls back to an
+        // interactive login; make sure that cannot open a browser.
         provider.LoginHelper.BrowserLauncher = _ => throw new InvalidOperationException("Tests must not open a browser");
         return provider;
     }

@@ -211,6 +211,10 @@ public class OAuth2Service : IOAuth2Service
                 throw CreateRefreshException(tokenResponse);
             }
 
+            // A response without an access token is unusable. Check it before adopting anything from it, so that
+            // its refresh token is neither used for later refreshes nor reported.
+            string newAccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response");
+
             // Update the refresh token if a new one was provided
             // Create a new options instance with the updated token to maintain immutability
             if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
@@ -230,7 +234,7 @@ public class OAuth2Service : IOAuth2Service
             // Cache the new token
             TokenInfo tokenInfo = new()
             {
-                AccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response"),
+                AccessToken = newAccessToken,
                 RefreshToken = tokenResponse.RefreshToken ?? options.RefreshToken,
                 ExpiresAt = expiresAt,
                 TokenType = tokenResponse.TokenType ?? "Bearer"
