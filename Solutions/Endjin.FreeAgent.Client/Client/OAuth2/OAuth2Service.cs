@@ -94,7 +94,7 @@ public class OAuth2Service : IOAuth2Service
         }
 
         // Token needs refresh
-        return await RefreshAccessTokenAsync(cancellationToken: cancellationToken);
+        return await RefreshAccessTokenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -255,7 +255,7 @@ public class OAuth2Service : IOAuth2Service
             code,
             options.RedirectUri ?? string.Empty,
             codeVerifier: codeVerifier,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (tokenResponse.IsError)
         {
