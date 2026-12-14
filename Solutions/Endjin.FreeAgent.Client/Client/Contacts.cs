@@ -4,7 +4,6 @@
 
 using System.Collections.Concurrent;
 using System.Net.Http.Json;
-using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 

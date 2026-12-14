@@ -5,7 +5,6 @@
 using System.IO;
 using System.Text;
 using System.Net.Http.Json;
-using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 

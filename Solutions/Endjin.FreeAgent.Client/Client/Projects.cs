@@ -8,7 +8,6 @@ using NodaTime;
 using NodaTime.Calendars;
 
 using System.Net.Http.Json;
-using System.Threading;
 
 namespace Endjin.FreeAgent.Client;
 
