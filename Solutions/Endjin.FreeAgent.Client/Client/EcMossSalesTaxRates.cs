@@ -68,7 +68,7 @@ public class EcMossSalesTaxRates
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(country);
 
-        string dateString = date.ToString("yyyy-MM-dd");
+        string dateString = QueryValue.Date(date);
         string cacheKey = $"ec_moss_sales_tax_rates_{country}_{dateString}";
 
         CancellationToken generation = this.cacheGeneration.Capture();

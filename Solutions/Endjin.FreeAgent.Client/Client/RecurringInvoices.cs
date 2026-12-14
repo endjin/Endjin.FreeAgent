@@ -93,6 +93,7 @@ public class RecurringInvoices
     /// <see cref="RecurringInvoice"/> objects for the specified contact.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="contactUri"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="contactUri"/> is not an absolute URI.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?contact={contactUri} and caches the result for 5 minutes.
@@ -111,7 +112,7 @@ public class RecurringInvoices
         }
 
         List<RecurringInvoicesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<RecurringInvoicesRoot>(
-            new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"),
+            new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}"),
             cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = [.. pages.SelectMany(page => page.RecurringInvoices ?? [])];

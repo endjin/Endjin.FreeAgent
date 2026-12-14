@@ -97,7 +97,7 @@ public class CorporationTaxReturns
     /// </remarks>
     public async Task<CorporationTaxReturn> GetByPeriodEndDateAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
         string cacheKey = $"corporation_tax_return_{periodEndsOnFormatted}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -135,7 +135,7 @@ public class CorporationTaxReturns
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -165,7 +165,7 @@ public class CorporationTaxReturns
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -195,7 +195,7 @@ public class CorporationTaxReturns
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsPaidAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -225,7 +225,7 @@ public class CorporationTaxReturns
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsUnpaidAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,

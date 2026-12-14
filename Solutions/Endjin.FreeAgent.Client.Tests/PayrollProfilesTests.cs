@@ -292,4 +292,16 @@ public class PayrollProfilesTests
         profile.CreatedAt.ShouldBe(new DateTimeOffset(2024, 4, 1, 9, 0, 0, TimeSpan.Zero));
         profile.UpdatedAt.ShouldBe(new DateTimeOffset(2024, 11, 15, 16, 45, 0, TimeSpan.Zero));
     }
+
+    [TestMethod]
+    public async Task GetByUserAsync_RelativeUserUrl_ThrowsArgumentExceptionWithoutSending()
+    {
+        // Act
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
+            () => this.payrollProfiles.GetByUserAsync(2026, new Uri("/v2/users/1", UriKind.Relative)));
+
+        // Assert
+        exception.ParamName.ShouldBe("userUrl");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }

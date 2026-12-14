@@ -91,6 +91,7 @@ public class PayrollProfiles
     /// <see cref="PayrollProfile"/> objects for the specified user in the tax year.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="userUrl"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userUrl"/> is not an absolute URI.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll_profiles/{year}?user={url} to retrieve the payroll profile
@@ -100,7 +101,7 @@ public class PayrollProfiles
     {
         ArgumentNullException.ThrowIfNull(userUrl);
 
-        string encodedUserUrl = Uri.EscapeDataString(userUrl.AbsoluteUri);
+        string encodedUserUrl = QueryValue.AbsoluteUri(userUrl);
         List<PayrollProfilesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<PayrollProfilesRoot>(
             new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"),
             cancellationToken).ConfigureAwait(false);

@@ -95,12 +95,12 @@ public class Mileages
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string url = "/v2/mileages";
@@ -109,7 +109,7 @@ public class Mileages
             url += "?" + string.Join("&", queryParams);
         }
 
-        string cacheKey = $"mileages_{userId ?? "all"}_{fromDate?.ToString("yyyyMMdd")}_{toDate?.ToString("yyyyMMdd")}";
+        string cacheKey = $"mileages_{userId ?? "all"}_{(fromDate.HasValue ? QueryValue.Date(fromDate.Value) : string.Empty)}_{(toDate.HasValue ? QueryValue.Date(toDate.Value) : string.Empty)}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 

@@ -98,7 +98,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> GetByPeriodEndDateAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
         string cacheKey = $"final_accounts_report_{periodEndsOnFormatted}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -136,7 +136,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -166,7 +166,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
