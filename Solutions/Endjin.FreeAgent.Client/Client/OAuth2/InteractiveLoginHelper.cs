@@ -200,7 +200,7 @@ public partial class InteractiveLoginHelper
         // Check the state before anything else, so that a callback this login did not start is never exchanged
         if (!IsExpectedState(state, returnedState))
         {
-            await SendCallbackResponseAsync(context.Response, null, "invalid_state").ConfigureAwait(false);
+            await this.SendCallbackResponseAsync(context.Response, null, "invalid_state").ConfigureAwait(false);
 
             this.logger.LogError("The authorization callback did not include the expected state value");
             throw new InvalidOperationException(
@@ -209,7 +209,7 @@ public partial class InteractiveLoginHelper
         }
 
         // Send response to browser
-        await SendCallbackResponseAsync(context.Response, code, error).ConfigureAwait(false);
+        await this.SendCallbackResponseAsync(context.Response, code, error).ConfigureAwait(false);
 
         // Check for errors
         if (!string.IsNullOrEmpty(error))
@@ -412,7 +412,7 @@ public partial class InteractiveLoginHelper
         }
     }
 
-    private static async Task SendCallbackResponseAsync(HttpListenerResponse response, string? code, string? error)
+    private async Task SendCallbackResponseAsync(HttpListenerResponse response, string? code, string? error)
     {
         response.ContentType = "text/html";
         response.StatusCode = 200;
@@ -488,12 +488,20 @@ public partial class InteractiveLoginHelper
 </body>
 </html>";
 
-        byte[] buffer = Encoding.UTF8.GetBytes(htmlResponse);
-        response.ContentLength64 = buffer.Length;
-        await response.OutputStream.WriteAsync(buffer).ConfigureAwait(false);
+        try
+        {
+            byte[] buffer = Encoding.UTF8.GetBytes(htmlResponse);
+            response.ContentLength64 = buffer.Length;
+            await response.OutputStream.WriteAsync(buffer).ConfigureAwait(false);
 
-        // Close the response, not only its stream, so that it is complete before the listener is disposed.
-        response.Close();
+            // Close the response, not only its stream, so that it is complete before the listener is disposed.
+            response.Close();
+        }
+        catch (HttpListenerException ex)
+        {
+            // The browser may have closed the connection right after sending the callback; that must not abort the login.
+            this.logger.LogDebug(ex, "Could not send the authorization callback response to the browser");
+        }
     }
 
     [LoggerMessage(1, LogLevel.Information, "Starting interactive login flow on port {Port}")]

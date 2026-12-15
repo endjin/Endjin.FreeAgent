@@ -128,7 +128,11 @@ using var loggerFactory = LoggerFactory.Create(builder => builder.AddConsole());
 var logger = loggerFactory.CreateLogger<InteractiveLoginHelper>();
 
 // Create and use the interactive login helper
-var loginHelper = new InteractiveLoginHelper(options, httpClient, logger);
+var loginHelper = new InteractiveLoginHelper(options, httpClient, logger)
+{
+    // Interactive login never writes to the console unless UserMessage is set.
+    UserMessage = Console.WriteLine
+};
 InteractiveLoginResult result = await loginHelper.LoginAsync(redirectPort: 5000);
 
 // Save the refresh token for future use
@@ -137,10 +141,12 @@ Console.WriteLine($"Refresh Token: {result.RefreshToken}");
 
 The `LoginAsync` method will:
 1. Start a local HTTP listener
-2. Open your browser to the FreeAgent authorization page
-3. Wait for the OAuth callback
+2. Open your browser to the FreeAgent authorization page with a CSRF `state` parameter
+3. Wait for the `GET /callback` request and verify `state` (other paths get 404; other methods on `/callback` get 405)
 4. Exchange the authorization code for tokens
 5. Return both access and refresh tokens
+
+To persist refresh tokens rotated by FreeAgent, set `OnRefreshTokenRotated` on `FreeAgentOptions` or `OAuth2Options`, or pass `onRefreshTokenRotated` to `FreeAgentClient.CreateInteractive`. When a token refresh fails, the client throws `FreeAgentTokenRefreshException` (deriving from `InvalidOperationException`), whose `IsRefreshTokenRejected` property distinguishes a rejected refresh token from transient failures such as timeouts, network errors or 5xx responses. Interactive clients fall back to browser login only when `IsRefreshTokenRejected` is `true`.
 
 ### Caching
 

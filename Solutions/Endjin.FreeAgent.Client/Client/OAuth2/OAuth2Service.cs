@@ -34,7 +34,7 @@ namespace Endjin.FreeAgent.Client.OAuth2;
 /// </remarks>
 public class OAuth2Service : IOAuth2Service
 {
-    private OAuth2Options options;
+    private volatile OAuth2Options options;
     private readonly HttpClient httpClient;
     private readonly IMemoryCache cache;
     private readonly ILogger<OAuth2Service> logger;
