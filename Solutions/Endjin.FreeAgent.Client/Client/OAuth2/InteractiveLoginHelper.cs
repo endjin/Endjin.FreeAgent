@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 
 using System.Diagnostics;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -25,6 +26,11 @@ public partial class InteractiveLoginHelper
 {
     private const string RedactedState = "REDACTED";
     private const string CallbackPath = "/callback";
+
+    // How long the listener stays open after the last callback response. Closing an HttpListener closes its
+    // http.sys request queue, which resets any connection whose response has not yet been sent, so the browser
+    // would show a connection error instead of the result page.
+    private static readonly TimeSpan ResponseSendGracePeriod = TimeSpan.FromMilliseconds(500);
 
     private readonly OAuth2Options options;
     private readonly HttpClient httpClient;
@@ -138,6 +144,11 @@ public partial class InteractiveLoginHelper
 
         // Start local HTTP listener to receive the callback
         using HttpListener listener = new() { Prefixes = { $"http://localhost:{redirectPort}/" } };
+
+        // Declared after the listener, so it is disposed first: it keeps the listener open until the browser has
+        // had time to receive the last response.
+        ListenerCloseDelay closeDelay = new();
+        await using ConfiguredAsyncDisposable configuredCloseDelay = closeDelay.ConfigureAwait(false);
         
         try
         {
@@ -201,6 +212,7 @@ public partial class InteractiveLoginHelper
         if (!IsExpectedState(state, returnedState))
         {
             await SendCallbackResponseAsync(context.Response, null, "invalid_state").ConfigureAwait(false);
+            closeDelay.ResponseSent();
 
             this.logger.LogError("The authorization callback did not include the expected state value");
             throw new InvalidOperationException(
@@ -210,6 +222,7 @@ public partial class InteractiveLoginHelper
 
         // Send response to browser
         await SendCallbackResponseAsync(context.Response, code, error).ConfigureAwait(false);
+        closeDelay.ResponseSent();
 
         // Check for errors
         if (!string.IsNullOrEmpty(error))
@@ -483,7 +496,33 @@ public partial class InteractiveLoginHelper
         byte[] buffer = Encoding.UTF8.GetBytes(htmlResponse);
         response.ContentLength64 = buffer.Length;
         await response.OutputStream.WriteAsync(buffer).ConfigureAwait(false);
-        response.OutputStream.Close();
+
+        // Close the response, not only its stream, so that it is complete before the listener is disposed.
+        // Disposing the listener aborts any response that has not been closed, and the browser sees a reset.
+        response.Close();
+    }
+
+    /// <summary>
+    /// Delays the disposal of the listener until <see cref="ResponseSendGracePeriod"/> has passed since the last
+    /// callback response. When the token exchange takes longer than that, as it usually does, there is no delay.
+    /// </summary>
+    private sealed class ListenerCloseDelay : IAsyncDisposable
+    {
+        private long? responseSentTimestamp;
+
+        public void ResponseSent() => this.responseSentTimestamp = Stopwatch.GetTimestamp();
+
+        public async ValueTask DisposeAsync()
+        {
+            if (this.responseSentTimestamp is long sent)
+            {
+                TimeSpan remaining = ResponseSendGracePeriod - Stopwatch.GetElapsedTime(sent);
+                if (remaining > TimeSpan.Zero)
+                {
+                    await Task.Delay(remaining).ConfigureAwait(false);
+                }
+            }
+        }
     }
 
     [LoggerMessage(1, LogLevel.Information, "Starting interactive login flow on port {Port}")]
