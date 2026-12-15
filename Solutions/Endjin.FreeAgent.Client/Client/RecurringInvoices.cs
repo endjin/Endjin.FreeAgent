@@ -93,7 +93,7 @@ public class RecurringInvoices
     /// <see cref="RecurringInvoice"/> objects for the specified contact.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="contactUri"/> is null.</exception>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="contactUri"/> is not an absolute URI.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="contactUri"/> is not an absolute URI, or has a query string or fragment.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?contact={contactUri} and caches the result for 5 minutes.

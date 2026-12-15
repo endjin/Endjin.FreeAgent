@@ -46,11 +46,14 @@ internal static class QueryValue
     /// <summary>
     /// Escapes an absolute URI for use as a query-string value.
     /// </summary>
-    /// <param name="value">The URI to escape. It must be absolute.</param>
+    /// <param name="value">
+    /// The URI to escape. It must be absolute and have no query string or fragment: FreeAgent resource URLs
+    /// never have either, so one is a mistake that would change what the filter matches.
+    /// </param>
     /// <param name="paramName">The name of the caller's parameter, used in exception messages.</param>
     /// <returns>The escaped absolute URI.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is a relative URI.</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is a relative URI, or has a query string or fragment.</exception>
     public static string AbsoluteUri(Uri value, [CallerArgumentExpression(nameof(value))] string? paramName = null)
     {
         ArgumentNullException.ThrowIfNull(value, paramName);
@@ -58,6 +61,11 @@ internal static class QueryValue
         if (!value.IsAbsoluteUri)
         {
             throw new ArgumentException("The URI must be absolute.", paramName);
+        }
+
+        if (value.Query.Length > 0 || value.Fragment.Length > 0)
+        {
+            throw new ArgumentException("The URI must not have a query string or fragment; FreeAgent resource URLs have neither.", paramName);
         }
 
         return Uri.EscapeDataString(value.AbsoluteUri);

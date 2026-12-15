@@ -60,12 +60,12 @@ public class QueryValueTests
     [DataRow("fi-FI")]
     public void AbsoluteUri_AbsoluteUri_ReturnsEscapedUri(string cultureName)
     {
-        Uri value = new("https://api.freeagent.com/v2/contacts/123?x=a b");
+        Uri value = new("https://api.freeagent.com/v2/contacts/a b");
 
         string result = InCulture(cultureName, () => QueryValue.AbsoluteUri(value));
 
         result.ShouldBe(Uri.EscapeDataString(value.AbsoluteUri));
-        result.ShouldBe("https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fcontacts%2F123%3Fx%3Da%2520b");
+        result.ShouldBe("https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fcontacts%2Fa%2520b");
     }
 
     [TestMethod]
@@ -82,6 +82,21 @@ public class QueryValueTests
     public void AbsoluteUri_RelativeUri_ThrowsArgumentExceptionNamingParameter()
     {
         Uri contact = new("contacts/123", UriKind.Relative);
+
+        ArgumentException ex = Should.Throw<ArgumentException>(() => QueryValue.AbsoluteUri(contact));
+
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("contact");
+    }
+
+    [TestMethod]
+    [DataRow("https://api.freeagent.com/v2/contacts/123?view=all")]
+    [DataRow("https://api.freeagent.com/v2/contacts/123?")]
+    [DataRow("https://api.freeagent.com/v2/contacts/123#top")]
+    [DataRow("https://api.freeagent.com/v2/contacts/123?view=all#top")]
+    public void AbsoluteUri_UriWithQueryOrFragment_ThrowsArgumentExceptionNamingParameter(string uri)
+    {
+        Uri contact = new(uri);
 
         ArgumentException ex = Should.Throw<ArgumentException>(() => QueryValue.AbsoluteUri(contact));
 
