@@ -628,13 +628,24 @@ public class CacheGenerationTests
         this.handler.ListBody = read.Body;
         this.handler.HoldNextList();
 
-        Task staleRead = Task.Run(() => read.ReadAsync(this.freeAgentClient, this.cache));
-        await this.handler.ListRequestReceived.WaitAsync(TimeSpan.FromSeconds(10));
+        // Start the read directly rather than through Task.Run: it runs synchronously up to the held
+        // request, so it does not wait for a thread-pool thread, which parallel tests on a small CI
+        // runner can delay for seconds.
+        Task staleRead = read.ReadAsync(this.freeAgentClient, this.cache);
+
+        // If the read ends before its request is held, await it so its own exception is reported
+        // instead of a timeout.
+        Task first = await Task.WhenAny(this.handler.ListRequestReceived, staleRead).WaitAsync(TimeSpan.FromSeconds(60));
+        if (first == staleRead)
+        {
+            await staleRead;
+            Assert.Fail("The read completed before its request reached the handler.");
+        }
 
         // Act
         await this.WriteAsync(resourceName);
         this.handler.ReleaseList();
-        await staleRead.WaitAsync(TimeSpan.FromSeconds(10));
+        await staleRead.WaitAsync(TimeSpan.FromSeconds(60));
 
         await read.ReadAsync(this.freeAgentClient, this.cache);
 
