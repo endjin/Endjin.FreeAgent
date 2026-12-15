@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Reflection;
+using System.Reflection.Emit;
 
 namespace Endjin.FreeAgent.Client.Tests;
 
@@ -25,16 +26,22 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// calls made before the method's first request. A token captured after the request, recaptured after
 /// it, or replaced by another token such as the caller's cancellation token, would let a result fetched
 /// before a write be cached after it. A captured token must not be kept in a field of the resource class:
-/// two calls running at once would share it. Copies, named arguments in any order and conditional
+/// two calls running at once would share it. Nor may any other method store into a local the token passes
+/// through: a local captured by a lambda or local function is a field of a closure, and the closure's own
+/// methods can assign it. Copies, named arguments in any order and conditional
 /// arguments are followed. A <c>Set</c> in a lambda or local function is rejected even when it is
 /// correct, because the token comes from a closure the check does not follow; call <c>Set</c> in the
 /// method that captured the token.
 /// </para>
 /// <para>
 /// A write is a call to a <see cref="ClientBase"/> method that sends a POST, PUT or DELETE, or to an action
-/// helper, which may send a GET that changes state. The task each write returns must itself be passed to
-/// <see cref="CacheGeneration.InvalidateAfterAsync{T}(Task{T})"/>, directly, through a local, or as one
-/// arm of a conditional, and must not be awaited any other way. A local function that returns or awaits a
+/// helper, which may send a GET that changes state. The task each write returns must be passed to
+/// <see cref="CacheGeneration.InvalidateAfterAsync{T}(Task{T})"/>, directly, through a local, or as one arm of
+/// a conditional or switch expression, and used in no other way: not awaited, waited on, read for its
+/// result, continued or passed to anything else; it may only be stored. Every path from the write to that
+/// call must reach it: no branch may leave the instructions between them, and none of them may return,
+/// throw or call anything, since a call could throw. The task <c>InvalidateAfterAsync</c> returns must be
+/// awaited or returned, not discarded or stored. A local function that returns or awaits a
 /// write's task is itself treated as a write, and checked at its call sites. A write in a lambda is
 /// rejected, because a delegate can be called from anywhere; the resource classes have none.
 /// </para>
@@ -115,13 +122,28 @@ public class CacheConventionTests
     public void CachedReads_UseAGenerationCapturedBeforeTheRequest()
     {
         // Arrange
+        List<IlFlow> flows = [.. ClientIl.ResourceTypes.SelectMany(ClientIl.MethodsIncludingNested).Select(IlFlow.Of)];
+        Dictionary<string, HashSet<MethodBase>> storedBy = [];
+        foreach (IlFlow flow in flows)
+        {
+            foreach (string slot in flow.StoredSlots())
+            {
+                if (!storedBy.TryGetValue(slot, out HashSet<MethodBase>? methods))
+                {
+                    storedBy[slot] = methods = [];
+                }
+
+                methods.Add(flow.Method);
+            }
+        }
+
         List<string> failures = [];
         int setCalls = 0;
 
         // Act
-        foreach (MethodBase method in ClientIl.ResourceTypes.SelectMany(ClientIl.MethodsIncludingNested))
+        foreach (IlFlow flow in flows)
         {
-            IlFlow flow = IlFlow.Of(method);
+            MethodBase method = flow.Method;
             int firstRequest = Enumerable.Range(0, flow.Instructions.Count).FirstOrDefault(i => IsRequest(flow.Called(i)), int.MaxValue);
 
             foreach ((string field, IlFlow.Value value) in flow.StoresIntoFields())
@@ -141,11 +163,21 @@ public class CacheConventionTests
 
                 setCalls++;
                 IlFlow.Value? token = flow.Argument(index, 3);
-                HashSet<string> origins = token is null ? ["unknown"] : flow.Origins(token);
+                HashSet<string> slots = [];
+                HashSet<string> origins = token is null ? ["unknown"] : flow.Origins(token, slots);
                 List<string> notCaptured = [.. origins.Where(o => !IsCapture(flow, o))];
+
+                // A local captured by a lambda or local function lives in a closure's field, which the
+                // closure's own methods can store into; this method's stores are then not all of them. (Locals
+                // are numbered per method, so only fields are compared across methods.)
+                List<string> storedElsewhere = [.. slots.Where(s => s.StartsWith("state:", StringComparison.Ordinal) && storedBy.TryGetValue(s, out HashSet<MethodBase>? by) && by.Any(m => m != method))];
                 if (notCaptured.Count > 0)
                 {
                     failures.Add($"{ClientIl.Describe(method)}: Set is given a token that may not come from CacheGeneration.Capture ({string.Join(", ", notCaptured)})");
+                }
+                else if (storedElsewhere.Count > 0)
+                {
+                    failures.Add($"{ClientIl.Describe(method)}: Set is given a token another method can assign ({string.Join(", ", storedElsewhere)})");
                 }
                 else if (origins.Any(o => IlFlow.CallIndex(o) > firstRequest))
                 {
@@ -178,25 +210,6 @@ public class CacheConventionTests
 
             foreach (IlFlow flow in flows)
             {
-                HashSet<string> invalidated = [];
-                HashSet<string> awaited = [];
-                for (int index = 0; index < flow.Instructions.Count; index++)
-                {
-                    if (flow.Called(index) is not MethodBase called)
-                    {
-                        continue;
-                    }
-
-                    if (IsInvalidateAfter(called) && flow.Argument(index, 1) is IlFlow.Value write)
-                    {
-                        invalidated.UnionWith(flow.Origins(write));
-                    }
-                    else if (called.Name is "ConfigureAwait" or "GetAwaiter" && flow.Argument(index, 0) is IlFlow.Value awaitedTask)
-                    {
-                        awaited.UnionWith(flow.Origins(awaitedTask));
-                    }
-                }
-
                 for (int index = 0; index < flow.Instructions.Count; index++)
                 {
                     if (flow.Called(index) is not MethodBase called || !(IsWriteSend(called) || localFunctionSends.Contains(called)))
@@ -205,8 +218,8 @@ public class CacheConventionTests
                     }
 
                     writingClasses.Add(ClientIl.OuterType(flow.Method.DeclaringType!));
-                    string send = $"call:{index}";
-                    if (invalidated.Contains(send) && !awaited.Contains(send))
+                    string? problem = WriteProblem(flow, index);
+                    if (problem is null)
                     {
                         continue;
                     }
@@ -218,7 +231,6 @@ public class CacheConventionTests
                     }
                     else
                     {
-                        string problem = invalidated.Contains(send) ? "is also awaited outside InvalidateAfterAsync" : "is not passed to InvalidateAfterAsync";
                         failures.Add($"{ClientIl.Describe(flow.Method)}: {called.Name} {problem}");
                     }
                 }
@@ -261,6 +273,121 @@ public class CacheConventionTests
 
     private static bool IsInvalidateAfter(MethodBase method) =>
         method.DeclaringType == typeof(CacheGeneration) && method.Name == nameof(CacheGeneration.InvalidateAfterAsync);
+
+    /// <summary>
+    /// Checks one write: what is wrong with how its task reaches <see cref="CacheGeneration.InvalidateAfterAsync{T}(Task{T})"/>,
+    /// or <see langword="null"/> if nothing is.
+    /// </summary>
+    private static string? WriteProblem(IlFlow flow, int send)
+    {
+        string origin = $"call:{send}";
+        List<int> invalidations = [];
+        for (int index = 0; index < flow.Instructions.Count; index++)
+        {
+            foreach (IlFlow.Value popped in flow.PoppedBy(index))
+            {
+                if (!flow.Origins(popped).Contains(origin))
+                {
+                    continue;
+                }
+
+                if (flow.Called(index) is MethodBase called && IsInvalidateAfter(called))
+                {
+                    invalidations.Add(index);
+                }
+                else if (!IsStore(flow.Instructions[index].OpCode))
+                {
+                    string use = flow.Called(index) is MethodBase other ? other.Name : flow.Instructions[index].OpCode.Name!;
+                    return $"is used by {use} as well as InvalidateAfterAsync";
+                }
+            }
+        }
+
+        if (invalidations.Count == 0)
+        {
+            return "is not passed to InvalidateAfterAsync";
+        }
+
+        foreach (int invalidation in invalidations)
+        {
+            if (!AlwaysReaches(flow, send, invalidation))
+            {
+                return "may not reach InvalidateAfterAsync: a branch, return, throw or call comes between them";
+            }
+
+            if (!IsAwaitedOrReturned(flow, invalidation))
+            {
+                return "is passed to an InvalidateAfterAsync whose task is not awaited or returned";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gets whether every path from one instruction reaches another without leaving the instructions between
+    /// them, returning, throwing, or calling anything that could throw first.
+    /// </summary>
+    private static bool AlwaysReaches(IlFlow flow, int from, int to)
+    {
+        HashSet<int> seen = [];
+        Stack<int> pending = new(flow.Successors(from));
+        while (pending.TryPop(out int index))
+        {
+            if (index == to || !seen.Add(index))
+            {
+                continue;
+            }
+
+            OpCode opCode = flow.Instructions[index].OpCode;
+            bool leavesTheMethod = opCode == OpCodes.Ret || opCode == OpCodes.Throw || opCode == OpCodes.Rethrow
+                || opCode == OpCodes.Endfinally || opCode == OpCodes.Endfilter || opCode == OpCodes.Jmp;
+            if (index < from || index > to || leavesTheMethod || flow.Called(index) is not null)
+            {
+                return false;
+            }
+
+            foreach (int next in flow.Successors(index))
+            {
+                pending.Push(next);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Gets whether the task a call returns is only awaited or returned.
+    /// </summary>
+    private static bool IsAwaitedOrReturned(IlFlow flow, int call)
+    {
+        string origin = $"call:{call}";
+        bool used = false;
+        for (int index = 0; index < flow.Instructions.Count; index++)
+        {
+            foreach (IlFlow.Value popped in flow.PoppedBy(index))
+            {
+                if (!popped.Origins.Contains(origin))
+                {
+                    continue;
+                }
+
+                bool awaits = flow.Called(index) is MethodBase { Name: "ConfigureAwait" or "GetAwaiter" } && ReferenceEquals(flow.Argument(index, 0), popped);
+                if (!awaits && flow.Instructions[index].OpCode != OpCodes.Ret)
+                {
+                    return false;
+                }
+
+                used = true;
+            }
+        }
+
+        return used;
+    }
+
+    private static bool IsStore(OpCode opCode) =>
+        opCode == OpCodes.Stloc || opCode == OpCodes.Stloc_S || opCode == OpCodes.Stloc_0 || opCode == OpCodes.Stloc_1
+        || opCode == OpCodes.Stloc_2 || opCode == OpCodes.Stloc_3 || opCode == OpCodes.Stfld || opCode == OpCodes.Starg || opCode == OpCodes.Starg_S;
 
     private static bool IsCapture(IlFlow flow, string origin) =>
         IlFlow.CallIndex(origin) is int index and >= 0

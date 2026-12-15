@@ -27,12 +27,20 @@ internal sealed class IlFlow
 {
     private readonly Dictionary<string, List<Store>> stores = [];
     private readonly List<(string Field, Value Value)> fieldStores = [];
+    private readonly Dictionary<int, int> indexAtOffset = [];
+    private readonly List<Value>[] popped;
 
     private IlFlow(MethodBase method)
     {
         this.Method = method;
         this.Instructions = [.. ClientIl.Instructions(method)];
         this.StackBefore = new Value[]?[this.Instructions.Count];
+        this.popped = [.. this.Instructions.Select(_ => new List<Value>())];
+        for (int index = 0; index < this.Instructions.Count; index++)
+        {
+            this.indexAtOffset[this.Instructions[index].Offset] = index;
+        }
+
         this.Walk();
     }
 
@@ -87,13 +95,14 @@ internal sealed class IlFlow
     /// in the local, argument or field loaded.
     /// </summary>
     /// <param name="value">The value.</param>
+    /// <param name="slots">If given, receives every local, argument and field the value was traced through.</param>
     /// <returns>
     /// The origins: <c>call:N</c> for the result of the call at index N, <c>field:Name</c> for a field of a
     /// class the compiler did not generate (whose value may have been set by another method),
     /// <c>unassigned:Slot</c> for a local, argument or field this method never stores into, and
     /// <c>other:N</c> for any other instruction.
     /// </returns>
-    public HashSet<string> Origins(Value value)
+    public HashSet<string> Origins(Value value, ISet<string>? slots = null)
     {
         HashSet<string> origins = [];
         HashSet<string> visited = [];
@@ -112,6 +121,7 @@ internal sealed class IlFlow
             }
 
             string slot = origin["load:".Length..];
+            slots?.Add(slot);
             if (slot.StartsWith("field:", StringComparison.Ordinal))
             {
                 origins.Add(slot);
@@ -139,7 +149,7 @@ internal sealed class IlFlow
     /// <summary>
     /// Gets the index of the call an origin names, if it names one.
     /// </summary>
-    /// <param name="origin">An origin from <see cref="Origins(Value)"/>.</param>
+    /// <param name="origin">An origin from <see cref="Origins(Value, ISet{string})"/>.</param>
     /// <returns>The call's index, or -1.</returns>
     public static int CallIndex(string origin) =>
         origin.StartsWith("call:", StringComparison.Ordinal) ? int.Parse(origin["call:".Length..], System.Globalization.CultureInfo.InvariantCulture) : -1;
@@ -151,7 +161,48 @@ internal sealed class IlFlow
     public IEnumerable<(string Field, Value Value)> StoresIntoFields() =>
         this.fieldStores;
 
-    private static bool IsUnconditional(OpCode opCode) =>
+    /// <summary>
+    /// Gets the locals, arguments and fields this method stores into.
+    /// </summary>
+    /// <returns>The slots, named as in <see cref="Origins(Value, ISet{string})"/>.</returns>
+    public IEnumerable<string> StoredSlots() => this.stores.Keys;
+
+    /// <summary>
+    /// Gets the values an instruction takes from the evaluation stack, top first.
+    /// </summary>
+    /// <param name="index">The instruction's index.</param>
+    /// <returns>The values.</returns>
+    public IReadOnlyList<Value> PoppedBy(int index) => this.popped[index];
+
+    /// <summary>
+    /// Gets the instructions control can pass to after an instruction: the next one, unless the instruction
+    /// always transfers control elsewhere, and any branch targets.
+    /// </summary>
+    /// <param name="index">The instruction's index.</param>
+    /// <returns>The indexes of the instructions that can run next.</returns>
+    public IEnumerable<int> Successors(int index)
+    {
+        ClientIl.Instruction instruction = this.Instructions[index];
+        if (!IsUnconditional(instruction.OpCode) && index + 1 < this.Instructions.Count)
+        {
+            yield return index + 1;
+        }
+
+        foreach (int target in instruction.Targets)
+        {
+            if (this.indexAtOffset.TryGetValue(target, out int next))
+            {
+                yield return next;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets whether an instruction always transfers control elsewhere: an unconditional branch, a return or a throw.
+    /// </summary>
+    /// <param name="opCode">The instruction's opcode.</param>
+    /// <returns><see langword="true"/> if control never passes to the next instruction.</returns>
+    public static bool IsUnconditional(OpCode opCode) =>
         opCode == OpCodes.Br || opCode == OpCodes.Br_S || opCode == OpCodes.Leave || opCode == OpCodes.Leave_S
         || opCode == OpCodes.Ret || opCode == OpCodes.Throw || opCode == OpCodes.Rethrow || opCode == OpCodes.Endfinally
         || opCode == OpCodes.Endfilter || opCode == OpCodes.Jmp;
@@ -219,12 +270,14 @@ internal sealed class IlFlow
 
             Value top = stack[^1];
             stack.RemoveAt(stack.Count - 1);
+            this.popped[index].Add(top);
             return top;
         }
 
         if (opCode == OpCodes.Dup)
         {
             Value top = Pop();
+            this.popped[index].Clear();
             stack.Add(top);
             stack.Add(top);
             return [.. stack];
