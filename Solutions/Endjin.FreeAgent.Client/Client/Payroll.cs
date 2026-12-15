@@ -51,19 +51,18 @@ public class Payroll
     /// Retrieves all payroll periods and payments for a tax year.
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a
     /// <see cref="PayrollYearRoot"/> with periods and payments for the tax year.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll/:year and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<PayrollYearRoot> GetPayrollYearAsync(int year)
+    public async Task<PayrollYearRoot> GetPayrollYearAsync(int year, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = $"payroll_year_{year}";
 
         if (this.cache.TryGetValue(cacheKey, out PayrollYearRoot? cached))
@@ -71,12 +70,11 @@ public class Payroll
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}"), cancellationToken).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         if (root == null)
         {
@@ -93,24 +91,23 @@ public class Payroll
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
     /// <param name="period">The period number (0-11, where 0 is April and 11 is March).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="PayrollPeriod"/> with embedded payslips.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="period"/> is not between 0 and 11.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll/:year/:period and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<PayrollPeriod> GetPayrollPeriodAsync(int year, int period)
+    public async Task<PayrollPeriod> GetPayrollPeriodAsync(int year, int period, CancellationToken cancellationToken = default)
     {
         if (period < 0 || period > 11)
         {
             throw new ArgumentOutOfRangeException(nameof(period), "Period must be between 0 and 11.");
         }
-
-        await this.client.InitializeAndAuthorizeAsync();
 
         string cacheKey = $"payroll_period_{year}_{period}";
 
@@ -119,12 +116,11 @@ public class Payroll
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/{period}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/{period}"), cancellationToken).ConfigureAwait(false);
 
         PayrollPeriodRoot? root = await response.Content.ReadFromJsonAsync<PayrollPeriodRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         if (root?.Period == null)
         {
@@ -141,29 +137,28 @@ public class Payroll
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
     /// <param name="paymentDate">The payment due date in YYYY-MM-DD format.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="PayrollYearRoot"/> with the payment status changed to "marked_as_paid".
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/payroll/:year/payments/:payment_date/mark_as_paid and invalidates
     /// the cache for the payroll year.
     /// </remarks>
-    public async Task<PayrollYearRoot> MarkPaymentAsPaidAsync(int year, string paymentDate)
+    public async Task<PayrollYearRoot> MarkPaymentAsPaidAsync(int year, string paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
-        await this.client.InitializeAndAuthorizeAsync();
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.client.PutAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{paymentDate}/mark_as_paid"),
-            null);
-        response.EnsureSuccessStatusCode();
+            null, cancellationToken).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         if (root == null)
         {
@@ -181,29 +176,28 @@ public class Payroll
     /// </summary>
     /// <param name="year">The tax year end (e.g., 2026 for April 2025 - March 2026).</param>
     /// <param name="paymentDate">The payment due date in YYYY-MM-DD format.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="PayrollYearRoot"/> with the payment status changed to "unpaid".
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/payroll/:year/payments/:payment_date/mark_as_unpaid and invalidates
     /// the cache for the payroll year.
     /// </remarks>
-    public async Task<PayrollYearRoot> MarkPaymentAsUnpaidAsync(int year, string paymentDate)
+    public async Task<PayrollYearRoot> MarkPaymentAsUnpaidAsync(int year, string paymentDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
-        await this.client.InitializeAndAuthorizeAsync();
 
         // Note: The FreeAgent API documentation specifies GET for this endpoint
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{paymentDate}/mark_as_unpaid"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{paymentDate}/mark_as_unpaid"), cancellationToken).ConfigureAwait(false);
 
         PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         if (root == null)
         {

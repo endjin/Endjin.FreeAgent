@@ -49,11 +49,12 @@ public class EmailAddresses
     /// <summary>
     /// Retrieves all verified sender email addresses from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// strings where each entry is a verified sender email address in the format "Name &lt;email@domain.com&gt;".
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/email_addresses and caches the result for 1 hour.
@@ -67,10 +68,8 @@ public class EmailAddresses
     /// Minimum access level required: Time
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<string>> GetAllAsync()
+    public async Task<IEnumerable<string>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = "email_addresses_all";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<string>? cached))
@@ -78,12 +77,11 @@ public class EmailAddresses
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/email_addresses"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, "/v2/email_addresses"), cancellationToken).ConfigureAwait(false);
 
         EmailAddressesRoot? root = await response.Content.ReadFromJsonAsync<EmailAddressesRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<string> emailAddresses = root?.EmailAddresses ?? [];
 

@@ -43,19 +43,18 @@ public class SalesTaxRates
     /// <summary>
     /// Retrieves all sales tax rates from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="SalesTaxRate"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/sales_tax_rates and caches the result for 24 hours, as sales
     /// tax rates rarely change during typical usage.
     /// </remarks>
-    public async Task<IEnumerable<SalesTaxRate>> GetAllAsync()
+    public async Task<IEnumerable<SalesTaxRate>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string cacheKey = "sales_tax_rates_all";
 
         if (this.cache.TryGetValue(cacheKey, out IEnumerable<SalesTaxRate>? cached))
@@ -63,10 +62,9 @@ public class SalesTaxRates
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_rates"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_rates"), cancellationToken).ConfigureAwait(false);
 
-        SalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        SalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<SalesTaxRate> rates = root?.SalesTaxRates ?? [];
 

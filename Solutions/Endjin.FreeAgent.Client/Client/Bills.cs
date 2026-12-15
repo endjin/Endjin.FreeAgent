@@ -48,28 +48,25 @@ public class Bills
     /// Creates a new bill in FreeAgent.
     /// </summary>
     /// <param name="bill">The <see cref="Bill"/> object containing the bill details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Bill"/> object with server-assigned values (e.g., ID, URL, reference).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/bills to create a new bill. The cache is not updated as
     /// only aggregate queries are cached.
     /// </remarks>
-    public async Task<Bill> CreateAsync(Bill bill)
+    public async Task<Bill> CreateAsync(Bill bill, CancellationToken cancellationToken = default)
     {
         BillRoot root = new() { Bill = bill };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, BillsEndPoint),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, BillsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Bill ?? throw new InvalidOperationException("Failed to deserialize bill response.");
     }
@@ -85,11 +82,12 @@ public class Bills
     /// <param name="updatedSince">Optional filter to retrieve only bills updated after this timestamp (ISO 8601 format).</param>
     /// <param name="fromDate">Optional start date to filter bills dated on or after this date.</param>
     /// <param name="toDate">Optional end date to filter bills dated on or before this date.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Bill"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bills with the specified query parameters, handles pagination automatically,
     /// and caches the result for 5 minutes.
@@ -99,7 +97,8 @@ public class Bills
         bool nestedBillItems = false,
         DateTimeOffset? updatedSince = null,
         DateOnly? fromDate = null,
-        DateOnly? toDate = null)
+        DateOnly? toDate = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [$"view={view}"];
 
@@ -129,7 +128,7 @@ public class Bills
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
@@ -143,27 +142,26 @@ public class Bills
     /// Retrieves a specific bill by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the bill to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Bill"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bill with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/bills/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Bill> GetByIdAsync(string id)
+    public async Task<Bill> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{BillsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Bill? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            BillRoot? root = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            BillRoot? root = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Bill;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -177,28 +175,25 @@ public class Bills
     /// </summary>
     /// <param name="id">The unique identifier of the bill to update.</param>
     /// <param name="bill">The <see cref="Bill"/> object containing the updated bill details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Bill"/> object as returned by the API.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/bills/{id} to update the bill. The cache entry for this bill
     /// is invalidated after a successful update.
     /// </remarks>
-    public async Task<Bill> UpdateAsync(string id, Bill bill)
+    public async Task<Bill> UpdateAsync(string id, Bill bill, CancellationToken cancellationToken = default)
     {
         BillRoot root = new() { Bill = bill };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for this bill
         string cacheKey = $"{BillsEndPoint}/{id}";
@@ -211,18 +206,17 @@ public class Bills
     /// Deletes a bill from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the bill to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/bills/{id} to delete the bill. The cache entry for this bill
     /// is invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{BillsEndPoint}/{id}";
@@ -233,23 +227,24 @@ public class Bills
     /// Retrieves all bills associated with a specific contact from FreeAgent.
     /// </summary>
     /// <param name="contactUri">The URI of the contact to filter bills by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Bill"/> objects associated with the specified contact.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bills?contact={contactUri}, handles pagination automatically, and caches
     /// the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Bill>> GetAllByContactAsync(Uri contactUri)
+    public async Task<IEnumerable<Bill>> GetAllByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{BillsEndPoint}/contact/{contactUri}";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
@@ -263,23 +258,24 @@ public class Bills
     /// Retrieves all bills associated with a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUri">The URI of the project to filter bills by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Bill"/> objects associated with the specified project.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bills?project={projectUri}, handles pagination automatically, and caches
     /// the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<Bill>> GetAllByProjectAsync(Uri projectUri)
+    public async Task<IEnumerable<Bill>> GetAllByProjectAsync(Uri projectUri, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{BillsEndPoint}/project/{projectUri}";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];

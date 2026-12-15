@@ -49,28 +49,26 @@ public class CreditNotes
     /// Creates a new credit note in FreeAgent.
     /// </summary>
     /// <param name="creditNote">The <see cref="CreditNote"/> object containing the credit note details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="CreditNote"/> object with server-assigned values (e.g., ID, URL, reference).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/credit_notes to create a new credit note. Credit notes reduce the
     /// amount owed on invoices and can be issued for returns, discounts, or corrections.
     /// </remarks>
-    public async Task<CreditNote> CreateAsync(CreditNote creditNote)
+    public async Task<CreditNote> CreateAsync(CreditNote creditNote, CancellationToken cancellationToken = default)
     {
         CreditNoteRoot root = new() { CreditNote = creditNote };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, CreditNotesEndPoint),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -84,11 +82,12 @@ public class CreditNotes
     /// <param name="project">Filter by project URI.</param>
     /// <param name="updatedSince">Filter by last update date - only return credit notes updated after this date.</param>
     /// <param name="sort">Sort order: "created_at", "-created_at", "updated_at", or "-updated_at" (prefix with - for descending). Default is "created_at".</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes with query parameters, handles pagination automatically,
     /// and caches the result for 5 minutes based on the query parameters combination.
@@ -99,7 +98,8 @@ public class CreditNotes
         Uri? contact = null,
         Uri? project = null,
         DateTimeOffset? updatedSince = null,
-        string? sort = null)
+        string? sort = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [$"view={view}"];
 
@@ -134,7 +134,7 @@ public class CreditNotes
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
@@ -148,16 +148,17 @@ public class CreditNotes
     /// Retrieves all credit notes with a specific status from FreeAgent.
     /// </summary>
     /// <param name="status">The status to filter by (e.g., "draft", "open", "overdue", "refunded").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects with the specified status.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method maps the status parameter to the corresponding view and calls <see cref="GetAllAsync"/>.
     /// Status values are case-insensitive. Unrecognized status values default to "all".
     /// </remarks>
-    public async Task<IEnumerable<CreditNote>> GetAllByStatusAsync(string status)
+    public async Task<IEnumerable<CreditNote>> GetAllByStatusAsync(string status, CancellationToken cancellationToken = default)
     {
         string view = status.ToLowerInvariant() switch
         {
@@ -168,30 +169,31 @@ public class CreditNotes
             _ => "all"
         };
 
-        return await this.GetAllAsync(view).ConfigureAwait(false);
+        return await this.GetAllAsync(view, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Retrieves all credit notes associated with a specific contact from FreeAgent.
     /// </summary>
     /// <param name="contactUri">The URI of the contact to filter credit notes by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects associated with the specified contact.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes?contact={contactUri}, handles pagination automatically, and caches
     /// the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<CreditNote>> GetAllByContactAsync(Uri contactUri)
+    public async Task<IEnumerable<CreditNote>> GetAllByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CreditNotesEndPoint}/contact/{contactUri}";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
@@ -205,23 +207,24 @@ public class CreditNotes
     /// Retrieves all credit notes associated with a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUri">The URI of the project to filter credit notes by.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects associated with the specified project.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes?project={projectUri}, handles pagination automatically, and caches
     /// the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<CreditNote>> GetAllByProjectAsync(Uri projectUri)
+    public async Task<IEnumerable<CreditNote>> GetAllByProjectAsync(Uri projectUri, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CreditNotesEndPoint}/project/{projectUri}";
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.ToString())}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
@@ -235,27 +238,26 @@ public class CreditNotes
     /// Retrieves a specific credit note by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CreditNote"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no credit note with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<CreditNote> GetByIdAsync(string id)
+    public async Task<CreditNote> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out CreditNote? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.CreditNote;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -269,28 +271,26 @@ public class CreditNotes
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to update.</param>
     /// <param name="creditNote">The <see cref="CreditNote"/> object containing the updated credit note details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object as returned by the API.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_notes/{id} to update the credit note. The cache entry for this
     /// credit note is invalidated after a successful update.
     /// </remarks>
-    public async Task<CreditNote> UpdateAsync(string id, CreditNote creditNote)
+    public async Task<CreditNote> UpdateAsync(string id, CreditNote creditNote, CancellationToken cancellationToken = default)
     {
         CreditNoteRoot root = new() { CreditNote = creditNote };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"),
-            content).ConfigureAwait(false);
+            root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for this credit note
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
@@ -303,18 +303,17 @@ public class CreditNotes
     /// Deletes a credit note from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/credit_notes/{id} to delete the credit note. The cache entry for this
     /// credit note is invalidated after successful deletion. Only credit notes in draft status can be deleted.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
@@ -325,25 +324,24 @@ public class CreditNotes
     /// Retrieves a credit note as a PDF document from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to retrieve as PDF.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// PDF document as a byte array.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the PDF content is null or invalid.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes/{id}/pdf to retrieve the credit note as a PDF document.
     /// The API returns a JSON response with base64-encoded PDF content, which is decoded before returning.
     /// The result is not cached as PDF generation may vary.
     /// </remarks>
-    public async Task<byte[]> GetPdfAsync(string id)
+    public async Task<byte[]> GetPdfAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/pdf")).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/pdf"), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNotePdfRoot? result = await response.Content.ReadFromJsonAsync<CreditNotePdfRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNotePdfRoot? result = await response.Content.ReadFromJsonAsync<CreditNotePdfRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         if (result?.Pdf?.Content is null)
         {
@@ -357,25 +355,24 @@ public class CreditNotes
     /// Marks a credit note as sent in FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to mark as sent.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to sent.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_notes/{id}/transitions/mark_as_sent to change the credit note
     /// status from draft to sent. The cache entry for this credit note is invalidated.
     /// </remarks>
-    public async Task<CreditNote> MarkAsSentAsync(string id)
+    public async Task<CreditNote> MarkAsSentAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/transitions/mark_as_sent"),
-            JsonContent.Create(new { })).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
@@ -388,25 +385,24 @@ public class CreditNotes
     /// Marks a credit note as draft in FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to mark as draft.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to draft.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_notes/{id}/transitions/mark_as_draft to change the credit note
     /// status back to draft from sent. The cache entry for this credit note is invalidated.
     /// </remarks>
-    public async Task<CreditNote> MarkAsDraftAsync(string id)
+    public async Task<CreditNote> MarkAsDraftAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/transitions/mark_as_draft"),
-            JsonContent.Create(new { })).ConfigureAwait(false);
+            () => JsonContent.Create(new { }), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{CreditNotesEndPoint}/{id}";
@@ -421,31 +417,29 @@ public class CreditNotes
     /// </summary>
     /// <param name="id">The unique identifier of the credit note to send.</param>
     /// <param name="email">The <see cref="InvoiceEmail"/> object containing email details (recipients, subject, body).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="CreditNote"/> object with its status changed to sent.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/credit_notes/{id}/send_email to send the credit note. The credit note
     /// status is automatically changed to "sent". The cache entry for this credit note is invalidated.
     /// </remarks>
-    public async Task<CreditNote> SendEmailAsync(string id, InvoiceEmail email)
+    public async Task<CreditNote> SendEmailAsync(string id, InvoiceEmail email, CancellationToken cancellationToken = default)
     {
         CreditNoteEmailRoot emailRoot = new()
         {
             CreditNote = new CreditNoteEmailWrapper { Email = email }
         };
-        using JsonContent content = JsonContent.Create(emailRoot, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{id}/send_email"),
-            content).ConfigureAwait(false);
+            emailRoot, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{CreditNotesEndPoint}/{id}";

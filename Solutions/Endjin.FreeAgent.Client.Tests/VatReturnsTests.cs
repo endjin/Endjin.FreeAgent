@@ -475,4 +475,32 @@ public class VatReturnsTests
         this.messageHandler.ShouldHaveBeenPutRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/vat_returns/2099-12-31/mark_as_filed");
     }
+
+    [TestMethod]
+    public async Task GetByIdAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.vatReturns.GetByIdAsync("2024-03-31", cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task MarkAsFiledAsync_WithCancelledToken_ThrowsOperationCanceledExceptionWithoutSending()
+    {
+        // Arrange
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await this.vatReturns.MarkAsFiledAsync("2024-03-31", cts.Token));
+
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }

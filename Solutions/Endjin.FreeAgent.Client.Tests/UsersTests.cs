@@ -6,6 +6,9 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+
+using Corvus.Retry.Strategies;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -688,4 +691,79 @@ public class UsersTests
         this.messageHandler?.Dispose();
     }
 
+    [TestMethod]
+    public async Task GetCurrentUserAsync_UninitializedClient_SendsTheBearerToken()
+    {
+        // Arrange
+        FreeAgentClient client = this.CreateUninitializedClient(out _);
+        Users uninitializedUsers = new(client, new MemoryCache(new MemoryCacheOptions()));
+        this.messageHandler.Response = CreateCurrentUserResponse();
+
+        // Act
+        User result = await uninitializedUsers.GetCurrentUserAsync();
+
+        // Assert
+        result.FirstName.ShouldBe("Current");
+        client.IsInitialized.ShouldBeTrue();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.LastRequest!.Headers.Authorization!.Scheme.ShouldBe("Bearer");
+        this.messageHandler.LastRequest.Headers.Authorization.Parameter.ShouldBe("old-token");
+    }
+
+    [TestMethod]
+    public async Task GetCurrentUserAsync_UnauthorizedThenOk_RefreshesTheTokenAndReturnsTheUser()
+    {
+        // Arrange
+        FreeAgentClient client = this.CreateUninitializedClient(out IAuthenticationProvider authenticationProvider);
+        Users uninitializedUsers = new(client, new MemoryCache(new MemoryCacheOptions()));
+        this.messageHandler.SetupResponseSequence(
+            "/v2/users/me",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            CreateCurrentUserResponse());
+
+        // Act
+        User result = await uninitializedUsers.GetCurrentUserAsync();
+
+        // Assert
+        result.FirstName.ShouldBe("Current");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        await authenticationProvider.Received(1).GetAccessTokenAsync(true, Arg.Any<CancellationToken>());
+        this.messageHandler.GetRequest(1)!.Headers.Authorization!.Parameter.ShouldBe("new-token");
+    }
+
+    private static HttpResponseMessage CreateCurrentUserResponse()
+    {
+        UserRoot root = new()
+        {
+            User = new User
+            {
+                Url = new Uri("https://api.freeagent.com/v2/users/1"),
+                FirstName = "Current",
+                LastName = "User",
+                Role = Role.Owner
+            }
+        };
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json")
+        };
+    }
+
+    private FreeAgentClient CreateUninitializedClient(out IAuthenticationProvider authenticationProvider)
+    {
+        IAuthenticationProvider provider = Substitute.For<IAuthenticationProvider>();
+        provider.GetAccessTokenAsync(false, Arg.Any<CancellationToken>()).Returns("old-token");
+        provider.GetAccessTokenAsync(true, Arg.Any<CancellationToken>()).Returns("new-token");
+        authenticationProvider = provider;
+
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(this.messageHandler, disposeHandler: false));
+
+        // Deliberately not initialized: the request pipeline must initialize the client itself.
+        return new FreeAgentClient(provider, this.cache, factory, this.loggerFactory)
+        {
+            RetryStrategyFactory = () => new Count(1),
+        };
+    }
 }

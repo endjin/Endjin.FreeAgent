@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -79,5 +80,33 @@ public class BankStatementUploadsTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement");
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsync_UnauthorizedThenOk_ResendsTheSameBody()
+    {
+        // Arrange
+        Uri bankAccountUrl = new("https://api.freeagent.com/v2/bank_accounts/123");
+        string statementData = Convert.ToBase64String(Encoding.UTF8.GetBytes("OFX,DATA,HERE"));
+
+        BankStatementUploadResponseRoot responseRoot = new() { ImportSummary = new BankStatementUploadResponse { ImportedTransactionCount = 3 } };
+        string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
+
+        this.messageHandler.SetupResponseSequence(
+            "/v2/bank_transactions/statement",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseJson, Encoding.UTF8, "application/json") });
+
+        // Act
+        BankStatementUploadResponse result = await this.bankStatementUploads.UploadStatementAsync(bankAccountUrl, statementData, "ofx");
+
+        // Assert
+        result.ImportedTransactionCount.ShouldBe(3);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        string firstBody = await this.messageHandler.GetRequest(0)!.Content!.ReadAsStringAsync();
+        string secondBody = await this.messageHandler.GetRequest(1)!.Content!.ReadAsStringAsync();
+        firstBody.ShouldContain(statementData);
+        secondBody.ShouldBe(firstBody);
+        this.messageHandler.GetRequest(1)!.Content!.Headers.ContentType!.MediaType.ShouldBe("application/json");
     }
 }

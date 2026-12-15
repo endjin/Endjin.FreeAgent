@@ -48,28 +48,27 @@ public class Categories
     /// <param name="includeSubAccounts">
     /// If <c>true</c>, includes sub-accounts in the response. Defaults to <c>false</c>.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Category"/> objects representing the complete chart of accounts.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/categories and caches the result for 30 minutes. Categories include
     /// nominal codes for assets, liabilities, income, expenses, and other account types used in
     /// double-entry bookkeeping.
     /// </remarks>
-    public async Task<IEnumerable<Category>> GetAllAsync(bool includeSubAccounts = false)
+    public async Task<IEnumerable<Category>> GetAllAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CategoriesEndPoint}?sub_accounts={includeSubAccounts}";
         string endpoint = includeSubAccounts ? $"{CategoriesEndPoint}?sub_accounts=true" : CategoriesEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Category>? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, endpoint)).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CategoriesRoot? root = await response.Content.ReadFromJsonAsync<CategoriesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CategoriesRoot? root = await response.Content.ReadFromJsonAsync<CategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             // Combine all four category arrays into a single collection
             results = root is not null
@@ -89,27 +88,27 @@ public class Categories
     /// Retrieves a specific accounting category by its nominal code.
     /// </summary>
     /// <param name="nominalCode">The nominal code of the category to retrieve (e.g., "001", "310").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Category"/> object with the specified nominal code.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails or the category is not found.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, for example when the category is not found.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the response does not contain a category.</exception>
     /// <remarks>
     /// This method calls GET /v2/categories/:nominal_code directly to retrieve a specific category.
     /// Results are cached for 30 minutes, making repeated lookups efficient.
     /// </remarks>
-    public async Task<Category> GetByNominalCodeAsync(string nominalCode)
+    public async Task<Category> GetByNominalCodeAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{CategoriesEndPoint}/{nominalCode}";
         string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
 
         if (!this.cache.TryGetValue<Category>(cacheKey, out Category? result) || result is null)
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, endpoint)).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             result = root?.Category ?? throw new HttpRequestException($"Category with nominal code {nominalCode} not found.");
             this.cache.Set(cacheKey, result, cacheEntryOptions);
@@ -122,11 +121,12 @@ public class Categories
     /// Creates a new category in FreeAgent.
     /// </summary>
     /// <param name="request">The category creation request containing the category details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// newly created <see cref="Category"/> object.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls POST /v2/categories to create a new category.
@@ -136,18 +136,16 @@ public class Categories
     /// The cache is invalidated after creating a category to ensure subsequent calls to <see cref="GetAllAsync"/> return the updated list.
     /// </para>
     /// </remarks>
-    public async Task<Category> CreateAsync(CategoryCreateRequest request)
+    public async Task<Category> CreateAsync(CategoryCreateRequest request, CancellationToken cancellationToken = default)
     {
         CategoryCreateRequestRoot requestRoot = new() { Category = request };
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsJsonAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, CategoriesEndPoint),
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, CategoriesEndPoint),
             requestRoot,
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache to ensure GetAllAsync returns updated list
         this.cache.Remove(CategoriesEndPoint);
@@ -161,11 +159,12 @@ public class Categories
     /// </summary>
     /// <param name="nominalCode">The nominal code of the category to update.</param>
     /// <param name="request">The category update request containing the updated category details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Category"/> object.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls PUT /v2/categories/:nominal_code to update an existing category.
@@ -175,19 +174,17 @@ public class Categories
     /// The cache is invalidated after updating a category to ensure subsequent calls return the updated data.
     /// </para>
     /// </remarks>
-    public async Task<Category> UpdateAsync(string nominalCode, CategoryUpdateRequest request)
+    public async Task<Category> UpdateAsync(string nominalCode, CategoryUpdateRequest request, CancellationToken cancellationToken = default)
     {
         string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
         CategoryUpdateRequestRoot requestRoot = new() { Category = request };
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsJsonAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, endpoint),
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, endpoint),
             requestRoot,
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache entries
         this.cache.Remove(CategoriesEndPoint);
@@ -201,11 +198,12 @@ public class Categories
     /// Deletes a category from FreeAgent.
     /// </summary>
     /// <param name="nominalCode">The nominal code of the category to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// deleted <see cref="Category"/> object.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls DELETE /v2/categories/:nominal_code to delete a category.
@@ -215,16 +213,14 @@ public class Categories
     /// The cache is invalidated after deleting a category to ensure subsequent calls return the updated list.
     /// </para>
     /// </remarks>
-    public async Task<Category> DeleteAsync(string nominalCode)
+    public async Task<Category> DeleteAsync(string nominalCode, CancellationToken cancellationToken = default)
     {
         string endpoint = $"{CategoriesEndPoint}/{nominalCode}";
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, endpoint)).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache entries
         this.cache.Remove(CategoriesEndPoint);

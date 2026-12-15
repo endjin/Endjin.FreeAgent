@@ -50,12 +50,13 @@ public class EcMossSalesTaxRates
     /// </summary>
     /// <param name="country">The EU member state name (e.g., "Austria", "Germany", "France").</param>
     /// <param name="date">The transaction date for which to retrieve the applicable tax rates.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="EcMossSalesTaxRate"/> objects for the specified country and date.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="country"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/ec_moss/sales_tax_rates?country={country}&amp;date={date} and caches
@@ -65,11 +66,9 @@ public class EcMossSalesTaxRates
     /// Minimum Access Level: Read Only
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<EcMossSalesTaxRate>> GetAsync(string country, DateOnly date)
+    public async Task<IEnumerable<EcMossSalesTaxRate>> GetAsync(string country, DateOnly date, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(country);
-
-        await this.client.InitializeAndAuthorizeAsync();
 
         string dateString = date.ToString("yyyy-MM-dd");
         string cacheKey = $"ec_moss_sales_tax_rates_{country}_{dateString}";
@@ -80,11 +79,10 @@ public class EcMossSalesTaxRates
         }
 
         string encodedCountry = Uri.EscapeDataString(country);
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/ec_moss/sales_tax_rates?country={encodedCountry}&date={dateString}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/ec_moss/sales_tax_rates?country={encodedCountry}&date={dateString}"), cancellationToken).ConfigureAwait(false);
 
-        EcMossSalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<EcMossSalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        EcMossSalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<EcMossSalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<EcMossSalesTaxRate> rates = root?.SalesTaxRates ?? [];
 

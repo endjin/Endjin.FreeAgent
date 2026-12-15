@@ -53,11 +53,12 @@ public class BankTransactions
     /// <param name="toDate">Optional end date to filter transactions to (inclusive). Format: YYYY-MM-DD.</param>
     /// <param name="updatedSince">Optional timestamp to filter transactions updated since this date/time (ISO 8601 format).</param>
     /// <param name="lastUploadedOnly">If true, returns only transactions from the most recent statement upload.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_transactions with appropriate query parameters, handles
     /// pagination automatically, and caches the result for 5 minutes. The bank_account parameter is
@@ -69,7 +70,8 @@ public class BankTransactions
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
         DateTimeOffset? updatedSince = null,
-        bool lastUploadedOnly = false)
+        bool lastUploadedOnly = false,
+        CancellationToken cancellationToken = default)
     {
         string queryString = $"?view={view}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
@@ -98,7 +100,7 @@ public class BankTransactions
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankTransaction>? results))
         {
             List<BankTransactionsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankTransactionsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankTransactions)];
@@ -112,102 +114,106 @@ public class BankTransactions
     /// Retrieves unexplained bank transactions from FreeAgent for a specific bank account.
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// unexplained <see cref="BankTransaction"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls <see cref="GetAllAsync"/> with view="unexplained" to retrieve only transactions
     /// that have not yet been explained or reconciled.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> GetUnexplainedAsync(Uri bankAccountUri) => await this.GetAllAsync(bankAccountUri, "unexplained").ConfigureAwait(false);
+    public async Task<IEnumerable<BankTransaction>> GetUnexplainedAsync(Uri bankAccountUri, CancellationToken cancellationToken = default) => await this.GetAllAsync(bankAccountUri, "unexplained", cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Retrieves explained bank transactions from FreeAgent for a specific bank account.
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// explained <see cref="BankTransaction"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls <see cref="GetAllAsync"/> with view="explained" to retrieve only transactions
     /// that have been explained or reconciled.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> GetExplainedAsync(Uri bankAccountUri) => await this.GetAllAsync(bankAccountUri, "explained").ConfigureAwait(false);
+    public async Task<IEnumerable<BankTransaction>> GetExplainedAsync(Uri bankAccountUri, CancellationToken cancellationToken = default) => await this.GetAllAsync(bankAccountUri, "explained", cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Retrieves manual bank transactions from FreeAgent for a specific bank account.
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// manually-entered <see cref="BankTransaction"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls <see cref="GetAllAsync"/> with view="manual" to retrieve only transactions
     /// that were manually created by users rather than imported from bank feeds or statement uploads.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> GetManualTransactionsAsync(Uri bankAccountUri) => await this.GetAllAsync(bankAccountUri, "manual").ConfigureAwait(false);
+    public async Task<IEnumerable<BankTransaction>> GetManualTransactionsAsync(Uri bankAccountUri, CancellationToken cancellationToken = default) => await this.GetAllAsync(bankAccountUri, "manual", cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Retrieves imported bank transactions from FreeAgent for a specific bank account.
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// imported <see cref="BankTransaction"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls <see cref="GetAllAsync"/> with view="imported" to retrieve only transactions
     /// that were imported from bank feeds or statement uploads rather than manually entered.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> GetImportedTransactionsAsync(Uri bankAccountUri) => await this.GetAllAsync(bankAccountUri, "imported").ConfigureAwait(false);
+    public async Task<IEnumerable<BankTransaction>> GetImportedTransactionsAsync(Uri bankAccountUri, CancellationToken cancellationToken = default) => await this.GetAllAsync(bankAccountUri, "imported", cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Retrieves bank transactions marked for review from FreeAgent for a specific bank account.
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects that have been flagged for review.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls <see cref="GetAllAsync"/> with view="marked_for_review" to retrieve only transactions
     /// that require attention or verification.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> GetMarkedForReviewAsync(Uri bankAccountUri) => await this.GetAllAsync(bankAccountUri, "marked_for_review").ConfigureAwait(false);
+    public async Task<IEnumerable<BankTransaction>> GetMarkedForReviewAsync(Uri bankAccountUri, CancellationToken cancellationToken = default) => await this.GetAllAsync(bankAccountUri, "marked_for_review", cancellationToken: cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Retrieves a specific bank transaction by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the bank transaction to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankTransaction"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bank transaction with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_transactions/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<BankTransaction> GetByIdAsync(string id)
+    public async Task<BankTransaction> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{BankTransactionsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out BankTransaction? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            BankTransactionRoot? content = await response.Content.ReadFromJsonAsync<BankTransactionRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            BankTransactionRoot? content = await response.Content.ReadFromJsonAsync<BankTransactionRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = content?.BankTransaction;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -220,8 +226,9 @@ public class BankTransactions
     /// Deletes a bank transaction from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the bank transaction to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls DELETE /v2/bank_transactions/{id} to delete the transaction. The cache entry for this
@@ -232,12 +239,10 @@ public class BankTransactions
     /// Transactions that have partial or complete explanations cannot be deleted and will result in an error.
     /// </para>
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache for both the transaction list and the specific transaction
         string cacheKey = $"{BankTransactionsEndPoint}/{id}";
@@ -250,11 +255,12 @@ public class BankTransactions
     /// <param name="bankAccountUri">The URI of the bank account the statement belongs to.</param>
     /// <param name="statementData">The statement file content as a byte array.</param>
     /// <param name="fileName">The name of the statement file (e.g., "statement.ofx", "statement.csv").</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects created from the uploaded statement.
     /// </returns>
-    /// <exception cref="HttpRequestException">
+    /// <exception cref="FreeAgentApiException">
     /// Thrown when the API request fails. Possible error responses include:
     /// <list type="bullet">
     /// <item><description>400 Bad Request - The request is malformed or contains invalid data.</description></item>
@@ -267,21 +273,26 @@ public class BankTransactions
     /// to upload and parse a bank statement file. The API automatically creates bank transactions from the statement data.
     /// Supported file formats include OFX, QBO, QIF, or supported CSV file.
     /// </remarks>
-    public async Task<IEnumerable<BankTransaction>> UploadStatementAsync(Uri bankAccountUri, byte[] statementData, string fileName)
+    public async Task<IEnumerable<BankTransaction>> UploadStatementAsync(Uri bankAccountUri, byte[] statementData, string fileName, CancellationToken cancellationToken = default)
     {
         string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
-        using MultipartFormDataContent content = new();
-        ByteArrayContent fileContent = new(statementData);
-        content.Add(fileContent, "statement", fileName);
+        // Copy the caller's bytes once, so a retry or 401 replay sends the same file even if the caller
+        // changes the array while the call is in progress.
+        byte[] statementBytes = statementData.ToArray();
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
+        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"),
-            content).ConfigureAwait(false);
+            () =>
+            {
+                MultipartFormDataContent content = new();
+                ByteArrayContent fileContent = new(statementBytes);
+                content.Add(fileContent, "statement", fileName);
+                return content;
+            },
+            cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return results?.BankTransactions ?? [];
     }
@@ -291,11 +302,12 @@ public class BankTransactions
     /// </summary>
     /// <param name="bankAccountUri">The URI of the bank account the transactions belong to.</param>
     /// <param name="transactions">The collection of transactions to upload.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects created from the uploaded transactions.
     /// </returns>
-    /// <exception cref="HttpRequestException">
+    /// <exception cref="FreeAgentApiException">
     /// Thrown when the API request fails. Possible error responses include:
     /// <list type="bullet">
     /// <item><description>400 Bad Request - The request is malformed or contains invalid data.</description></item>
@@ -319,7 +331,7 @@ public class BankTransactions
     /// </para>
     /// </remarks>
     /// <seealso cref="BankTransactionUpload"/>
-    public async Task<IEnumerable<BankTransaction>> UploadStatementAsJsonAsync(Uri bankAccountUri, IEnumerable<BankTransactionUpload> transactions)
+    public async Task<IEnumerable<BankTransaction>> UploadStatementAsJsonAsync(Uri bankAccountUri, IEnumerable<BankTransactionUpload> transactions, CancellationToken cancellationToken = default)
     {
         string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
 
@@ -328,14 +340,10 @@ public class BankTransactions
             Statement = transactions
         };
 
-        using JsonContent content = JsonContent.Create(uploadRoot, options: SharedJsonOptions.SourceGenOptions);
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"),
-            content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"), uploadRoot, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return results?.BankTransactions ?? [];
     }

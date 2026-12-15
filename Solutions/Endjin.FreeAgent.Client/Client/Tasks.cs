@@ -46,29 +46,27 @@ public class Tasks
     /// Creates a new task in FreeAgent.
     /// </summary>
     /// <param name="taskItem">The <see cref="TaskItem"/> object containing the task details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="TaskItem"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when the TaskItem.Project property is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/tasks?project={projectId} to create a new task. The project ID is extracted
     /// from the TaskItem.Project property. The cache is not updated as only aggregate queries are cached.
     /// </remarks>
-    public async Task<TaskItem> CreateAsync(TaskItem taskItem)
+    public async Task<TaskItem> CreateAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
         string projectId = taskItem.Project?.Segments.Last() ?? throw new ArgumentException("TaskItem.Project cannot be null.", nameof(taskItem));
 
         TaskRoot root = new() { TaskItem = taskItem };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={projectId}"), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={projectId}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.TaskItem ?? throw new InvalidOperationException("Failed to deserialize task response.");
     }
@@ -77,17 +75,18 @@ public class Tasks
     /// Retrieves a specific task by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the task to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="TaskItem"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no task with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/tasks/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<TaskItem> GetByIdAsync(string id)
+    public async Task<TaskItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -98,10 +97,9 @@ public class Tasks
             return cached!;
         }
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        TaskRoot? root = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TaskRoot? root = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         TaskItem? item = root?.TaskItem;
 
@@ -133,11 +131,12 @@ public class Tasks
     /// <param name="project">
     /// Optional filter to retrieve only tasks for a specific project.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="TaskItem"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/tasks with the specified query parameters, handles pagination automatically,
     /// and caches the result for 5 minutes using a cache key that includes all parameters.
@@ -146,7 +145,8 @@ public class Tasks
         string? view = null,
         string? sort = null,
         DateTimeOffset? updatedSince = null,
-        Uri? project = null)
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [];
 
@@ -176,7 +176,8 @@ public class Tasks
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
         {
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}{queryString}"),
+                cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
@@ -190,23 +191,24 @@ public class Tasks
     /// Retrieves all tasks for a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUrl">The URI of the project to retrieve tasks for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="TaskItem"/> objects associated with the specified project.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/tasks?project={projectUrl}, handles pagination automatically, and caches
     /// the result for 5 minutes. All tasks for the project are included regardless of status.
     /// </remarks>
-    public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl)
+    public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
         string urlSegment = $"{TasksEndPoint}?project={projectUrl}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
         {
-            List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -219,28 +221,26 @@ public class Tasks
     /// Updates an existing task in FreeAgent.
     /// </summary>
     /// <param name="taskItem">The <see cref="TaskItem"/> object containing the updated task details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="TaskItem"/> object with server-assigned values (e.g., updated_at).
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when the TaskItem.Url property is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/tasks/{taskId} to update the task. The task ID is extracted from the
     /// TaskItem.Url property. The cache is not invalidated as task updates are typically infrequent.
     /// </remarks>
-    public async Task<TaskItem> UpdateTaskAsync(TaskItem taskItem)
+    public async Task<TaskItem> UpdateTaskAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
         string taskId = taskItem.Url?.Segments.Last() ?? throw new ArgumentException("TaskItem.Url cannot be null.", nameof(taskItem));
         TaskRoot root = new() { TaskItem = taskItem };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.TaskItem ?? throw new InvalidOperationException("Failed to deserialize task response.");
     }
@@ -249,20 +249,19 @@ public class Tasks
     /// Deletes a task from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the task to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/tasks/{id} to delete a task. The task must be deletable
     /// (check <see cref="TaskItem.IsDeletable"/>) before calling this method.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
     }
 }

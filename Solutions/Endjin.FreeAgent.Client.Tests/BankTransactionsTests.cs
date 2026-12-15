@@ -5,6 +5,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -719,5 +720,88 @@ public class BankTransactionsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsync_UnauthorizedThenOk_ResendsTheMultipartStatement()
+    {
+        // Arrange
+        Uri bankAccountUri = new("https://api.freeagent.com/v2/bank_accounts/123");
+        byte[] statementData = Encoding.UTF8.GetBytes("OFX DATA HERE");
+
+        BankTransactionsRoot responseRoot = new() { BankTransactions = [new() { Description = "From statement" }] };
+        string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
+
+        this.messageHandler.SetupResponseSequence(
+            "/v2/bank_transactions/statement",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(responseJson, Encoding.UTF8, "application/json") });
+
+        // Act
+        IEnumerable<BankTransaction> result = await this.bankTransactions.UploadStatementAsync(bankAccountUri, statementData, "statement.ofx");
+
+        // Assert
+        result.Single().Description.ShouldBe("From statement");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        HttpRequestMessage replay = this.messageHandler.GetRequest(1)!;
+        replay.Content!.Headers.ContentType!.MediaType.ShouldBe("multipart/form-data");
+        string replayBody = await replay.Content.ReadAsStringAsync();
+        replayBody.ShouldContain("name=statement");
+        replayBody.ShouldContain("filename=statement.ofx");
+        replayBody.ShouldContain("OFX DATA HERE");
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsync_ArrayChangedDuringFirstAttempt_ReplaysTheOriginalBytes()
+    {
+        // Arrange
+        Uri bankAccountUri = new("https://api.freeagent.com/v2/bank_accounts/123");
+        byte[] statementData = Encoding.UTF8.GetBytes("OFX DATA HERE");
+        this.messageHandler.OnRequest = _ => Encoding.UTF8.GetBytes("CHANGED!!!!!!").CopyTo(statementData, 0);
+        this.messageHandler.SetupResponseSequence(
+            "/v2/bank_transactions/statement",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"bank_transactions\":[]}", Encoding.UTF8, "application/json") });
+
+        // Act
+        await this.bankTransactions.UploadStatementAsync(bankAccountUri, statementData, "statement.ofx");
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        string replayBody = await this.messageHandler.GetRequest(1)!.Content!.ReadAsStringAsync();
+        replayBody.ShouldContain("OFX DATA HERE");
+        replayBody.ShouldNotContain("CHANGED");
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsJsonAsync_OneShotSequenceUnauthorizedThenOk_ReplaysTheSameNonEmptyStatement()
+    {
+        // Arrange: a sequence that can be enumerated only once.
+        Uri bankAccountUri = new("https://api.freeagent.com/v2/bank_accounts/123");
+        int enumerations = 0;
+        IEnumerable<BankTransactionUpload> OneShot()
+        {
+            if (++enumerations > 1)
+            {
+                yield break;
+            }
+
+            yield return new BankTransactionUpload { DatedOn = new DateOnly(2025, 1, 2), Description = "Coffee", Amount = -3.5m };
+        }
+
+        this.messageHandler.SetupResponseSequence(
+            "/v2/bank_transactions/statement",
+            new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"bank_transactions\":[]}", Encoding.UTF8, "application/json") });
+
+        // Act
+        await this.bankTransactions.UploadStatementAsJsonAsync(bankAccountUri, OneShot());
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        string first = await this.messageHandler.GetRequest(0)!.Content!.ReadAsStringAsync();
+        string replay = await this.messageHandler.GetRequest(1)!.Content!.ReadAsStringAsync();
+        first.ShouldContain("Coffee");
+        replay.ShouldBe(first);
     }
 }

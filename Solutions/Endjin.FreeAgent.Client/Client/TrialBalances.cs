@@ -67,11 +67,12 @@ public class TrialBalances
     /// <paramref name="fromDate"/>, the summary covers the period from accounting start through the specified date.
     /// If neither date is provided, returns the current trial balance.
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="TrialBalanceSummaryEntry"/> objects representing each category in the trial balance.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/accounting/trial_balance/summary and caches the result for 15 minutes.
@@ -90,7 +91,8 @@ public class TrialBalances
     /// </remarks>
     public async Task<IEnumerable<TrialBalanceSummaryEntry>> GetSummaryAsync(
         DateOnly? fromDate = null,
-        DateOnly? toDate = null)
+        DateOnly? toDate = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [];
 
@@ -112,14 +114,11 @@ public class TrialBalances
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"{TrialBalanceSummaryEndpoint}{queryString}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"{TrialBalanceSummaryEndpoint}{queryString}"), cancellationToken).ConfigureAwait(false);
 
         TrialBalanceSummaryRoot? root = await response.Content.ReadFromJsonAsync<TrialBalanceSummaryRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
 
@@ -131,11 +130,12 @@ public class TrialBalances
     /// <summary>
     /// Retrieves the opening balances from the trial balance summary.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="TrialBalanceSummaryEntry"/> objects representing the opening balances for each category.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/accounting/trial_balance/summary/opening_balances and caches the result
@@ -149,7 +149,7 @@ public class TrialBalances
     /// Minimum Access Level: Tax, Accounting &amp; Users
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<TrialBalanceSummaryEntry>> GetOpeningBalancesAsync()
+    public async Task<IEnumerable<TrialBalanceSummaryEntry>> GetOpeningBalancesAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = OpeningBalancesEndpoint;
 
@@ -158,14 +158,11 @@ public class TrialBalances
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, OpeningBalancesEndpoint)).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, OpeningBalancesEndpoint), cancellationToken).ConfigureAwait(false);
 
         TrialBalanceSummaryRoot? root = await response.Content.ReadFromJsonAsync<TrialBalanceSummaryRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
 

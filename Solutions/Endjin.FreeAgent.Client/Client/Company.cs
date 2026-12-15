@@ -47,11 +47,12 @@ public class Company
     /// <summary>
     /// Retrieves the authenticated company's information from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Domain.Company"/> object with the company's profile and settings.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -62,18 +63,16 @@ public class Company
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<Domain.Company> GetAsync()
+    public async Task<Domain.Company> GetAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = CompanyEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out Domain.Company? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, CompanyEndPoint)).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, CompanyEndPoint), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            CompanyRoot? root = await response.Content.ReadFromJsonAsync<CompanyRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            CompanyRoot? root = await response.Content.ReadFromJsonAsync<CompanyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Company;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -85,11 +84,12 @@ public class Company
     /// <summary>
     /// Retrieves the list of valid business categories from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a
     /// list of valid business category names that can be assigned to a company.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -101,18 +101,16 @@ public class Company
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<List<string>> GetBusinessCategoriesAsync()
+    public async Task<List<string>> GetBusinessCategoriesAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = BusinessCategoriesEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out List<string>? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, BusinessCategoriesEndPoint)).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, BusinessCategoriesEndPoint), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            BusinessCategoriesRoot? root = await response.Content.ReadFromJsonAsync<BusinessCategoriesRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            BusinessCategoriesRoot? root = await response.Content.ReadFromJsonAsync<BusinessCategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.BusinessCategories ?? [];
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -124,11 +122,12 @@ public class Company
     /// <summary>
     /// Retrieves the tax timeline with upcoming tax events and deadlines from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a
     /// list of <see cref="TaxTimelineItem"/> objects representing upcoming tax obligations.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -145,14 +144,12 @@ public class Company
     /// Minimum Access Level: Tax, Accounting and Users
     /// </para>
     /// </remarks>
-    public async Task<List<TaxTimelineItem>> GetTaxTimelineAsync()
+    public async Task<List<TaxTimelineItem>> GetTaxTimelineAsync(CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-            new Uri(freeAgentClient.ApiBaseUrl, TaxTimelineEndPoint)).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+            new Uri(freeAgentClient.ApiBaseUrl, TaxTimelineEndPoint), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TaxTimelineRoot? root = await response.Content.ReadFromJsonAsync<TaxTimelineRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TaxTimelineRoot? root = await response.Content.ReadFromJsonAsync<TaxTimelineRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.TimelineItems ?? [];
     }

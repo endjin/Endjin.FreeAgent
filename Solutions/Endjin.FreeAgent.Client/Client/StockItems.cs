@@ -50,15 +50,16 @@ public class StockItems
     /// Optional sort order for the results. Valid values are: created_at (default), description, updated_at.
     /// Prefix with a hyphen for descending order (e.g., "-created_at").
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="StockItem"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/stock_items and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<StockItem>> GetAllAsync(string? sort = null)
+    public async Task<IEnumerable<StockItem>> GetAllAsync(string? sort = null, CancellationToken cancellationToken = default)
     {
         string cacheKey = string.IsNullOrEmpty(sort) ? StockItemsEndPoint : $"{StockItemsEndPoint}_{sort}";
 
@@ -67,18 +68,15 @@ public class StockItems
             return cached!;
         }
 
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-
         string endpoint = StockItemsEndPoint;
         if (!string.IsNullOrEmpty(sort))
         {
             endpoint += $"?sort={Uri.EscapeDataString(sort)}";
         }
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint)).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-        StockItemsRoot? root = await response.Content.ReadFromJsonAsync<StockItemsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        StockItemsRoot? root = await response.Content.ReadFromJsonAsync<StockItemsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<StockItem> items = root?.StockItems ?? [];
 
@@ -91,17 +89,18 @@ public class StockItems
     /// Retrieves a specific stock item by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the stock item to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="StockItem"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no stock item with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/stock_items/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<StockItem> GetByIdAsync(string id)
+    public async Task<StockItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -112,12 +111,9 @@ public class StockItems
             return cached!;
         }
 
-        await this.freeAgentClient.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{StockItemsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{StockItemsEndPoint}/{id}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-
-        StockItemRoot? root = await response.Content.ReadFromJsonAsync<StockItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        StockItemRoot? root = await response.Content.ReadFromJsonAsync<StockItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         StockItem? item = root?.StockItem;
 

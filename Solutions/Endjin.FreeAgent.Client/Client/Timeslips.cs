@@ -51,11 +51,12 @@ public class Timeslips
     /// Creates a new timeslip in FreeAgent.
     /// </summary>
     /// <param name="timeslip">The <see cref="Timeslip"/> object containing the timeslip details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="Timeslip"/> object with server-assigned values (e.g., URL, created_at).
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -66,17 +67,14 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<Timeslip> CreateAsync(Timeslip timeslip)
+    public async Task<Timeslip> CreateAsync(Timeslip timeslip, CancellationToken cancellationToken = default)
     {
         TimeslipRoot root = new() { Timeslip = timeslip };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -85,11 +83,12 @@ public class Timeslips
     /// Creates multiple timeslips in FreeAgent in a single batch operation.
     /// </summary>
     /// <param name="timeslips">The collection of <see cref="Timeslip"/> objects to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// created <see cref="Timeslip"/> objects with server-assigned values.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -100,17 +99,14 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<Timeslip>> CreateBatchAsync(IEnumerable<Timeslip> timeslips)
+    public async Task<IEnumerable<Timeslip>> CreateBatchAsync(IEnumerable<Timeslip> timeslips, CancellationToken cancellationToken = default)
     {
         TimeslipsRoot root = new() { Timeslips = [.. timeslips] };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), content).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslips ?? throw new InvalidOperationException("Failed to deserialize timeslips response.");
     }
@@ -119,12 +115,13 @@ public class Timeslips
     /// Retrieves a specific timeslip by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the timeslip to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Timeslip"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no timeslip with the specified ID is found.</exception>
     /// <remarks>
     /// <para>
@@ -134,7 +131,7 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<Timeslip> GetByIdAsync(string id)
+    public async Task<Timeslip> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -145,11 +142,10 @@ public class Timeslips
             return cached!;
         }
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}")).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-        TimeslipRoot? root = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TimeslipRoot? root = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         Timeslip? item = root?.Timeslip;
 
@@ -177,11 +173,12 @@ public class Timeslips
     /// <param name="user">Optional filter to retrieve only timeslips for a specific user.</param>
     /// <param name="task">Optional filter to retrieve only timeslips for a specific task.</param>
     /// <param name="project">Optional filter to retrieve only timeslips for a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects matching the specified criteria.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/timeslips with the specified query parameters, handles pagination automatically,
@@ -199,7 +196,8 @@ public class Timeslips
         bool? nested = null,
         Uri? user = null,
         Uri? task = null,
-        Uri? project = null)
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
     {
         List<string> queryParams = [];
 
@@ -249,7 +247,8 @@ public class Timeslips
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
         {
             List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"))
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
+                cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
@@ -263,11 +262,12 @@ public class Timeslips
     /// Retrieves all timeslips for a specific project from FreeAgent.
     /// </summary>
     /// <param name="projectUrl">The URL of the project to retrieve timeslips for.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects associated with the specified project.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/timeslips?project={projectUrl}, handles pagination automatically, and caches
@@ -277,9 +277,9 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<Timeslip>> GetByProjectUrlAsync(string projectUrl)
+    public async Task<IEnumerable<Timeslip>> GetByProjectUrlAsync(string projectUrl, CancellationToken cancellationToken = default)
     {
-        return await this.GetAllAsync(project: new Uri(projectUrl)).ConfigureAwait(false);
+        return await this.GetAllAsync(project: new Uri(projectUrl), cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -288,11 +288,12 @@ public class Timeslips
     /// <param name="userId">The ID of the user to retrieve timeslips for.</param>
     /// <param name="fromDate">The start date of the range (format: yyyy-MM-dd).</param>
     /// <param name="toDate">The end date of the range (format: yyyy-MM-dd).</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects logged by the specified user within the date range.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/timeslips?from_date={fromDate}&amp;to_date={toDate}&amp;view=all&amp;user={userUri},
@@ -303,14 +304,14 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate)
+    public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate, CancellationToken cancellationToken = default)
     {
         string urlSegment = $"{TimeslipsEndPoint}?from_date={fromDate}&to_date={toDate}&view=all&user=https://api.freeagent.com/v2/users/{userId}";
         string cacheKey = urlSegment;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
         {
-            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment)).ConfigureAwait(false);
+            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -323,9 +324,10 @@ public class Timeslips
     /// Updates an existing timeslip in FreeAgent.
     /// </summary>
     /// <param name="timeslip">The <see cref="Timeslip"/> object containing the updated timeslip details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when the Timeslip.Url property is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls PUT /v2/timeslips/{timeslipId} to update the timeslip. The timeslip ID is extracted from the
@@ -335,25 +337,23 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task UpdateAsync(Timeslip timeslip)
+    public async Task UpdateAsync(Timeslip timeslip, CancellationToken cancellationToken = default)
     {
         string timeslipId = timeslip.Url?.Segments.Last() ?? throw new ArgumentException("Timeslip.Url cannot be null.", nameof(timeslip));
         TimeslipRoot root = new() { Timeslip = timeslip };
-        using JsonContent content = JsonContent.Create(root, options: SharedJsonOptions.SourceGenOptions);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), content).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), root, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Deletes a timeslip from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the timeslip to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls DELETE /v2/timeslips/{id} to delete a timeslip.
@@ -362,26 +362,25 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Starts a timer on a timeslip for real-time time tracking.
     /// </summary>
     /// <param name="id">The unique identifier of the timeslip to start the timer on.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Timeslip"/> object with the timer information.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -392,16 +391,14 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<Timeslip> StartTimerAsync(string id)
+    public async Task<Timeslip> StartTimerAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), null).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), null, cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -410,12 +407,13 @@ public class Timeslips
     /// Stops a running timer on a timeslip.
     /// </summary>
     /// <param name="id">The unique identifier of the timeslip to stop the timer on.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Timeslip"/> object with the accumulated hours.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
@@ -426,16 +424,14 @@ public class Timeslips
     /// Minimum Access Level: Time
     /// </para>
     /// </remarks>
-    public async Task<Timeslip> StopTimerAsync(string id)
+    public async Task<Timeslip> StopTimerAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer")).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), cancellationToken).ConfigureAwait(false);
 
-        response.EnsureSuccessStatusCode();
-
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }

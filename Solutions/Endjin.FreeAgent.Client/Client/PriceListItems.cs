@@ -46,30 +46,27 @@ public class PriceListItems
     /// Creates a new price list item in FreeAgent.
     /// </summary>
     /// <param name="item">The <see cref="PriceListItem"/> object containing the price list item details to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="PriceListItem"/> object with server-assigned values (e.g., ID, URL).
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="item"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/price_list_items to create a new price list item. The cache is invalidated
     /// to ensure subsequent queries return up-to-date data.
     /// </remarks>
-    public async Task<PriceListItem> CreateAsync(PriceListItem item)
+    public async Task<PriceListItem> CreateAsync(PriceListItem item, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
 
         PriceListItemRoot data = new() { PriceListItem = item };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/price_list_items"), data, cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsync(new Uri(this.client.ApiBaseUrl, "/v2/price_list_items"), content);
-        response.EnsureSuccessStatusCode();
-
-        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.InvalidateAllCache();
 
@@ -83,15 +80,16 @@ public class PriceListItems
     /// Optional sort order for the results. Valid values are: created_at (default), code, updated_at.
     /// Prefix with a hyphen for descending order (e.g., "-created_at").
     /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="PriceListItem"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/price_list_items and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<PriceListItem>> GetAllAsync(string? sort = null)
+    public async Task<IEnumerable<PriceListItem>> GetAllAsync(string? sort = null, CancellationToken cancellationToken = default)
     {
         string cacheKey = string.IsNullOrEmpty(sort) ? "price_list_items_all" : $"price_list_items_all_{sort}";
 
@@ -100,18 +98,15 @@ public class PriceListItems
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         string endpoint = "/v2/price_list_items";
         if (!string.IsNullOrEmpty(sort))
         {
             endpoint += $"?sort={Uri.EscapeDataString(sort)}";
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, endpoint));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
 
-        PriceListItemsRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemsRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PriceListItemsRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<PriceListItem> items = root?.PriceListItems ?? [];
 
@@ -124,17 +119,18 @@ public class PriceListItems
     /// Retrieves a specific price list item by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the price list item to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="PriceListItem"/> object with the specified ID.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no price list item with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/price_list_items/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<PriceListItem> GetByIdAsync(string id)
+    public async Task<PriceListItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -145,12 +141,9 @@ public class PriceListItems
             return cached!;
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"));
-        response.EnsureSuccessStatusCode();
-
-        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         PriceListItem? item = root?.PriceListItem;
 
@@ -169,32 +162,29 @@ public class PriceListItems
     /// </summary>
     /// <param name="id">The unique identifier of the price list item to update.</param>
     /// <param name="item">The <see cref="PriceListItem"/> object containing the updated price list item details.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="PriceListItem"/> object as returned by the API.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="item"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/price_list_items/{id} to update the price list item. The cache entries for this
     /// price list item and all price list item queries are invalidated after a successful update.
     /// </remarks>
-    public async Task<PriceListItem> UpdateAsync(string id, PriceListItem item)
+    public async Task<PriceListItem> UpdateAsync(string id, PriceListItem item, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(item);
 
         PriceListItemRoot data = new() { PriceListItem = item };
-        using JsonContent content = JsonContent.Create(data, options: SharedJsonOptions.SourceGenOptions);
 
-        await this.client.InitializeAndAuthorizeAsync();
+        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), data, cancellationToken).ConfigureAwait(false);
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), content);
-        response.EnsureSuccessStatusCode();
-
-        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"price_list_item_{id}");
         this.InvalidateAllCache();
@@ -206,21 +196,19 @@ public class PriceListItems
     /// Deletes a price list item from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the price list item to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/price_list_items/{id} to delete the price list item. The cache entries for
     /// this price list item and all price list item queries are invalidated after successful deletion.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), cancellationToken).ConfigureAwait(false);
 
         this.cache.Remove($"price_list_item_{id}");
         this.InvalidateAllCache();

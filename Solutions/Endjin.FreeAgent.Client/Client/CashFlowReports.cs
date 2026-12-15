@@ -44,20 +44,19 @@ public class CashFlowReports
     /// </summary>
     /// <param name="fromDate">The start date of the reporting period.</param>
     /// <param name="toDate">The end date of the reporting period.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="CashFlow"/> object with monthly aggregated incoming and outgoing cash flow data.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/cashflow?from_date={fromDate}&amp;to_date={toDate} and caches the
     /// result for 30 minutes. The report provides monthly aggregated cash flow data during the specified period.
     /// </remarks>
-    public async Task<CashFlow> GetAsync(DateOnly fromDate, DateOnly toDate)
+    public async Task<CashFlow> GetAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
         string url = $"/v2/cashflow?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
         string cacheKey = $"cash_flow_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
         
@@ -66,10 +65,9 @@ public class CashFlowReports
             return cached!;
         }
 
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(new Uri(this.client.ApiBaseUrl, url));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
         
-        CashFlowRoot? root = await response.Content.ReadFromJsonAsync<CashFlowRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+        CashFlowRoot? root = await response.Content.ReadFromJsonAsync<CashFlowRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         CashFlow? cashFlow = (root?.CashFlow) ?? throw new InvalidOperationException("Failed to retrieve cash flow report");
 
         this.cache.Set(cacheKey, cashFlow, TimeSpan.FromMinutes(30));

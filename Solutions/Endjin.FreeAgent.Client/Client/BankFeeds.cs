@@ -42,22 +42,23 @@ public class BankFeeds
     /// <summary>
     /// Retrieves all bank feeds for the company.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankFeed"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_feeds and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<IEnumerable<BankFeed>> GetAllAsync()
+    public async Task<IEnumerable<BankFeed>> GetAllAsync(CancellationToken cancellationToken = default)
     {
         string cacheKey = BankFeedsEndPoint;
 
         if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankFeed>? results))
         {
             List<BankFeedsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankFeedsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, BankFeedsEndPoint))
+                new Uri(this.freeAgentClient.ApiBaseUrl, BankFeedsEndPoint), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankFeeds ?? [])];
@@ -71,27 +72,26 @@ public class BankFeeds
     /// Retrieves a specific bank feed by its ID.
     /// </summary>
     /// <param name="id">The unique identifier of the bank feed to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankFeed"/> object with the specified ID.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bank feed with the specified ID is found.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_feeds/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<BankFeed> GetByIdAsync(string id)
+    public async Task<BankFeed> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{BankFeedsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out BankFeed? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankFeedsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            BankFeedRoot? root = await response.Content.ReadFromJsonAsync<BankFeedRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            BankFeedRoot? root = await response.Content.ReadFromJsonAsync<BankFeedRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.BankFeed;
             this.cache.Set(cacheKey, results, cacheEntryOptions);

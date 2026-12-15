@@ -55,27 +55,26 @@ public class Attachments
     /// Retrieves attachment metadata by its ID from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the attachment.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Attachment"/> object with its metadata.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the attachment is not found or cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/attachments/{id} and caches the result for 5 minutes.
     /// </remarks>
-    public async Task<Attachment> GetByIdAsync(string id)
+    public async Task<Attachment> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         string cacheKey = $"{AttachmentsEndPoint}/{id}";
 
         if (!this.cache.TryGetValue(cacheKey, out Attachment? results))
         {
-            HttpResponseMessage response = await this.freeAgentClient.HttpClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}")).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+                new Uri(freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
-            response.EnsureSuccessStatusCode();
-
-            AttachmentRoot? root = await response.Content.ReadFromJsonAsync<AttachmentRoot>(SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            AttachmentRoot? root = await response.Content.ReadFromJsonAsync<AttachmentRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Attachment;
             this.cache.Set(cacheKey, results, cacheEntryOptions);
@@ -88,18 +87,17 @@ public class Attachments
     /// Deletes an attachment from FreeAgent.
     /// </summary>
     /// <param name="id">The unique identifier of the attachment to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/attachments/{id} and invalidates the cache entry for the deleted attachment.
     /// The deletion is permanent and cannot be undone.
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        HttpResponseMessage response = await this.freeAgentClient.HttpClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}")).ConfigureAwait(false);
-
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
 
         // Invalidate cache
         string cacheKey = $"{AttachmentsEndPoint}/{id}";

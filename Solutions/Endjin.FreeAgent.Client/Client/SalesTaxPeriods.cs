@@ -48,25 +48,23 @@ public class SalesTaxPeriods
     /// <summary>
     /// Retrieves all sales tax periods from FreeAgent.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// all <see cref="SalesTaxPeriod"/> objects.
     /// </returns>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/sales_tax_periods. Returns all sales tax periods for the company,
     /// ordered by effective date. Available for US and Universal companies only.
     /// </remarks>
-    public async Task<IEnumerable<SalesTaxPeriod>> GetAllAsync()
+    public async Task<IEnumerable<SalesTaxPeriod>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"), cancellationToken).ConfigureAwait(false);
 
         SalesTaxPeriodsRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodsRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.SalesTaxPeriods ?? [];
     }
@@ -75,30 +73,28 @@ public class SalesTaxPeriods
     /// Retrieves a specific sales tax period by its ID.
     /// </summary>
     /// <param name="id">The ID of the sales tax period to retrieve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="SalesTaxPeriod"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/sales_tax_periods/:id. Available for US and Universal companies only.
     /// </remarks>
-    public async Task<SalesTaxPeriod> GetByIdAsync(string id)
+    public async Task<SalesTaxPeriod> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException("Sales tax period ID cannot be null or whitespace.", nameof(id));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.GetAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"), cancellationToken).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.SalesTaxPeriod ?? throw new InvalidOperationException("Response did not contain a sales tax period.");
     }
@@ -107,13 +103,14 @@ public class SalesTaxPeriods
     /// Creates a new sales tax period.
     /// </summary>
     /// <param name="period">The sales tax period to create.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the created
     /// <see cref="SalesTaxPeriod"/> object.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="period"/> is null.</exception>
     /// <exception cref="ArgumentException">Thrown when required fields are missing.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls POST /v2/sales_tax_periods. Available for US and Universal companies only.
@@ -124,7 +121,7 @@ public class SalesTaxPeriods
     /// The effective date cannot overlap with existing periods.
     /// </para>
     /// </remarks>
-    public async Task<SalesTaxPeriod> CreateAsync(SalesTaxPeriod period)
+    public async Task<SalesTaxPeriod> CreateAsync(SalesTaxPeriod period, CancellationToken cancellationToken = default)
     {
         if (period == null)
         {
@@ -152,21 +149,18 @@ public class SalesTaxPeriods
             throw new ArgumentException("EffectiveDate is required when creating a sales tax period.", nameof(period));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         SalesTaxPeriodRoot payload = new()
         {
             SalesTaxPeriod = period,
         };
 
-        HttpResponseMessage response = await this.client.HttpClient.PostAsJsonAsync(
+        using HttpResponseMessage response = await this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"),
             payload,
-            SharedJsonOptions.SourceGenOptions);
-        response.EnsureSuccessStatusCode();
+            cancellationToken).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.SalesTaxPeriod ?? throw new InvalidOperationException("Response did not contain a sales tax period.");
     }
@@ -176,13 +170,14 @@ public class SalesTaxPeriods
     /// </summary>
     /// <param name="id">The ID of the sales tax period to update.</param>
     /// <param name="period">The updated sales tax period data.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the updated
     /// <see cref="SalesTaxPeriod"/> object.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="period"/> is null.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls PUT /v2/sales_tax_periods/:id. Available for US and Universal companies only.
@@ -193,7 +188,7 @@ public class SalesTaxPeriods
     /// The effective date cannot be changed to overlap with other existing periods.
     /// </para>
     /// </remarks>
-    public async Task<SalesTaxPeriod> UpdateAsync(string id, SalesTaxPeriod period)
+    public async Task<SalesTaxPeriod> UpdateAsync(string id, SalesTaxPeriod period, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
@@ -205,21 +200,18 @@ public class SalesTaxPeriods
             throw new ArgumentNullException(nameof(period));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
         SalesTaxPeriodRoot payload = new()
         {
             SalesTaxPeriod = period,
         };
 
-        HttpResponseMessage response = await this.client.HttpClient.PutAsJsonAsync(
+        using HttpResponseMessage response = await this.client.PutJsonAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"),
             payload,
-            SharedJsonOptions.SourceGenOptions);
-        response.EnsureSuccessStatusCode();
+            cancellationToken).ConfigureAwait(false);
 
         SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
-            SharedJsonOptions.SourceGenOptions).ConfigureAwait(false);
+            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         return root?.SalesTaxPeriod ?? throw new InvalidOperationException("Response did not contain a sales tax period.");
     }
@@ -228,11 +220,12 @@ public class SalesTaxPeriods
     /// Deletes a sales tax period.
     /// </summary>
     /// <param name="id">The ID of the sales tax period to delete.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task"/> representing the asynchronous operation.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
-    /// <exception cref="HttpRequestException">Thrown when the API request fails.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
     /// This method calls DELETE /v2/sales_tax_periods/:id. Available for US and Universal companies only.
@@ -243,17 +236,14 @@ public class SalesTaxPeriods
     /// a locked period will result in an error from the API.
     /// </para>
     /// </remarks>
-    public async Task DeleteAsync(string id)
+    public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException("Sales tax period ID cannot be null or whitespace.", nameof(id));
         }
 
-        await this.client.InitializeAndAuthorizeAsync();
-
-        HttpResponseMessage response = await this.client.HttpClient.DeleteAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"));
-        response.EnsureSuccessStatusCode();
+        using HttpResponseMessage response = await this.client.DeleteAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{id}"), cancellationToken).ConfigureAwait(false);
     }
 }
