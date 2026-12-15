@@ -900,7 +900,8 @@ public abstract class ClientBase
     /// <exception cref="InvalidOperationException">
     /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
     /// different scheme, host or port than the API base URL; when a next link points to a page already
-    /// requested for this list; or when the list would need more than <see cref="MaximumPageCount"/> pages.
+    /// requested for this list, whatever its fragment; or when the list would need more than
+    /// <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
@@ -920,7 +921,7 @@ public abstract class ClientBase
         ArgumentNullException.ThrowIfNull(uri);
 
         Uri? currentUri = uri;
-        HashSet<string> requested = new(StringComparer.Ordinal) { uri.AbsoluteUri };
+        HashSet<string> requested = new(StringComparer.Ordinal) { PageKey(uri) };
         int pageCount = 0;
 
         while (currentUri != null)
@@ -945,7 +946,7 @@ public abstract class ClientBase
             if (nextUri is not null)
             {
                 // Name neither URI: the path and query string can hold caller data.
-                if (!requested.Add(nextUri.AbsoluteUri))
+                if (!requested.Add(PageKey(nextUri)))
                 {
                     throw new InvalidOperationException(
                         $"The FreeAgent API's next-page link after page {pageCount} points to a page already requested for this list, so following it would never end.");
@@ -963,6 +964,13 @@ public abstract class ClientBase
     }
 
     /// <summary>
+    /// Gets the key that identifies the page a URI requests: the URI without its fragment, which is never sent.
+    /// </summary>
+    /// <param name="uri">An absolute URI.</param>
+    /// <returns>The key.</returns>
+    private static string PageKey(Uri uri) => uri.GetLeftPart(UriPartial.Query);
+
+    /// <summary>
     /// Executes an HTTP GET request and automatically follows pagination links to retrieve all results.
     /// </summary>
     /// <typeparam name="T">The type of the response content.</typeparam>
@@ -974,7 +982,8 @@ public abstract class ClientBase
     /// <exception cref="InvalidOperationException">
     /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
     /// different scheme, host or port than the API base URL; when a next link points to a page already
-    /// requested for this list; or when the list would need more than <see cref="MaximumPageCount"/> pages.
+    /// requested for this list, whatever its fragment; or when the list would need more than
+    /// <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>

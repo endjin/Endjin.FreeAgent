@@ -59,6 +59,38 @@ public class PageLimitTests
     }
 
     [TestMethod]
+    [DataRow("<https://api.freeagent.com/v2/users?page=1#two>; rel=\"next\"")]
+    [DataRow("<#two>; rel=\"next\"")]
+    public async Task ExecuteRequestAndFollowLinksAsync_NextLinkDiffersFromTheSamePageOnlyByAFragment_Throws(string link)
+    {
+        // Arrange: a fragment is not sent, so the link requests page 1 again.
+        this.handler.NextLink = page => link;
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            this.client.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri("https://api.freeagent.com/v2/users?page=1"))).ConfigureAwait(false);
+
+        // Assert
+        exception.Message.ShouldContain("already requested");
+        this.handler.Requests.ShouldBe(1);
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsync_FirstUriHasAFragmentAndTheNextLinkDoesNot_Throws()
+    {
+        // Arrange
+        this.handler.NextLink = page => "<https://api.freeagent.com/v2/users?page=1>; rel=\"next\"";
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            this.client.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri("https://api.freeagent.com/v2/users?page=1#top"))).ConfigureAwait(false);
+
+        // Assert
+        exception.Message.ShouldContain("already requested");
+        this.handler.Requests.ShouldBe(1);
+    }
+
+    [TestMethod]
     public async Task ExecuteRequestAndFollowLinksAsyncEnumerable_NextLinksFormACycle_YieldsEachPageOnceThenThrows()
     {
         // Arrange: page 1 -> 2 -> 3 -> 2.
