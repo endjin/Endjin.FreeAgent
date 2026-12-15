@@ -427,6 +427,12 @@ public record Bill
     /// An immutable array of <see cref="BillItem"/> objects detailing each product, service, or charge
     /// included in the bill. Bills support up to 40 line items per bill.
     /// </value>
+    /// <remarks>
+    /// When this record is sent to FreeAgent, an empty collection is left out of the request body, so an
+    /// update made from a record read without its items does not send an empty array. To remove an item, send
+    /// it with <see cref="BillItem.Destroy"/> set to <c>1</c> (<c>_destroy</c>); an empty array is not a
+    /// way to remove items.
+    /// </remarks>
     [JsonPropertyName("bill_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<BillItem> BillItems { get; init => field = value.IsDefault ? [] : value; } = [];
