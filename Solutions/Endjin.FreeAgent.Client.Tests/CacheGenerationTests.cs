@@ -23,7 +23,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// invalidated, and nothing is kept per cache key.
 /// </summary>
 [TestClass]
-public class CacheGenerationTests
+public partial class CacheGenerationTests
 {
     private MemoryCache cache = null!;
     private GatedHandler handler = null!;
