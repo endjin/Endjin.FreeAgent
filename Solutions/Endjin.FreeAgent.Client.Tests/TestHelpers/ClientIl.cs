@@ -144,17 +144,28 @@ internal static class ClientIl
     /// <returns>"Type.Method".</returns>
     public static string Describe(MethodBase method)
     {
-        string name = method.Name;
-        if (method.DeclaringType is { Name: string declaring } && declaring.StartsWith('<'))
+        // A state machine (<Method>d__1, or <<Method>b__0>d for an async lambda) names its method in its type;
+        // a lambda or local function (<Method>b__1_0, <Method>g__Local|1_0) names it in its own name. A closure
+        // class (<>c, <>c__DisplayClass1_0) names no method, so the lambda's own name is used.
+        string name = SourceMethodName(method.DeclaringType?.Name) ?? SourceMethodName(method.Name) ?? method.Name;
+        return $"{OuterType(method.DeclaringType!).Name}.{name}";
+    }
+
+    /// <summary>
+    /// Gets the source method a compiler-generated name, such as <c>&lt;GetAsync&gt;d__4</c>, belongs to.
+    /// </summary>
+    /// <param name="generatedName">The name.</param>
+    /// <returns>The method name, or <see langword="null"/> if the name names none.</returns>
+    private static string? SourceMethodName(string? generatedName)
+    {
+        if (generatedName is null || !generatedName.StartsWith('<'))
         {
-            name = declaring[1..declaring.IndexOf('>')];
-        }
-        else if (name.StartsWith('<'))
-        {
-            name = name[1..name.IndexOf('>')];
+            return null;
         }
 
-        return $"{OuterType(method.DeclaringType!).Name}.{name}";
+        string name = generatedName.TrimStart('<');
+        int end = name.IndexOf('>');
+        return end > 0 ? name[..end] : null;
     }
 
     /// <summary>
