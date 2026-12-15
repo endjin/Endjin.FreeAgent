@@ -274,7 +274,9 @@ public abstract class ClientBase
     /// retry), the failure is its <see cref="Exception.InnerException"/>. A cancellation while a request
     /// is in flight stops that request, so no failure is received and the exception may have no inner
     /// exception. A failure that would not have been retried, such as a 404, or one received after the
-    /// retries are used up, is thrown as itself even if the token has been cancelled.
+    /// retries are used up, is thrown as itself even if the token has been cancelled. A timeout of
+    /// <see cref="HttpClient.Timeout"/> is a failure here, not a cancellation, although HttpClient reports
+    /// it as a <see cref="TaskCanceledException"/>.
     /// </para>
     /// </remarks>
     internal Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
@@ -321,7 +323,7 @@ public abstract class ClientBase
         {
             return await this.SendWithRetriesAsync(method, uri, contentFactory, authenticationProvider, httpClient, strategy, policy, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException
+        catch (Exception ex) when (IsFailure(ex)
             && cancellationToken.IsCancellationRequested
             && strategy.CanRetry
             && policy.CanRetry(ex))
@@ -337,6 +339,18 @@ public abstract class ClientBase
                 cancellationToken);
         }
     }
+
+    /// <summary>
+    /// Gets whether an exception is a failure of the request, as opposed to a cancellation.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>
+    /// <see langword="false"/> for an <see cref="OperationCanceledException"/>, except one that reports
+    /// <see cref="HttpClient.Timeout"/> elapsing: a <see cref="TaskCanceledException"/> caused by a
+    /// <see cref="TimeoutException"/>. That is a failure, and one that a GET retries.
+    /// </returns>
+    private static bool IsFailure(Exception exception)
+        => exception is not OperationCanceledException or TaskCanceledException { InnerException: TimeoutException };
 
     private async Task<HttpResponseMessage> SendWithRetriesAsync(
         HttpMethod method,
@@ -371,10 +385,8 @@ public abstract class ClientBase
                 {
                     using (response)
                     {
-                        // The body is already buffered (ResponseContentRead), so reading it does no I/O.
-                        // It is read without the token, so the exception is always built in full; SendAsync
-                        // then decides whether to report it or the caller's cancellation.
-                        throw await FreeAgentApiException.CreateAsync(response, method, uri, CancellationToken.None).ConfigureAwait(false);
+                        // SendAsync decides whether to report this or the caller's cancellation.
+                        throw await CreateApiExceptionAsync(response, method, uri, httpClient.Timeout, cancellationToken).ConfigureAwait(false);
                     }
                 }
 
@@ -609,6 +621,32 @@ public abstract class ClientBase
         }
     }
 
+    /// <summary>
+    /// Sends one attempt of a request.
+    /// </summary>
+    /// <param name="httpClient">The HTTP client.</param>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="uri">The request URI.</param>
+    /// <param name="contentFactory">Creates the request content, or <see langword="null"/> for no body.</param>
+    /// <param name="accessToken">The bearer token.</param>
+    /// <param name="cancellationToken">A token to cancel the attempt.</param>
+    /// <returns>
+    /// The response. If its status indicates success, its body has been read into memory; otherwise its body
+    /// has not been read.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The response is returned once its headers arrive, so that an error body is never read beyond the
+    /// part that <see cref="FreeAgentApiException.ResponseBody"/> keeps (see <see cref="CreateApiExceptionAsync"/>).
+    /// </para>
+    /// <para>
+    /// The body of a successful response is read here, as <see cref="HttpCompletionOption.ResponseContentRead"/>
+    /// would read it: up to <see cref="HttpClient.MaxResponseContentBufferSize"/>, and within
+    /// <see cref="HttpClient.Timeout"/> counted from the start of the attempt. A timeout is reported as
+    /// HttpClient reports one, a <see cref="TaskCanceledException"/> caused by a <see cref="TimeoutException"/>,
+    /// and a failure to read the body as an <see cref="HttpRequestException"/>, so both are retried as before.
+    /// </para>
+    /// </remarks>
     private static async Task<HttpResponseMessage> SendOnceAsync(
         HttpClient httpClient,
         HttpMethod method,
@@ -621,7 +659,87 @@ public abstract class ClientBase
         request.Content = contentFactory?.Invoke();
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-        return await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
+        TimeSpan timeout = httpClient.Timeout;
+        using CancellationTokenSource timeoutSource = CreateTimeoutSource(timeout, cancellationToken);
+        HttpResponseMessage? response = null;
+        bool returned = false;
+        try
+        {
+            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutSource.Token).ConfigureAwait(false);
+
+            if (response.IsSuccessStatusCode)
+            {
+                await response.Content.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutSource.Token).ConfigureAwait(false);
+            }
+
+            returned = true;
+            return response;
+        }
+        catch (OperationCanceledException ex) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(timeout, ex);
+        }
+        finally
+        {
+            if (!returned)
+            {
+                response?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates the exception for a response whose status does not indicate success, reading no more of its
+    /// body than the exception keeps.
+    /// </summary>
+    /// <param name="response">The response, whose body has not been read.</param>
+    /// <param name="method">The HTTP method of the request.</param>
+    /// <param name="uri">The request URI.</param>
+    /// <param name="timeout">How long reading the body may take: the client's <see cref="HttpClient.Timeout"/>.</param>
+    /// <param name="cancellationToken">A token to stop reading the body.</param>
+    /// <returns>The exception. It always has the status code.</returns>
+    /// <remarks>
+    /// If the body cannot be read within <paramref name="timeout"/>, the read fails, or
+    /// <paramref name="cancellationToken"/> is cancelled, the exception has no body. The caller then decides
+    /// whether to report it or the cancellation.
+    /// </remarks>
+    private static async Task<FreeAgentApiException> CreateApiExceptionAsync(
+        HttpResponseMessage response,
+        HttpMethod method,
+        Uri uri,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource timeoutSource = CreateTimeoutSource(timeout, cancellationToken);
+        try
+        {
+            return await FreeAgentApiException.CreateAsync(response, method, uri, timeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or System.IO.IOException)
+        {
+            return FreeAgentApiException.Create(response, method, uri, body: null);
+        }
+    }
+
+    private static CancellationTokenSource CreateTimeoutSource(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (timeout != Timeout.InfiniteTimeSpan)
+        {
+            source.CancelAfter(timeout);
+        }
+
+        return source;
+    }
+
+    private static TaskCanceledException CreateTimeoutException(TimeSpan timeout, Exception innerException)
+    {
+        string message = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "The request was canceled due to the configured HttpClient.Timeout of {0} seconds elapsing.",
+            timeout.TotalSeconds);
+
+        return new TaskCanceledException(message, new TimeoutException(innerException.Message, innerException));
     }
 
     private void EnsureSameOriginAsApi(Uri uri)
@@ -815,7 +933,7 @@ public abstract class ClientBase
         {
             // Keep the failure that led to the retry, so a cancellation during the wait can report it.
             // Corvus.Retry also calls this with the cancellation itself; that is not a failure to keep.
-            if (lastException is not OperationCanceledException)
+            if (IsFailure(lastException))
             {
                 this.lastFailure = lastException;
             }
