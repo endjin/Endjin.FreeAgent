@@ -24,12 +24,15 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// </para>
 /// <para>
 /// The IL test looks at each public instance method of each resource class whose result is a
-/// <see cref="Task{TResult}"/> of a collection (not <see cref="string"/> and not a byte array). The
-/// method's own body, which includes its async state machine, its lambdas and local functions, and the
-/// non-public methods of its class that it calls, must not call <c>ClientBase.GetAsync</c>. Other
-/// public methods it calls are checked on their own. <see cref="ClientBase"/> itself is not followed,
-/// because <see cref="ClientBase.ExecuteRequestAndFollowLinksAsync{T}"/> calls <c>GetAsync</c> once
-/// for each page.
+/// <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/> of a collection (not <see cref="string"/>
+/// and not a byte array). The method's own body must not read a single page: it must not call
+/// <c>ClientBase.GetAsync</c>, and it must not call <c>ClientBase.SendAsync</c> or <c>SendActionAsync</c>
+/// from a method that also reads <see cref="HttpMethod.Get"/>. The body includes its async state machine,
+/// its lambdas and local functions, and every method in the client assembly it calls that is not part of
+/// the public API: a non-public method of any type (including an internal helper on <see cref="ClientBase"/>),
+/// or any method of a non-public type (such as a static helper in an internal class). Public methods are
+/// checked on their own, so <see cref="ClientBase.ExecuteRequestAndFollowLinksAsync{T}"/>, which calls
+/// <c>GetAsync</c> once for each page, is not followed.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -47,6 +50,15 @@ public class PagingConventionTests
         "GetAsync",
         BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
         [typeof(Uri), typeof(CancellationToken)])!;
+
+    /// <summary>
+    /// The <see cref="ClientBase"/> methods that send a request with the HTTP method they are given. A call
+    /// to one of them from a method that reads <see cref="HttpMethod.Get"/> counts as a GET; they are not
+    /// followed further.
+    /// </summary>
+    private static readonly string[] ClientBaseSendMethods = ["SendAsync", "SendActionAsync"];
+
+    private static readonly MethodInfo HttpMethodGet = typeof(HttpMethod).GetProperty(nameof(HttpMethod.Get))!.GetMethod!;
 
     /// <summary>
     /// Gets the names of the list methods that the behaviour test runs.
@@ -162,7 +174,7 @@ public class PagingConventionTests
     private static IEnumerable<MethodInfo> CollectionMethods() => ClientIl.ResourceTypes
         .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         .Where(method => method.ReturnType is { IsGenericType: true } returnType
-            && returnType.GetGenericTypeDefinition() == typeof(Task<>)
+            && (returnType.GetGenericTypeDefinition() == typeof(Task<>) || returnType.GetGenericTypeDefinition() == typeof(ValueTask<>))
             && returnType.GetGenericArguments()[0] is Type result
             && result != typeof(string)
             && result != typeof(byte[])
@@ -171,13 +183,13 @@ public class PagingConventionTests
     private static string Name(MethodInfo method) => $"{method.DeclaringType!.Name}.{method.Name}";
 
     /// <summary>
-    /// Gets whether a method's own body calls <c>ClientBase.GetAsync</c>. The body is the method, its
-    /// async state machine, and every method of its own class it calls or makes a delegate to, except
-    /// the class's public methods, which the test checks separately.
+    /// Gets whether a method's own body reads a single page: whether it calls <c>ClientBase.GetAsync</c>,
+    /// or calls <c>ClientBase.SendAsync</c> or <c>SendActionAsync</c> from a method that reads
+    /// <see cref="HttpMethod.Get"/>. The body is the method, its async state machine, and every method in the
+    /// client assembly it reaches that is not part of the public API.
     /// </summary>
     private static bool CallsGetAsync(MethodInfo root)
     {
-        Type owner = root.DeclaringType!;
         HashSet<MethodBase> reached = [];
         Queue<MethodBase> queue = new([root]);
 
@@ -194,6 +206,9 @@ public class PagingConventionTests
                 queue.Enqueue(moveNext);
             }
 
+            bool readsHttpGet = false;
+            bool sends = false;
+
             foreach (MethodBase called in ClientIl.Calls(method))
             {
                 MethodBase definition = called is MethodInfo { IsGenericMethod: true } generic ? generic.GetGenericMethodDefinition() : called;
@@ -203,16 +218,37 @@ public class PagingConventionTests
                     return true;
                 }
 
-                bool isOwnPublicMethod = definition.DeclaringType == owner && definition.IsPublic;
-                if (definition.DeclaringType is Type declaring && ClientIl.OuterType(declaring) == owner && !isOwnPublicMethod)
+                if (definition == HttpMethodGet)
+                {
+                    readsHttpGet = true;
+                }
+                else if (definition.DeclaringType == typeof(ClientBase) && ClientBaseSendMethods.Contains(definition.Name))
+                {
+                    sends = true;
+                }
+                else if (IsFollowed(definition))
                 {
                     queue.Enqueue(definition);
                 }
+            }
+
+            if (readsHttpGet && sends)
+            {
+                return true;
             }
         }
 
         return false;
     }
+
+    /// <summary>
+    /// Gets whether a called method is part of the caller's body: a method in the client assembly that is
+    /// not part of its public API.
+    /// </summary>
+    private static bool IsFollowed(MethodBase method) =>
+        method.DeclaringType is Type declaring
+        && declaring.Assembly == typeof(ClientBase).Assembly
+        && !(declaring.IsVisible && (method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly));
 
     private static async Task<IEnumerable<object>> Items<T>(Task<IEnumerable<T>> task) => (await task.ConfigureAwait(false)).Cast<object>();
 
