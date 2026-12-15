@@ -228,6 +228,8 @@ The client currently supports the following FreeAgent API endpoints:
 | Recurring Invoices            | Read, List                                              | ✅ Complete |
 | Invoice Settings              | Read, Update                                            | ✅ Complete |
 | Estimates                     | Create, Read, Update, Delete, List, Send, Mark as Sent  | ✅ Complete |
+| Estimate Items                | Create, Update, Delete                                  | ✅ Complete |
+| Estimate Settings             | Read, Update, Delete (default additional text)          | ✅ Complete |
 | Bills                         | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Credit Notes                  | Create, Read, Delete, List                              | ✅ Complete |
 | Credit Note Reconciliations   | Create, Read, Delete, List                              | ✅ Complete |
@@ -271,7 +273,7 @@ The client currently supports the following FreeAgent API endpoints:
 | CIS Bands                     | List (UK only)                                          | ✅ Complete |
 | **Payroll**                   |                                                         |            |
 | Payroll                       | Read (UK RTI data)                                      | ✅ Complete |
-| Payroll Profiles              | Read, Update                                            | ✅ Complete |
+| Payroll Profiles              | Read, List                                              | ✅ Complete |
 | **UK-Specific**               |                                                         |            |
 | Hire Purchases                | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Properties                    | Create, Read, Update, Delete, List                      | ✅ Complete |
@@ -315,6 +317,12 @@ dotnet run --project Solutions/Endjin.FreeAgent.Client.Tests/Endjin.FreeAgent.Cl
 
 # Run domain tests
 dotnet run --project Solutions/Endjin.FreeAgent.Domain.Tests/Endjin.FreeAgent.Domain.Tests.csproj
+```
+
+To run the tests under another culture, set `FREEAGENT_TEST_CULTURE` to a culture name. For example, `th-TH` uses the Thai Buddhist calendar, which shows any date written with the current culture:
+
+```bash
+FREEAGENT_TEST_CULTURE=th-TH dotnet test --solution Solutions/Endjin.FreeAgent.slnx
 ```
 
 ## Performance Considerations
@@ -374,6 +382,16 @@ Action endpoints change state each time they are called, so they are not safe to
 Other 4xx responses, such as 400, 403, 404 and 422, are never retried, so they are reported at once. A retry after a 429 or 503 waits at least as long as the `Retry-After` header asks. If the header asks for more than 60 seconds, the client does not retry: it throws `FreeAgentApiException` at once, with `RetryAfter` set, so you can decide when to try again. Cancelling the `CancellationToken` also stops the wait between retries. If cancellation stops a retry that would otherwise have happened, the client always throws `OperationCanceledException`. When the client has already received the failure, including during the wait before a retry, the failure is its `InnerException`. A cancellation while a request is in flight stops that request, so there may be no failure attached.
 
 The client follows a pagination `Link` header only to the same scheme, host and port as the API base URL, so the access token is never sent to another host. Otherwise it throws `InvalidOperationException`.
+
+### Paging, caching and request values
+
+- **Every list method follows all pages.** FreeAgent returns lists in pages linked by a `Link: <...>; rel="next"` header. Every method that returns a collection requests each page and returns all items. A next link that points back to a page already requested for the list, or a list longer than `ClientBase.MaximumPageCount` (10,000) pages, throws `InvalidOperationException` instead of requesting pages for ever. A relative next link is resolved against the page it came from, and a link is followed only to the API's own scheme, host and port.
+- **Missing records are not cached.** A get-by-id whose response has no record throws, and the next call sends a new request.
+- **Missing collections are empty.** A collection that is missing or `null` in a response is read as an empty collection, never `null`.
+- **Empty item arrays are not sent.** An empty `bill_items`, `credit_note_items`, `estimate_items`, `invoice_items` or `journal_entries` is left out of a create or update, so an update made from a record read without its items does not send an empty array. To remove an item, send it with `Destroy` (`_destroy`) set; for estimate items, use `EstimateItems.DeleteAsync`.
+- **Dates and timestamps are culture-invariant.** Dates are sent as Gregorian `yyyy-MM-dd` and timestamps (such as `updatedSince`) as UTC `yyyy-MM-ddTHH:mm:ss.fffZ`, whatever the current culture. `Tasks.GetAllAsync` sends its `updatedSince` filter as the UTC date (`yyyy-MM-dd`).
+- **Uri filters must be absolute.** A Uri filter (such as a contact, project or user) is percent-encoded. A relative Uri, or one with a query string or fragment, throws `ArgumentException` before any request is sent.
+- **Authentication providers must not call the client.** A custom `IAuthenticationProvider` that calls the `FreeAgentClient` it provides tokens for gets `InvalidOperationException`, because the client waits for the provider while it holds its own locks.
 
 ## Support
 

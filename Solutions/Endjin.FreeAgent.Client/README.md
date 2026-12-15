@@ -154,6 +154,21 @@ IEnumerable<Project> projects2 = await client.Projects.GetAllAsync(); // Returns
 
 Every write (a create, update, delete or action such as marking an invoice as sent) expires everything the client has cached, apart from reference data that no write can change (CIS bands and EC MOSS VAT rates). FreeAgent's resources are joined in many ways: an invoice changes its contact's account balance, which a project embeds; renaming a contact changes the contact name on every invoice; an invoice marks the timeslips, expenses and bills it includes as billed. Expiring everything means no such join can serve stale data, at the cost of refetching other resources after each write. The write expires the cache when its request completes, even if the request fails, because the server may have carried out a write that ended in an error. A read that was in flight during the write does not cache its result. Clients that share one `IMemoryCache` also share this expiry, so a write through one client expires what another client cached in the same cache. Clients with separate caches do not affect each other.
 
+A get-by-id whose response has no record throws, and the result is not cached, so the next call sends a new request.
+
+### Paging and request values
+
+- **Every list method follows all pages.** FreeAgent returns lists in pages linked by a `Link: <...>; rel="next"` header. Every method that returns a collection requests each page and returns all items. A next link that points back to a page already requested for the list, or a list longer than `ClientBase.MaximumPageCount` (10,000) pages, throws `InvalidOperationException` instead of requesting pages for ever. A relative next link is resolved against the page it came from, and a link is followed only to the API's own scheme, host and port.
+- **Missing records are not cached.** A get-by-id whose response has no record throws, and the next call sends a new request.
+- **Missing collections are empty.** A collection that is missing or `null` in a response is read as an empty collection, never `null`.
+- **Empty item arrays are not sent.** An empty `bill_items`, `credit_note_items`, `estimate_items`, `invoice_items` or `journal_entries` is left out of a create or update, so an update made from a record read without its items does not send an empty array. To remove an item, send it with `Destroy` (`_destroy`) set; for estimate items, use `EstimateItems.DeleteAsync`.
+- **Dates and timestamps are culture-invariant.** Dates are sent as Gregorian `yyyy-MM-dd` and timestamps (such as `updatedSince`) as UTC `yyyy-MM-ddTHH:mm:ss.fffZ`, whatever the current culture. `Tasks.GetAllAsync` sends its `updatedSince` filter as the UTC date (`yyyy-MM-dd`).
+- **Uri filters must be absolute.** A Uri filter (such as a contact, project or user) is percent-encoded. A relative Uri, or one with a query string or fragment, throws `ArgumentException` before any request is sent.
+
+`CisBands`, `EstimateItems`, `EstimateSettings` and `PayrollProfiles` are available as properties of `FreeAgentClient`.
+
+A custom `IAuthenticationProvider` must not call the `FreeAgentClient` it provides tokens for; such a call throws `InvalidOperationException`.
+
 ### Error Handling
 
 When the FreeAgent API returns an error status, the client throws `FreeAgentApiException`. It derives from `HttpRequestException` and carries `StatusCode`, the parsed `Errors` from the response body (for example validation messages), the raw `ResponseBody` (up to 64 KB), the `Method` and `RequestUri` of the failed request, and `RetryAfter` from the `Retry-After` header.
@@ -179,7 +194,7 @@ catch (HttpRequestException ex)
 }
 ```
 
-Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Action endpoints (`/transitions/...`, `mark_as_...`, `send_email`, `duplicate`, `direct_debit` and timeslip timers) change state each time, so they retry on 429 only, whatever their method. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks; if it asks for more than 60 seconds, the client throws `FreeAgentApiException` at once, with `RetryAfter` set, instead of retrying. Cancelling the `CancellationToken` stops the wait; if that stops a retry, the client always throws `OperationCanceledException`, with the failure as its `InnerException` when the failure has already been received (a cancellation while a request is in flight may have none). Pagination links are followed only to the API's own scheme, host and port.
+Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Action endpoints (`/transitions/...`, `mark_as_...`, `send_email`, `duplicate`, `direct_debit` and timeslip timers) change state each time, so they retry on 429 only, whatever their method. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks; if it asks for more than 60 seconds, the client throws `FreeAgentApiException` at once, with `RetryAfter` set, instead of retrying. Cancelling the `CancellationToken` stops the wait; if that stops a retry, the client always throws `OperationCanceledException`, with the failure as its `InnerException` when the failure has already been received (a cancellation while a request is in flight may have none). Pagination links are followed only to the API's own scheme, host and port; a next link that repeats a page, or more than 10,000 pages, throws `InvalidOperationException`.
 
 ## Requirements
 
