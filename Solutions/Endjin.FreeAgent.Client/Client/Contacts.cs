@@ -163,7 +163,7 @@ public class Contacts
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);

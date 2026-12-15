@@ -114,17 +114,17 @@ public class CreditNotes
 
         if (contact != null)
         {
-            queryParams.Add($"contact={Uri.EscapeDataString(contact.AbsoluteUri)}");
+            queryParams.Add($"contact={QueryValue.AbsoluteUri(contact)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
         }
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={updatedSince.Value.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (!string.IsNullOrWhiteSpace(sort))
@@ -201,7 +201,7 @@ public class CreditNotes
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];
@@ -234,7 +234,7 @@ public class CreditNotes
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CreditNote>? results))
         {
             List<CreditNotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CreditNotesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}?project={QueryValue.AbsoluteUri(projectUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.CreditNotes)];

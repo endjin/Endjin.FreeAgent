@@ -77,21 +77,21 @@ public class BankTransactions
     {
         ArgumentNullException.ThrowIfNull(view);
 
-        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
+        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={QueryValue.AbsoluteUri(bankAccountUri)}";
 
         if (fromDate.HasValue)
         {
-            queryString += $"&from_date={fromDate.Value:yyyy-MM-dd}";
+            queryString += $"&from_date={QueryValue.Date(fromDate.Value)}";
         }
 
         if (toDate.HasValue)
         {
-            queryString += $"&to_date={toDate.Value:yyyy-MM-dd}";
+            queryString += $"&to_date={QueryValue.Date(toDate.Value)}";
         }
 
         if (updatedSince.HasValue)
         {
-            queryString += $"&updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("o"))}";
+            queryString += $"&updated_since={QueryValue.Timestamp(updatedSince.Value)}";
         }
 
         if (lastUploadedOnly)
@@ -284,7 +284,7 @@ public class BankTransactions
     /// </remarks>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsync(Uri bankAccountUri, byte[] statementData, string fileName, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
+        string queryString = $"?bank_account={QueryValue.AbsoluteUri(bankAccountUri)}";
 
         // Copy the caller's bytes once, so a retry or 401 replay sends the same file even if the caller
         // changes the array while the call is in progress.
@@ -342,7 +342,7 @@ public class BankTransactions
     /// <seealso cref="BankTransactionUpload"/>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsJsonAsync(Uri bankAccountUri, IEnumerable<BankTransactionUpload> transactions, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
+        string queryString = $"?bank_account={QueryValue.AbsoluteUri(bankAccountUri)}";
 
         BankTransactionUploadRoot uploadRoot = new()
         {

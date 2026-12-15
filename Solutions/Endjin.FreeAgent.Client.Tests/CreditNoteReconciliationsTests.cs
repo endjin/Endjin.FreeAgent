@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -519,5 +520,30 @@ public class CreditNoteReconciliationsTests
             async () => await this.creditNoteReconciliations.UpdateAsync("789", inputReconciliation));
 
         exception.Message.ShouldContain("Failed to deserialize");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UpdatedSinceUnderThaiCulture_SendsUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.creditNoteReconciliations.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-15T09%3A30%3A00.000Z");
     }
 }

@@ -142,22 +142,22 @@ public class Expenses
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={updatedSince.Value.UtcDateTime:O}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
         }
 
         string url = $"/{ExpensesEndPoint}";
@@ -166,7 +166,7 @@ public class Expenses
             url += "?" + string.Join("&", queryParams);
         }
 
-        string cacheKey = $"expenses_{view ?? "all"}_{fromDate?.ToString("yyyyMMdd")}_{toDate?.ToString("yyyyMMdd")}_{updatedSince?.ToString("yyyyMMddHHmmss")}_{project?.ToString() ?? ""}";
+        string cacheKey = $"expenses_{url}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 

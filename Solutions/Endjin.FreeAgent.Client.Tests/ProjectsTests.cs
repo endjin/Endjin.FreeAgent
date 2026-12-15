@@ -726,4 +726,45 @@ public class ProjectsTests
         await Should.ThrowAsync<OperationCanceledException>(() => this.projects.DeleteAsync("123", cts.Token));
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+
+    [TestMethod]
+    public async Task GetByContactAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.projects.GetByContactAsync(relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("contactUri");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetActiveProjectsDetailsByDateRangeAsync_TimeslipCreatedBetweenCalls_FetchesTheReportAgain()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"timeslip\":{}}", Encoding.UTF8, "application/json")
+        };
+        NodaTime.DateInterval range = new(new NodaTime.LocalDate(2025, 3, 1), new NodaTime.LocalDate(2025, 3, 31));
+
+        // Act
+        await this.freeAgentClient.Projects.GetActiveProjectsDetailsByDateRangeAsync(range);
+        int requestsForFirstReport = this.messageHandler.CallCount;
+        await this.freeAgentClient.Projects.GetActiveProjectsDetailsByDateRangeAsync(range);
+        int requestsAfterCachedReport = this.messageHandler.CallCount;
+        await this.freeAgentClient.Timeslips.CreateAsync(new Timeslip { Hours = 1.0m });
+        int requestsAfterCreate = this.messageHandler.CallCount;
+        await this.freeAgentClient.Projects.GetActiveProjectsDetailsByDateRangeAsync(range);
+
+        // Assert
+        requestsForFirstReport.ShouldBeGreaterThan(0);
+        requestsAfterCachedReport.ShouldBe(requestsForFirstReport);
+        this.messageHandler.CallCount.ShouldBe(requestsAfterCreate + requestsForFirstReport);
+        this.messageHandler.ReceivedRequests.Count(x => x.RequestUri!.AbsolutePath == "/v2/projects").ShouldBe(2);
+    }
 }

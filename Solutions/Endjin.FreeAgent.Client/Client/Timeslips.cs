@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Globalization;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -217,7 +216,7 @@ public class Timeslips
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.ToString("O", CultureInfo.InvariantCulture))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (!string.IsNullOrEmpty(view))
@@ -232,17 +231,17 @@ public class Timeslips
 
         if (user != null)
         {
-            queryParams.Add($"user={Uri.EscapeDataString(user.AbsoluteUri)}");
+            queryParams.Add($"user={QueryValue.AbsoluteUri(user)}");
         }
 
         if (task != null)
         {
-            queryParams.Add($"task={Uri.EscapeDataString(task.AbsoluteUri)}");
+            queryParams.Add($"task={QueryValue.AbsoluteUri(task)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
@@ -299,7 +298,7 @@ public class Timeslips
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects logged by the specified user within the date range.
     /// </returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/>, <paramref name="fromDate"/> or <paramref name="toDate"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
@@ -315,6 +314,8 @@ public class Timeslips
     public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fromDate);
+        ArgumentException.ThrowIfNullOrWhiteSpace(toDate);
 
         Uri user = new(this.freeAgentClient.ApiBaseUrl, $"v2/users/{Uri.EscapeDataString(userId)}");
 

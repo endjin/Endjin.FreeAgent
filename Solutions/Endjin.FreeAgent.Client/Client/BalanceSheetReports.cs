@@ -71,10 +71,10 @@ public class BalanceSheetReports
         string url = "/v2/accounting/balance_sheet";
         if (asAtDate.HasValue)
         {
-            url += $"?as_at_date={asAtDate.Value:yyyy-MM-dd}";
+            url += $"?as_at_date={QueryValue.Date(asAtDate.Value)}";
         }
 
-        string cacheKey = $"balance_sheet_{asAtDate?.ToString("yyyy-MM-dd") ?? "current"}";
+        string cacheKey = $"balance_sheet_{(asAtDate.HasValue ? QueryValue.Date(asAtDate.Value) : "current")}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 

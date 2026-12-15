@@ -60,7 +60,7 @@ public class Notes
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{NotesEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
+        string urlSegment = $"{NotesEndPoint}?project={QueryValue.AbsoluteUri(projectUrl)}";
         string cacheKey = urlSegment;
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -92,7 +92,7 @@ public class Notes
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByContactUrlAsync(Uri contactUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{NotesEndPoint}?contact={Uri.EscapeDataString(contactUrl.AbsoluteUri)}";
+        string urlSegment = $"{NotesEndPoint}?contact={QueryValue.AbsoluteUri(contactUrl)}";
         string cacheKey = urlSegment;
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -164,7 +164,7 @@ public class Notes
         NoteRoot root = new() { Note = note };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}"), root, cancellationToken)).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={QueryValue.AbsoluteUri(projectUrl)}"), root, cancellationToken)).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -191,7 +191,7 @@ public class Notes
         NoteRoot root = new() { Note = note };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={Uri.EscapeDataString(contactUrl.AbsoluteUri)}"), root, cancellationToken)).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={QueryValue.AbsoluteUri(contactUrl)}"), root, cancellationToken)).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -1122,5 +1123,83 @@ public class EstimatesTests
         {
             Content = new StringContent(JsonSerializer.Serialize(body, SharedJsonOptions.Instance), Encoding.UTF8, "application/json")
         };
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_DatesUnderThaiCulture_SendsInvariantGregorianDatesAndUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.estimates.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)), fromDate: new DateOnly(2025, 3, 6), toDate: new DateOnly(2025, 3, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-15T09%3A30%3A00.000Z&from_date=2025-03-06&to_date=2025-03-31");
+    }
+
+    [TestMethod]
+    public async Task GetAllByContactAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.estimates.GetAllByContactAsync(relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("contactUri");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_CalledTwice_SendsOneRequest()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"estimates\":[{\"reference\":\"E1\"}]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        IEnumerable<Estimate> first = await this.estimates.GetAllAsync();
+        IEnumerable<Estimate> second = await this.estimates.GetAllAsync();
+
+        // Assert
+        first.Select(x => x.Reference).ShouldBe(["E1"]);
+        second.Select(x => x.Reference).ShouldBe(["E1"]);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_CreateBetweenCalls_FetchesTheListAgain()
+    {
+        // Arrange: the same body serves the list ("estimates") and the created estimate ("estimate").
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"estimates\":[{\"reference\":\"E1\"}],\"estimate\":{\"reference\":\"E2\"}}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await this.estimates.GetAllAsync();
+        await this.estimates.CreateAsync(new Estimate { Reference = "E2" });
+        await this.estimates.GetAllAsync();
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Post).ShouldBe(1);
     }
 }

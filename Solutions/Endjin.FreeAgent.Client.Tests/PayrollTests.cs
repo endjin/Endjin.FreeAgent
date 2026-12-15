@@ -459,4 +459,40 @@ public class PayrollTests
         payslip.DeductionFreePay.ShouldBe(1047.50m);
         payslip.HoursWorked.ShouldBe(160.00m);
     }
+
+    [TestMethod]
+    public async Task MarkPaymentAsUnpaidAsync_ServiceUnavailable_MakesOneCall()
+    {
+        // Arrange: the action is not idempotent, so a 5xx must not be retried.
+        this.freeAgentClient.RetryStrategyFactory = () => new Corvus.Retry.Strategies.Count(3);
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(() => this.payroll.MarkPaymentAsUnpaidAsync(2026, "2025-05-22"));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task MarkPaymentAsUnpaidAsync_TooManyRequestsThenOk_MakesTwoCalls()
+    {
+        // Arrange: a 429 means the request was not processed, so it is retried.
+        this.freeAgentClient.RetryStrategyFactory = () => new Corvus.Retry.Strategies.Count(3);
+        this.messageHandler.SetupResponseSequence(
+            "/mark_as_unpaid",
+            new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"periods\":[],\"payments\":[]}", Encoding.UTF8, "application/json")
+            });
+
+        // Act
+        PayrollYearRoot result = await this.payroll.MarkPaymentAsUnpaidAsync(2026, "2025-05-22");
+
+        // Assert
+        result.ShouldNotBeNull();
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
 }

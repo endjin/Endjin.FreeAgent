@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -270,5 +271,31 @@ public class ProfitAndLossReportsTests
         // Act & Assert
         await Should.ThrowAsync<InvalidOperationException>(async () =>
             await this.profitAndLossReports.GetAsync(new DateOnly(2024, 1, 1), new DateOnly(2024, 3, 31)));
+    }
+
+    [TestMethod]
+    public async Task GetAsync_DatesUnderThaiCulture_SendsInvariantGregorianDates()
+    {
+        // Arrange
+        string responseJson = JsonSerializer.Serialize(new ProfitAndLossRoot { ProfitAndLoss = new ProfitAndLoss() }, SharedJsonOptions.Instance);
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.profitAndLossReports.GetAsync(new DateOnly(2025, 3, 6), new DateOnly(2025, 3, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31");
     }
 }
