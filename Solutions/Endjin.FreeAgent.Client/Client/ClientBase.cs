@@ -77,7 +77,7 @@ public abstract class ClientBase
     /// whose next link would make the list longer is treated as a server fault, and the request throws
     /// <see cref="InvalidOperationException"/> instead of requesting pages for ever.
     /// </remarks>
-    public const int MaximumPageCount = 10_000;
+    public static int MaximumPageCount { get; } = 10_000;
 
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
