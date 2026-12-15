@@ -124,7 +124,7 @@ public class AuthenticationProviderReentryTests
         // Act & Assert
         InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
             client.Contacts.GetByIdAsync("1").WaitAsync(Timeout)).ConfigureAwait(false);
-        exception.Message.ShouldContain("again");
+        exception.Message.ShouldContain("one level deep");
         this.handler.CallCount.ShouldBe(0);
     }
 

@@ -59,14 +59,16 @@ public abstract class ClientBase
     private readonly AsyncLocal<ProviderCallScope?> providerCallScope = new();
 
     private const string ProviderDeadlockMessage =
-        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token, and the call needs the "
-        + "{0} lock that the client holds while it waits for the provider, so the call would never complete. "
-        + "Get the token without calling this client.";
+        "A call to the FreeAgentClient was made while the client was waiting for its IAuthenticationProvider to return a "
+        + "token, and the call needs the {0} lock, which the client holds until that token request returns. If the "
+        + "provider waited for this call, neither would ever finish, so the call is refused. Make the call after the "
+        + "token request has returned, or get the token without calling this client.";
 
     private const string ProviderRecursionMessage =
-        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token, and the token "
-        + "request that this call made called back into the client again, so the calls would never end. "
-        + "Get the token without calling this client.";
+        "A call to the FreeAgentClient was made from inside a token request that was itself made from inside the "
+        + "client's IAuthenticationProvider. A provider can call the client only one level deep, because a provider "
+        + "that called it again on every token request would never stop, so the call is refused. Get the token "
+        + "without calling this client again.";
 
     /// <summary>
     /// The most pages that <see cref="ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> and
@@ -724,7 +726,7 @@ public abstract class ClientBase
     /// client held a lock that the current call now needs.
     /// </summary>
     /// <param name="lockNeeded">The lock that the current call is about to wait for.</param>
-    /// <exception cref="InvalidOperationException">Waiting for the lock would never complete.</exception>
+    /// <exception cref="InvalidOperationException">An enclosing provider call holds the lock.</exception>
     private void ThrowIfLockHeldByEnclosingProviderCall(HeldLocks lockNeeded)
     {
         if ((ProviderCallScope.ActiveLocks(this.providerCallScope.Value) & lockNeeded) != 0)
