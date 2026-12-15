@@ -96,11 +96,10 @@ public class BankStatementUploads
         };
 
         BankStatementUploadRoot root = new() { Statement = upload };
-        string json = JsonSerializer.Serialize(root, SharedJsonOptions.Instance);
 
-        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/bank_transactions/statement"),
-            () => new StringContent(json, Encoding.UTF8, "application/json"),
+            root,
             cancellationToken)).ConfigureAwait(false);
 
         BankStatementUploadResponseRoot? result = await response.Content.ReadFromJsonAsync<BankStatementUploadResponseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
