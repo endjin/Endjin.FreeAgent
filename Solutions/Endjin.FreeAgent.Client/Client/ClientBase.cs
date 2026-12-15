@@ -744,7 +744,8 @@ public abstract class ClientBase
     /// Each page is requested through the same pipeline as every other request: authorization, a single
     /// token refresh after a 401, retries of transient failures, and <see cref="FreeAgentApiException"/>
     /// on failure. A next-page link is followed only if it has the same scheme, host and port as the
-    /// API base URL, so the access token is never sent anywhere else.
+    /// API base URL, so the access token is never sent anywhere else. A relative next link is resolved
+    /// against the URI of the page it came from.
     /// </para>
     /// <para>
     /// The pages already yielded stay yielded when a later page throws.
@@ -770,7 +771,7 @@ public abstract class ClientBase
                 string jsonContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 content = JsonSerializer.Deserialize<T>(jsonContent, SharedJsonOptions.Instance) ?? throw new InvalidOperationException("Failed to deserialize response content.");
 
-                IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers);
+                IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers, currentUri);
                 Link? nextPage = links.FirstOrDefault(x => string.Equals(x.Rel, "next", StringComparison.OrdinalIgnoreCase));
                 nextUri = nextPage?.Uri;
             }
@@ -828,7 +829,7 @@ public abstract class ClientBase
     /// to handle transient failures.
     /// </para>
     /// </remarks>
-    /// <seealso cref="ExtractLinksFromHeader"/>
+    /// <seealso cref="ExtractLinksFromHeader(HttpResponseHeaders, Uri?)"/>
     public async Task<List<T>> ExecuteRequestAndFollowLinksAsync<T>(Uri uri, CancellationToken cancellationToken = default)
     {
         List<T> results = [];
@@ -846,7 +847,27 @@ public abstract class ClientBase
     /// <returns>A collection of <see cref="Link"/> objects representing pagination relationships.</returns>
     /// <remarks>
     /// <para>
-    /// The FreeAgent API uses Link headers (RFC 5988) to communicate pagination information.
+    /// The same as <see cref="ExtractLinksFromHeader(HttpResponseHeaders, Uri?)"/> with no base URI, so a
+    /// relative link is left out.
+    /// </para>
+    /// </remarks>
+    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers) => ExtractLinksFromHeader(headers, null);
+
+    /// <summary>
+    /// Extracts pagination link information from HTTP Link headers.
+    /// </summary>
+    /// <param name="headers">The HTTP response headers containing Link header information.</param>
+    /// <param name="baseUri">
+    /// The URI of the request the response answers, against which a relative link is resolved. If it is
+    /// <see langword="null"/>, a relative link is left out.
+    /// </param>
+    /// <returns>
+    /// A collection of <see cref="Link"/> objects representing pagination relationships, one for each
+    /// relation type of each link.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The FreeAgent API uses Link headers (RFC 8288) to communicate pagination information.
     /// A typical Link header looks like:
     /// <code>
     /// Link: &lt;https://api.freeagent.com/v2/contacts?page=2&gt;; rel='next',
@@ -854,7 +875,17 @@ public abstract class ClientBase
     /// </code>
     /// </para>
     /// <para>
-    /// This method parses the header and extracts each link with its relationship type (rel).
+    /// Every <c>Link</c> header is read, and each may hold several links separated by commas. A comma inside
+    /// <c>&lt;...&gt;</c> or inside a quoted parameter value is part of that URI or value. The <c>rel</c>
+    /// parameter may come after other parameters, may be quoted with <c>"</c> or <c>'</c> or not quoted, and
+    /// may hold several relation types separated by spaces, such as <c>rel="next last"</c>; a link is
+    /// returned for each. A link without a <c>rel</c>, or whose URI cannot be read, is left out.
+    /// </para>
+    /// <para>
+    /// This method does not check where a link points. The request pipeline refuses to send a request to
+    /// any origin other than the API's.
+    /// </para>
+    /// <para>
     /// Common relationship types include:
     /// <list type="bullet">
     /// <item><description>next - The next page in the result set</description></item>
@@ -864,39 +895,50 @@ public abstract class ClientBase
     /// </list>
     /// </para>
     /// </remarks>
-    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers)
+    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers, Uri? baseUri)
     {
+        ArgumentNullException.ThrowIfNull(headers);
+
         List<Link> result = [];
 
-        if (headers.Contains("Link"))
+        if (!headers.TryGetValues("Link", out IEnumerable<string>? values))
         {
-            headers.TryGetValues("Link", out IEnumerable<string>? header);
+            return result;
+        }
 
-            List<string[]>? headerLinks = header?.FirstOrDefault()?.Split(',').Select(x => x.Split(';')).ToList();
-
-            if (headerLinks is { Count: > 0 })
+        foreach (string value in values)
+        {
+            foreach ((string target, string? rel) in LinkHeaderParser.Parse(value))
             {
-                foreach (string[] headerLink in headerLinks)
+                if (rel is null || !TryResolve(target, baseUri, out Uri? linkUri))
                 {
-                    if (headerLink.Length < 2)
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    string rawLink = headerLink[0].Trim();
-                    string rawRel = headerLink[1].Trim();
-
-                    string nextPageUrl = rawLink.TrimStart('<').TrimEnd('>');
-                    string rel = rawRel.Replace("rel=", string.Empty).Trim('\'', '"');
-
-                    Link link = new() { Rel = rel, Uri = new Uri(nextPageUrl) };
-
-                    result.Add(link);
+                foreach (string relationType in rel.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    result.Add(new Link { Rel = relationType, Uri = linkUri });
                 }
             }
         }
 
         return result;
+    }
+
+    private static bool TryResolve(string target, Uri? baseUri, [NotNullWhen(true)] out Uri? uri)
+    {
+        if (Uri.TryCreate(target, UriKind.Absolute, out uri) && uri.Scheme is "http" or "https")
+        {
+            return true;
+        }
+
+        if (baseUri is { IsAbsoluteUri: true } && Uri.TryCreate(target, UriKind.Relative, out _))
+        {
+            return Uri.TryCreate(baseUri, target, out uri);
+        }
+
+        uri = null;
+        return false;
     }
 
     /// <summary>

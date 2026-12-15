@@ -107,6 +107,35 @@ public class PageLimitTests
         pages.Count.ShouldBe(ClientBase.MaximumPageCount);
     }
 
+    [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsync_RelativeNextLink_IsFollowedOnTheApiOrigin()
+    {
+        // Arrange
+        this.handler.NextLink = page => page == 1 ? "</v2/users?page=2>; rel=\"next\"" : null;
+
+        // Act
+        List<UsersRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri("https://api.freeagent.com/v2/users?page=1")).ConfigureAwait(false);
+
+        // Assert
+        pages.Count.ShouldBe(2);
+        this.handler.LastUri!.AbsoluteUri.ShouldBe("https://api.freeagent.com/v2/users?page=2");
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsync_RelativeNextLinkToAnotherHost_ThrowsWithoutFollowingIt()
+    {
+        // Arrange: a network-path reference resolves to another host.
+        this.handler.NextLink = page => "<//evil.example/v2/users?page=2>; rel=\"next\"";
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            this.client.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri("https://api.freeagent.com/v2/users?page=1"))).ConfigureAwait(false);
+
+        // Assert
+        exception.Message.ShouldContain("evil.example");
+        this.handler.Requests.ShouldBe(1);
+    }
+
     /// <summary>
     /// Answers every request with an empty users page and a next link chosen by <see cref="NextLink"/>
     /// from the requested page number.
