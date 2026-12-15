@@ -42,8 +42,10 @@ jobs:
           pr_title: ${{ github.event.pull_request.title }}
           package_wildcard_expressions: ${{ steps.get_pr_autoflow_config.outputs.AUTO_RELEASE_PACKAGE_WILDCARD_EXPRESSIONS }}
       - name: debug
+        env:
+          DEPENDENCY_NAME: ${{ steps.parse_dependabot_pr_automerge.outputs.dependency_name }}
         run: |
-          echo "dependency_name : ${{ steps.parse_dependabot_pr_automerge.outputs.dependency_name }}"
+          printf 'dependency_name : %s\n' "$DEPENDENCY_NAME"
           echo "is_interesting_package (merge) : ${{ steps.parse_dependabot_pr_automerge.outputs.is_interesting_package }}"
           echo "is_interesting_package (release) : ${{ steps.parse_dependabot_pr_autorelease.outputs.is_interesting_package }}"
           echo "semver_increment : ${{ steps.parse_dependabot_pr_automerge.outputs.semver_increment }}"
@@ -57,14 +59,18 @@ jobs:
       needs.evaluate_dependabot_pr.outputs.is_auto_merge_candidate == 'True'
     steps:
       - name: Show PR Details
+        env:
+          DEPENDENCY_NAME: ${{needs.evaluate_dependabot_pr.outputs.dependency_name}}
+          VERSION_FROM: ${{needs.evaluate_dependabot_pr.outputs.version_from}}
+          VERSION_TO: ${{needs.evaluate_dependabot_pr.outputs.version_to}}
         run: |
           echo "<------------------------------------------------>"
-          echo "dependency_name  : ${{needs.evaluate_dependabot_pr.outputs.dependency_name}}"
+          printf 'dependency_name  : %s\n' "$DEPENDENCY_NAME"
           echo "semver_increment : ${{needs.evaluate_dependabot_pr.outputs.semver_increment}}"
           echo "auto_merge       : ${{needs.evaluate_dependabot_pr.outputs.is_auto_merge_candidate}}"
           echo "auto_release     : ${{needs.evaluate_dependabot_pr.outputs.is_auto_release_candidate}}"
-          echo "from_version     : ${{needs.evaluate_dependabot_pr.outputs.version_from}}"
-          echo "to_version       : ${{needs.evaluate_dependabot_pr.outputs.version_to}}"
+          printf 'from_version     : %s\n' "$VERSION_FROM"
+          printf 'to_version       : %s\n' "$VERSION_TO"
           echo "<------------------------------------------------>"
         shell: bash
       - name: Approve pull request
@@ -80,6 +86,10 @@ jobs:
           needs.evaluate_dependabot_pr.outputs.is_auto_merge_candidate == 'True' &&
           (needs.evaluate_dependabot_pr.outputs.semver_increment == 'minor' || needs.evaluate_dependabot_pr.outputs.semver_increment == 'patch')
         uses: actions/github-script@v6
+        env:
+          DEPENDENCY_NAME: ${{needs.evaluate_dependabot_pr.outputs.dependency_name}}
+          VERSION_FROM: ${{needs.evaluate_dependabot_pr.outputs.version_from}}
+          VERSION_TO: ${{needs.evaluate_dependabot_pr.outputs.version_to}}
         with:
           github-token: '${{ secrets.GITHUB_TOKEN }}'
           script: |
@@ -87,7 +97,7 @@ jobs:
               owner: context.payload.repository.owner.login,
               repo: context.payload.repository.name,
               pull_number: context.payload.pull_request.number,
-              body: "Bumps '${{needs.evaluate_dependabot_pr.outputs.dependency_name}}' from ${{needs.evaluate_dependabot_pr.outputs.version_from}} to ${{needs.evaluate_dependabot_pr.outputs.version_to}}"
+              body: `Bumps '${process.env.DEPENDENCY_NAME}' from ${process.env.VERSION_FROM} to ${process.env.VERSION_TO}`
             })
 
   check_for_norelease_label:

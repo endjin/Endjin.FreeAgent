@@ -108,10 +108,10 @@ jobs:
           return JSON.stringify(pulls.data.map(p=>p.title))
         result-encoding: string
     - name: Display open_pr_list
+      env:
+        OPEN_PR_LIST: ${{ steps.get_open_pr_list.outputs.result }}
       run: |
-        cat <<EOF
-        open_pr_list : ${{ steps.get_open_pr_list.outputs.result }}
-        EOF
+        printf 'open_pr_list : %s\n' "$OPEN_PR_LIST"
 
     - name: Get 'pending_release' PRs
       id: get_release_pending_pr_list
