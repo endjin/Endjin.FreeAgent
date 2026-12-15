@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -29,9 +28,7 @@ public class Users
 {
     private const string UsersEndPoint = "v2/users";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Users"/> class.
@@ -41,40 +38,7 @@ public class Users
     public Users(FreeAgentClient client, IMemoryCache cache)
     {
         this.freeAgentClient = client;
-        this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
-    {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
-    }
-
-    /// <summary>
-    /// Invalidates all user-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// This method removes all cached entries whose keys start with the users endpoint path,
-    /// ensuring that any cached user data (individual users, lists, filtered views) is cleared
-    /// when users are created, updated, or deleted.
-    /// </remarks>
-    private void InvalidateAllUsersCaches()
-    {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(UsersEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Users>(cache);
     }
 
     /// <summary>
@@ -100,13 +64,15 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/employees/active";
 
-        if (!this.cache.TryGetValue(cacheKey, out IList<User>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IList<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Employee }).OrderBy(x => x.LastName)];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -134,13 +100,15 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/directors/active";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: false, Role: Role.Director })];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -171,16 +139,18 @@ public class Users
     /// </remarks>
     public async Task<IEnumerable<User>> GetAllUsersAsync(string? view = null, CancellationToken cancellationToken = default)
     {
-        string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={view}";
+        string queryString = string.IsNullOrEmpty(view) ? string.Empty : $"?view={Uri.EscapeDataString(view)}";
         string cacheKey = $"{UsersEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<User>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<User>? results))
         {
             List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Users)];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -195,6 +165,7 @@ public class Users
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="User"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no user with the specified ID is found.</exception>
     /// <remarks>
@@ -207,17 +178,22 @@ public class Users
     /// </remarks>
     public async Task<User> GetByIdAsync(string userId, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         string cacheKey = $"{UsersEndPoint}/{userId}";
 
-        if (!this.cache.TryGetValue(cacheKey, out User? results))
-        {
-            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
+        CancellationToken generation = this.cacheGeneration.Capture();
 
-            results = response.First().User;
-            this.SetCache(cacheKey, results);
+        if (!this.cacheGeneration.TryGet(cacheKey, out User? results) || results is null)
+        {
+            List<UserRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UserRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken).ConfigureAwait(false);
+
+            // Throw before caching, so a response without a user is not served from the cache.
+            results = response.FirstOrDefault()?.User ?? throw new InvalidOperationException($"User with ID {userId} not found.");
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
-        return results ?? throw new InvalidOperationException($"User with ID {userId} not found.");
+        return results;
     }
 
     /// <summary>
@@ -242,18 +218,21 @@ public class Users
     {
         string cacheKey = $"{UsersEndPoint}/me";
 
-        if (!this.cache.TryGetValue(cacheKey, out User? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out User? results) || results is null)
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me"), cancellationToken).ConfigureAwait(false);
 
             UserRoot? root = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            results = root?.User;
-            this.SetCache(cacheKey, results);
+            // Throw before caching, so a response without a user is not served from the cache.
+            results = root?.User ?? throw new InvalidOperationException("Failed to retrieve current user.");
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
-        return results ?? throw new InvalidOperationException("Failed to retrieve current user.");
+        return results;
     }
 
     /// <summary>
@@ -280,15 +259,12 @@ public class Users
     {
         UserRoot root = new() { User = user };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all user-related caches since the new user may appear in various cached queries
-        this.InvalidateAllUsersCaches();
 
         return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
     }
@@ -303,12 +279,12 @@ public class Users
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="User"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/users/{userId} to update the user. The cache is invalidated after
-    /// a successful update.
+    /// This method calls PUT /v2/users/{userId} to update the user.
     /// </para>
     /// <para>
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
@@ -316,17 +292,16 @@ public class Users
     /// </remarks>
     public async Task<User> UpdateAsync(string userId, User user, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
         UserRoot root = new() { User = user };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"),
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all user-related caches since the updated user may be included in various cached queries
-        this.InvalidateAllUsersCaches();
 
         return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
     }
@@ -344,8 +319,7 @@ public class Users
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/users/me to update the current user's own profile. The cache is
-    /// invalidated after a successful update.
+    /// This method calls PUT /v2/users/me to update the current user's own profile.
     /// </para>
     /// <para>
     /// Minimum Access Level: Time (level 1).
@@ -355,15 +329,12 @@ public class Users
     {
         UserRoot root = new() { User = user };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/me"),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all user-related caches since the updated user may be included in various cached queries
-        this.InvalidateAllUsersCaches();
 
         return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
     }
@@ -374,11 +345,11 @@ public class Users
     /// <param name="userId">The unique identifier of the user to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls DELETE /v2/users/{userId} to delete the user. The cache is invalidated
-    /// after successful deletion.
+    /// This method calls DELETE /v2/users/{userId} to delete the user.
     /// </para>
     /// <para>
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
@@ -386,10 +357,9 @@ public class Users
     /// </remarks>
     public async Task DeleteAsync(string userId, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{userId}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        // Invalidate all user-related caches since the deleted user may have been included in various cached queries
-        this.InvalidateAllUsersCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

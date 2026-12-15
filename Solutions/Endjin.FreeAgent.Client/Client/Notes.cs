@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -32,9 +31,7 @@ public class Notes
 {
     private const string NotesEndPoint = "v2/notes";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Notes"/> class.
@@ -44,38 +41,7 @@ public class Notes
     public Notes(FreeAgentClient client, IMemoryCache cache)
     {
         this.freeAgentClient = client;
-        this.cache = cache;
-    }
-
-    /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
-    {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
-    }
-
-    /// <summary>
-    /// Invalidates all note-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// This method removes all cached entries whose keys start with the notes endpoint path,
-    /// ensuring that any cached note data is cleared when notes are created, updated, or deleted.
-    /// </remarks>
-    private void InvalidateAllNotesCaches()
-    {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(NotesEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Notes>(cache);
     }
 
     /// <summary>
@@ -94,15 +60,17 @@ public class Notes
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{NotesEndPoint}?project={projectUrl}";
+        string urlSegment = $"{NotesEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<NoteItem>? results))
         {
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -124,15 +92,17 @@ public class Notes
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByContactUrlAsync(Uri contactUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{NotesEndPoint}?contact={contactUrl}";
+        string urlSegment = $"{NotesEndPoint}?contact={Uri.EscapeDataString(contactUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<NoteItem>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<NoteItem>? results))
         {
             List<NotesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<NotesRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Notes ?? Enumerable.Empty<NoteItem>())];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation);
         }
 
         return results ?? [];
@@ -147,6 +117,7 @@ public class Notes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="NoteItem"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no note with the specified ID is found.</exception>
     /// <remarks>
@@ -154,16 +125,20 @@ public class Notes
     /// </remarks>
     public async Task<NoteItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{NotesEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out NoteItem? result))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out NoteItem? result))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             NoteRoot? root = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             result = root?.Note;
-            this.SetCache(cacheKey, result);
+            this.cacheGeneration.Set(cacheKey, result, generation);
         }
 
         return result ?? throw new InvalidOperationException($"Note with ID {id} not found.");
@@ -182,19 +157,16 @@ public class Notes
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/notes?project={projectUrl} to create a new note. The cache is
-    /// invalidated after a successful creation.
+    /// This method calls POST /v2/notes?project={projectUrl} to create a new note.
     /// </remarks>
     public async Task<NoteItem> CreateForProjectAsync(Uri projectUrl, NoteItem note, CancellationToken cancellationToken = default)
     {
         NoteRoot root = new() { Note = note };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={projectUrl}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}"), root, cancellationToken)).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllNotesCaches();
 
         return result?.Note ?? throw new InvalidOperationException("Failed to deserialize note response.");
     }
@@ -212,19 +184,16 @@ public class Notes
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/notes?contact={contactUrl} to create a new note. The cache is
-    /// invalidated after a successful creation.
+    /// This method calls POST /v2/notes?contact={contactUrl} to create a new note.
     /// </remarks>
     public async Task<NoteItem> CreateForContactAsync(Uri contactUrl, NoteItem note, CancellationToken cancellationToken = default)
     {
         NoteRoot root = new() { Note = note };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={contactUrl}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}?contact={Uri.EscapeDataString(contactUrl.AbsoluteUri)}"), root, cancellationToken)).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllNotesCaches();
 
         return result?.Note ?? throw new InvalidOperationException("Failed to deserialize note response.");
     }
@@ -239,21 +208,22 @@ public class Notes
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="NoteItem"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/notes/{id} to update the note. The cache is invalidated after a successful update.
+    /// This method calls PUT /v2/notes/{id} to update the note.
     /// </remarks>
     public async Task<NoteItem> UpdateAsync(string id, NoteItem note, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         NoteRoot root = new() { Note = note };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         NoteRoot? result = await response.Content.ReadFromJsonAsync<NoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllNotesCaches();
 
         return result?.Note ?? throw new InvalidOperationException("Failed to deserialize note response.");
     }
@@ -264,14 +234,15 @@ public class Notes
     /// <param name="id">The unique identifier of the note to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/notes/{id} to delete the note. The cache is invalidated after successful deletion.
+    /// This method calls DELETE /v2/notes/{id} to delete the note.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        this.InvalidateAllNotesCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{NotesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

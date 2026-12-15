@@ -31,7 +31,7 @@ namespace Endjin.FreeAgent.Client;
 public class CapitalAssets
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CapitalAssets"/> class.
@@ -42,7 +42,7 @@ public class CapitalAssets
     public CapitalAssets(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<CapitalAssets>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -63,7 +63,9 @@ public class CapitalAssets
     {
         string cacheKey = $"capital_assets_view_{view ?? "all"}_history_{includeHistory}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<CapitalAsset>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CapitalAsset>? cached))
         {
             return cached!;
         }
@@ -92,7 +94,7 @@ public class CapitalAssets
 
         IEnumerable<CapitalAsset> assets = root?.CapitalAssets ?? [];
 
-        this.cache.Set(cacheKey, assets, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, assets, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return assets;
     }
@@ -119,12 +121,14 @@ public class CapitalAssets
 
         string cacheKey = $"capital_asset_{id}_history_{includeHistory}";
 
-        if (this.cache.TryGetValue(cacheKey, out CapitalAsset? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out CapitalAsset? cached))
         {
             return cached!;
         }
 
-        string url = $"/v2/capital_assets/{id}";
+        string url = $"/v2/capital_assets/{Uri.EscapeDataString(id)}";
         if (includeHistory)
         {
             url += "?include_history=true";
@@ -135,7 +139,7 @@ public class CapitalAssets
         CapitalAssetRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         CapitalAsset? asset = (root?.CapitalAsset) ?? throw new InvalidOperationException($"Capital asset {id} not found");
 
-        this.cache.Set(cacheKey, asset, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, asset, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return asset;
     }

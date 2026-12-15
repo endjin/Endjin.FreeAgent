@@ -94,18 +94,21 @@ public class ClientBaseRetryTests
     [TestMethod]
     public async Task GetAsync_NotFoundWithDefaultBackoff_FailsWithoutWaiting()
     {
-        // Arrange: the default strategy, which would wait about 25 seconds in all if it retried.
-        this.freeAgentClient.RetryStrategyFactory = () => new Backoff();
+        // Arrange: the default strategy, which would wait about 25 seconds in all if it retried. Counting the
+        // retries it raises, each of which waits out a backoff delay first, keeps the test independent of how
+        // fast a loaded machine runs.
+        Backoff strategy = new();
+        int retries = 0;
+        strategy.Retrying += (_, _) => Interlocked.Increment(ref retries);
+        this.freeAgentClient.RetryStrategyFactory = () => strategy;
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.NotFound);
-        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
         await Should.ThrowAsync<FreeAgentApiException>(
             () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
 
         // Assert
-        // A retry under the default Backoff would add at least 3 seconds; 5 seconds leaves room for a loaded CI agent.
-        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+        retries.ShouldBe(0, "A 404 should not wait for a retry.");
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
@@ -252,6 +255,189 @@ public class ClientBaseRetryTests
         // Assert
         exception.StatusCode.ShouldBe(HttpStatusCode.RequestTimeout);
         this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task PutAsync_BadGatewayThenOk_IsRetried()
+    {
+        // Arrange: a PUT on a resource is idempotent, so a 5xx is retried.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.BadGateway), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(this.UsersUri, contentFactory: null, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task SendActionAsync_PutBadGateway_IsNotRetried()
+    {
+        // Arrange: an action endpoint may have acted before the proxy returned 502, so a retry could
+        // fail ("already converted") or act twice.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.BadGateway), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Put, this.UsersUri, contentFactory: null, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task SendActionAsync_PutTooManyRequestsThenOk_IsRetried()
+    {
+        // Arrange: a 429 means the server did not process the request, so it is safe to send again.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.TooManyRequests), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.SendActionAsync(HttpMethod.Put, this.UsersUri, contentFactory: null, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    [DataRow(HttpStatusCode.InternalServerError)]
+    [DataRow(HttpStatusCode.ServiceUnavailable)]
+    [DataRow(HttpStatusCode.RequestTimeout)]
+    public async Task SendActionAsync_GetFailureOtherThanTooManyRequests_IsNotRetried(HttpStatusCode statusCode)
+    {
+        // Arrange: Payroll.MarkPaymentAsUnpaidAsync changes state with a GET.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(statusCode), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Get, this.UsersUri, contentFactory: null, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(statusCode);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task SendActionAsync_GetTransportFailure_IsNotRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => throw new HttpRequestException("Connection reset.");
+
+        // Act
+        await Should.ThrowAsync<HttpRequestException>(
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Get, this.UsersUri, contentFactory: null, CancellationToken.None));
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task SendActionAsync_DeleteServiceUnavailable_IsNotRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.SendActionAsync(HttpMethod.Delete, this.UsersUri, contentFactory: null, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task EstimatesConvertToInvoiceAsync_BadGateway_IsNotRetried()
+    {
+        // Arrange: the server may have created the invoice before the proxy returned 502.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(
+            "v2/estimates/42/transitions/convert_to_invoice",
+            new HttpResponseMessage(HttpStatusCode.BadGateway),
+            new HttpResponseMessage(HttpStatusCode.UnprocessableEntity));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.Estimates.ConvertToInvoiceAsync("42"));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.BadGateway);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.ShouldHaveBeenPutRequest();
+    }
+
+    [TestMethod]
+    public async Task PayrollMarkPaymentAsUnpaidAsync_TransportFailure_IsNotRetried()
+    {
+        // Arrange: this endpoint changes state with a GET, so a GET's retry rules do not apply.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => throw new HttpRequestException("Connection reset.");
+
+        // Act
+        await Should.ThrowAsync<HttpRequestException>(
+            () => this.freeAgentClient.Payroll.MarkPaymentAsUnpaidAsync(2026, "2026-04-30"));
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.ShouldHaveBeenGetRequest();
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_NotFoundAfterServerError_ThrowsNotFound()
+    {
+        // Arrange: a 5xx then a 404. The client cannot tell whether the first attempt deleted the resource
+        // or the id never existed, so it reports the 404 rather than inventing a success.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.BadGateway), new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        exception.Method.ShouldBe(HttpMethod.Delete);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_NotFoundOnFirstAttempt_Throws()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponse(UsersPath, new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_NotFoundAfterTooManyRequests_Throws()
+    {
+        // Arrange: a 429 means the first attempt was not processed, so it cannot have deleted anything.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.TooManyRequests), new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
     }
 
     [TestMethod]

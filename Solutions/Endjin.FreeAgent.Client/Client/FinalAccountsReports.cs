@@ -19,8 +19,9 @@ namespace Endjin.FreeAgent.Client;
 /// reports as filed with Companies House.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when reports are marked as filed or when report status changes.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="FinalAccountsReport"/>
@@ -28,7 +29,7 @@ namespace Endjin.FreeAgent.Client;
 public class FinalAccountsReports
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FinalAccountsReports"/> class.
@@ -42,7 +43,7 @@ public class FinalAccountsReports
         ArgumentNullException.ThrowIfNull(cache);
 
         this.client = client;
-        this.cache = cache;
+        this.cacheGeneration = this.client.GetCacheGeneration<FinalAccountsReports>(cache);
     }
 
     /// <summary>
@@ -62,7 +63,9 @@ public class FinalAccountsReports
     {
         string cacheKey = "final_accounts_reports_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<FinalAccountsReport>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<FinalAccountsReport>? cached))
         {
             return cached!;
         }
@@ -73,7 +76,7 @@ public class FinalAccountsReports
 
         IEnumerable<FinalAccountsReport> reports = root?.FinalAccountsReports ?? [];
 
-        this.cache.Set(cacheKey, reports, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, reports, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return reports;
     }
@@ -98,7 +101,9 @@ public class FinalAccountsReports
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string cacheKey = $"final_accounts_report_{periodEndsOnFormatted}";
 
-        if (this.cache.TryGetValue(cacheKey, out FinalAccountsReport? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out FinalAccountsReport? cached))
         {
             return cached!;
         }
@@ -108,7 +113,7 @@ public class FinalAccountsReports
         FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         FinalAccountsReport? report = (root?.FinalAccountsReport) ?? throw new InvalidOperationException($"Final Accounts report for period ending {periodEndsOnFormatted} not found");
 
-        this.cache.Set(cacheKey, report, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, report, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return report;
     }
@@ -125,21 +130,20 @@ public class FinalAccountsReports
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_filed where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the report. The filing_status is updated to "marked_as_filed" automatically.
+    /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_filed where
+    /// period_ends_on is formatted as yyyy-MM-dd. The filing_status is updated to "marked_as_filed"
+    /// automatically.
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"final_accounts_report_{periodEndsOnFormatted}");
-        this.cache.Remove("final_accounts_reports_all");
 
         return root?.FinalAccountsReport ?? throw new InvalidOperationException("Failed to mark Final Accounts report as filed");
     }
@@ -156,21 +160,20 @@ public class FinalAccountsReports
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_unfiled where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the report. The filing_status is updated to "unfiled" automatically.
+    /// This method calls PUT /v2/final_accounts_reports/{period_ends_on}/mark_as_unfiled where
+    /// period_ends_on is formatted as yyyy-MM-dd. The filing_status is updated to "unfiled"
+    /// automatically.
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"final_accounts_report_{periodEndsOnFormatted}");
-        this.cache.Remove("final_accounts_reports_all");
 
         return root?.FinalAccountsReport ?? throw new InvalidOperationException("Failed to mark Final Accounts report as unfiled");
     }

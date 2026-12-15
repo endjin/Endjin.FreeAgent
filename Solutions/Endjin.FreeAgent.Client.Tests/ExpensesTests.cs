@@ -1195,6 +1195,50 @@ public class ExpensesTests
         this.messageHandler.CallCount.ShouldBe(3); // 1 for initial Get, 1 for Delete, 1 for second Get attempt
     }
 
+    [TestMethod]
+    public async Task GetAllAsync_ResponseHasNextLink_ReturnsItemsFromEveryPageAndCachesThem()
+    {
+        // Arrange
+        HttpResponseMessage firstPage = ExpensesPage("Page1");
+        firstPage.Headers.Add("Link", "<https://api.freeagent.com/v2/expenses?page=2>; rel=\"next\"");
+        this.messageHandler.Response = firstPage;
+        this.messageHandler.SetupResponse("v2/expenses?page=2", ExpensesPage("Page2"));
+
+        // Act
+        IEnumerable<Expense> first = await this.expenses.GetAllAsync();
+        IEnumerable<Expense> second = await this.expenses.GetAllAsync();
+
+        // Assert
+        first.Select(x => x.Description).ShouldBe(["Page1", "Page2"]);
+        second.Select(x => x.Description).ShouldBe(["Page1", "Page2"]);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        this.messageHandler.GetRequest(1)!.RequestUri!.PathAndQuery.ShouldBe("/v2/expenses?page=2");
+    }
+
+    private static HttpResponseMessage ExpensesPage(string description)
+    {
+        ExpensesRoot root = new()
+        {
+            Expenses =
+            [
+                new()
+                {
+                    DatedOn = new DateOnly(2024, 1, 15),
+                    Category = "https://api.freeagent.com/v2/categories/285",
+                    Currency = "GBP",
+                    GrossValue = 10.00m,
+                    Description = description,
+                    User = new Uri("https://api.freeagent.com/v2/users/1"),
+                },
+            ],
+        };
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json"),
+        };
+    }
+
     [TestCleanup]
     public void Cleanup()
     {

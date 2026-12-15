@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// uploading, downloading, retrieving metadata, and deletion of files.
 /// </para>
 /// <para>
-/// Attachment metadata is cached for 5 minutes to improve performance. Cache entries are invalidated
-/// automatically when attachments are deleted. File content itself is not cached.
+/// Attachment metadata is cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included. File content itself is not cached.
 /// </para>
 /// <para>
 /// <strong>Content URL Expiration:</strong> The FreeAgent API provides temporary URLs (<see cref="Attachment.ContentSrc"/>,
@@ -36,7 +37,7 @@ public class Attachments
 {
     private const string AttachmentsEndPoint = "v2/attachments";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -47,7 +48,7 @@ public class Attachments
     public Attachments(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Attachments>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -60,6 +61,7 @@ public class Attachments
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Attachment"/> object with its metadata.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the attachment is not found or cannot be deserialized.</exception>
     /// <remarks>
@@ -67,17 +69,21 @@ public class Attachments
     /// </remarks>
     public async Task<Attachment> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{AttachmentsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Attachment? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Attachment? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             AttachmentRoot? root = await response.Content.ReadFromJsonAsync<AttachmentRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Attachment;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Attachment with ID {id} not found.");
@@ -89,18 +95,17 @@ public class Attachments
     /// <param name="id">The unique identifier of the attachment to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/attachments/{id} and invalidates the cache entry for the deleted attachment.
+    /// This method calls DELETE /v2/attachments/{id}.
     /// The deletion is permanent and cannot be undone.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        // Invalidate cache
-        string cacheKey = $"{AttachmentsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{AttachmentsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

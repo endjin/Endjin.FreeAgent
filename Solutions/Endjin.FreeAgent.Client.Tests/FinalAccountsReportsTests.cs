@@ -332,7 +332,8 @@ public class FinalAccountsReportsTests
         string cacheKeySpecific = $"final_accounts_report_2024-03-31";
         string cacheKeyAll = "final_accounts_reports_all";
 
-        // Pre-populate cache
+        // Pre-populate the cache under the current generation
+        CacheGeneration cacheGeneration = this.freeAgentClient.GetCacheGeneration<FinalAccountsReports>(this.cache);
         FinalAccountsReport cachedReport = new()
         {
             Url = new Uri("https://api.freeagent.com/v2/final_accounts_reports/2024-03-31"),
@@ -341,8 +342,8 @@ public class FinalAccountsReportsTests
             FilingStatus = FinalAccountsFilingStatus.Unfiled,
             FilingDueOn = new DateOnly(2024, 12, 31)
         };
-        this.cache.Set(cacheKeySpecific, cachedReport, TimeSpan.FromMinutes(5));
-        this.cache.Set(cacheKeyAll, new List<FinalAccountsReport> { cachedReport }, TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeySpecific, cachedReport, cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeyAll, new List<FinalAccountsReport> { cachedReport }.AsEnumerable(), cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         FinalAccountsReport filedReport = new()
         {
@@ -370,8 +371,8 @@ public class FinalAccountsReportsTests
         result.FilingStatus.ShouldBe(FinalAccountsFilingStatus.MarkedAsFiled);
 
         // Cache should be cleared
-        this.cache.TryGetValue(cacheKeySpecific, out FinalAccountsReport? _).ShouldBeFalse();
-        this.cache.TryGetValue(cacheKeyAll, out List<FinalAccountsReport>? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeySpecific, out FinalAccountsReport? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeyAll, out IEnumerable<FinalAccountsReport>? _).ShouldBeFalse();
     }
 
     [TestMethod]
@@ -382,7 +383,8 @@ public class FinalAccountsReportsTests
         string cacheKeySpecific = $"final_accounts_report_2024-03-31";
         string cacheKeyAll = "final_accounts_reports_all";
 
-        // Pre-populate cache
+        // Pre-populate the cache under the current generation
+        CacheGeneration cacheGeneration = this.freeAgentClient.GetCacheGeneration<FinalAccountsReports>(this.cache);
         FinalAccountsReport cachedReport = new()
         {
             Url = new Uri("https://api.freeagent.com/v2/final_accounts_reports/2024-03-31"),
@@ -393,8 +395,8 @@ public class FinalAccountsReportsTests
             FiledAt = DateTime.UtcNow,
             FiledReference = "FA-2024-FILED"
         };
-        this.cache.Set(cacheKeySpecific, cachedReport, TimeSpan.FromMinutes(5));
-        this.cache.Set(cacheKeyAll, new List<FinalAccountsReport> { cachedReport }, TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeySpecific, cachedReport, cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeyAll, new List<FinalAccountsReport> { cachedReport }.AsEnumerable(), cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         FinalAccountsReport unfiledReport = new()
         {
@@ -424,8 +426,8 @@ public class FinalAccountsReportsTests
         result.FiledReference.ShouldBeNull();
 
         // Cache should be cleared
-        this.cache.TryGetValue(cacheKeySpecific, out FinalAccountsReport? _).ShouldBeFalse();
-        this.cache.TryGetValue(cacheKeyAll, out List<FinalAccountsReport>? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeySpecific, out FinalAccountsReport? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeyAll, out IEnumerable<FinalAccountsReport>? _).ShouldBeFalse();
     }
 
     [TestMethod]

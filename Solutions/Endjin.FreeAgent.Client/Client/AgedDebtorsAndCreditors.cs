@@ -29,7 +29,7 @@ namespace Endjin.FreeAgent.Client;
 public class AgedDebtorsAndCreditors
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AgedDebtorsAndCreditors"/> class.
@@ -40,7 +40,7 @@ public class AgedDebtorsAndCreditors
     public AgedDebtorsAndCreditors(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<AgedDebtorsAndCreditors>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -69,7 +69,9 @@ public class AgedDebtorsAndCreditors
 
         string cacheKey = $"sales_aged_debtors_{date?.ToString("yyyy-MM-dd") ?? "current"}";
         
-        if (this.cache.TryGetValue(cacheKey, out SalesAgedDebtors? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out SalesAgedDebtors? cached))
         {
             return cached!;
         }
@@ -79,7 +81,7 @@ public class AgedDebtorsAndCreditors
         SalesAgedDebtorsRoot? root = await response.Content.ReadFromJsonAsync<SalesAgedDebtorsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         
         SalesAgedDebtors? debtors = (root?.SalesAgedDebtors) ?? throw new InvalidOperationException("Failed to retrieve sales aged debtors");
-        this.cache.Set(cacheKey, debtors, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, debtors, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
         
         return debtors;
     }
@@ -110,7 +112,9 @@ public class AgedDebtorsAndCreditors
 
         string cacheKey = $"purchase_aged_creditors_{date?.ToString("yyyy-MM-dd") ?? "current"}";
         
-        if (this.cache.TryGetValue(cacheKey, out PurchaseAgedCreditors? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out PurchaseAgedCreditors? cached))
         {
             return cached!;
         }
@@ -120,7 +124,7 @@ public class AgedDebtorsAndCreditors
         PurchaseAgedCreditorsRoot? root = await response.Content.ReadFromJsonAsync<PurchaseAgedCreditorsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         PurchaseAgedCreditors? creditors = (root?.PurchaseAgedCreditors) ?? throw new InvalidOperationException("Failed to retrieve purchase aged creditors");
 
-        this.cache.Set(cacheKey, creditors, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, creditors, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
         
         return creditors;
     }

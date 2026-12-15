@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// bank reconciliation and financial reporting.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when transactions are updated or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="BankTransaction"/>
@@ -29,7 +30,7 @@ public class BankTransactions
 {
     private const string BankTransactionsEndPoint = "v2/bank_transactions";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -40,7 +41,7 @@ public class BankTransactions
     public BankTransactions(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<BankTransactions>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -58,6 +59,7 @@ public class BankTransactions
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="BankTransaction"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/bank_transactions with appropriate query parameters, handles
@@ -73,7 +75,9 @@ public class BankTransactions
         bool lastUploadedOnly = false,
         CancellationToken cancellationToken = default)
     {
-        string queryString = $"?view={view}&bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        ArgumentNullException.ThrowIfNull(view);
+
+        string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         if (fromDate.HasValue)
         {
@@ -97,14 +101,16 @@ public class BankTransactions
 
         string cacheKey = $"{BankTransactionsEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<BankTransaction>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<BankTransaction>? results))
         {
             List<BankTransactionsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankTransactionsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.BankTransactions)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -199,6 +205,7 @@ public class BankTransactions
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="BankTransaction"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no bank transaction with the specified ID is found.</exception>
     /// <remarks>
@@ -206,17 +213,21 @@ public class BankTransactions
     /// </remarks>
     public async Task<BankTransaction> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{BankTransactionsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out BankTransaction? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out BankTransaction? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+                new Uri(freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             BankTransactionRoot? content = await response.Content.ReadFromJsonAsync<BankTransactionRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = content?.BankTransaction;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"Bank transaction with ID {id} not found.");
@@ -228,11 +239,11 @@ public class BankTransactions
     /// <param name="id">The unique identifier of the bank transaction to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls DELETE /v2/bank_transactions/{id} to delete the transaction. The cache entry for this
-    /// transaction is invalidated after successful deletion.
+    /// This method calls DELETE /v2/bank_transactions/{id} to delete the transaction.
     /// </para>
     /// <para>
     /// Important: Transactions can only be deleted if they are fully unexplained or lack explanations entirely.
@@ -241,12 +252,10 @@ public class BankTransactions
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        // Invalidate cache for both the transaction list and the specific transaction
-        string cacheKey = $"{BankTransactionsEndPoint}/{id}";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -275,13 +284,13 @@ public class BankTransactions
     /// </remarks>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsync(Uri bankAccountUri, byte[] statementData, string fileName, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         // Copy the caller's bytes once, so a retry or 401 replay sends the same file even if the caller
         // changes the array while the call is in progress.
         byte[] statementBytes = statementData.ToArray();
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"),
             () =>
             {
@@ -290,7 +299,7 @@ public class BankTransactions
                 content.Add(fileContent, "statement", fileName);
                 return content;
             },
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -333,15 +342,15 @@ public class BankTransactions
     /// <seealso cref="BankTransactionUpload"/>
     public async Task<IEnumerable<BankTransaction>> UploadStatementAsJsonAsync(Uri bankAccountUri, IEnumerable<BankTransactionUpload> transactions, CancellationToken cancellationToken = default)
     {
-        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.ToString())}";
+        string queryString = $"?bank_account={Uri.EscapeDataString(bankAccountUri.AbsoluteUri)}";
 
         BankTransactionUploadRoot uploadRoot = new()
         {
             Statement = transactions
         };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"), uploadRoot, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"), uploadRoot, cancellationToken)).ConfigureAwait(false);
 
         BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Collections.Concurrent;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -28,9 +27,7 @@ public class Contacts
 {
     private const string ContactsEndPoint = "v2/contacts";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ConcurrentDictionary<string, byte> cacheKeys = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Contacts"/> class.
@@ -40,40 +37,7 @@ public class Contacts
     public Contacts(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
-    }
-
-    /// <summary>
-    /// Adds an item to the cache and tracks the cache key for later invalidation.
-    /// </summary>
-    /// <typeparam name="T">The type of the value to cache.</typeparam>
-    /// <param name="key">The cache key.</param>
-    /// <param name="value">The value to cache.</param>
-    private void SetCache<T>(string key, T value)
-    {
-        this.cache.Set(key, value, this.cacheEntryOptions);
-        this.cacheKeys.TryAdd(key, 0);
-    }
-
-    /// <summary>
-    /// Invalidates all contact-related cache entries.
-    /// </summary>
-    /// <remarks>
-    /// This method removes all cached entries whose keys start with the contacts endpoint path,
-    /// ensuring that any cached contact data (individual contacts, lists, filtered views) is cleared
-    /// when contacts are created, updated, or deleted.
-    /// </remarks>
-    private void InvalidateAllContactsCaches()
-    {
-        foreach (string key in this.cacheKeys.Keys)
-        {
-            if (key.StartsWith(ContactsEndPoint, StringComparison.Ordinal))
-            {
-                this.cache.Remove(key);
-                this.cacheKeys.TryRemove(key, out _);
-            }
-        }
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Contacts>(cache);
     }
 
     /// <summary>
@@ -88,17 +52,16 @@ public class Contacts
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/contacts to create a new contact. The cache is not updated as
-    /// only aggregate queries are cached.
+    /// This method calls POST /v2/contacts to create a new contact.
     /// </remarks>
     public async Task<Contact> CreateAsync(Contact contact, CancellationToken cancellationToken = default)
     {
         ContactRoot root = new() { Contact = contact };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, ContactsEndPoint),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -122,10 +85,12 @@ public class Contacts
     {
         string cacheKey = $"{ContactsEndPoint}/active/projects";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Contact>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Contact>? results))
         {
             results = await this.GetAllAsync("active_projects", cancellationToken: cancellationToken).ConfigureAwait(false);
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -175,6 +140,7 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Contact"/> objects matching the specified criteria.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/contacts with the specified query parameters, handles pagination automatically,
@@ -186,11 +152,13 @@ public class Contacts
         DateTimeOffset? updatedSince = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"view={view}"];
+        ArgumentNullException.ThrowIfNull(view);
+
+        List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
         if (!string.IsNullOrEmpty(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         if (updatedSince.HasValue)
@@ -201,7 +169,9 @@ public class Contacts
         string queryString = string.Join("&", queryParams);
         string cacheKey = $"{ContactsEndPoint}?{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Contact>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Contact>? results))
         {
             List<ContactsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ContactsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}?{queryString}"),
@@ -209,7 +179,7 @@ public class Contacts
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Contacts)];
-            this.SetCache(cacheKey, results);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -224,6 +194,7 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Contact"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no contact with the specified ID is found.</exception>
     /// <remarks>
@@ -231,19 +202,24 @@ public class Contacts
     /// </remarks>
     public async Task<Contact> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{ContactsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Contact? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Contact? results) || results is null)
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             ContactRoot? root = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-            results = root?.Contact;
-            this.SetCache(cacheKey, results);
+            // Throw before caching, so a response without a contact is not served from the cache.
+            results = root?.Contact ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
-        return results ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
+        return results;
     }
 
     /// <summary>
@@ -265,14 +241,16 @@ public class Contacts
     {
         string cacheKey = $"{ContactsEndPoint}/{organisationName}";
 
-        if (!this.cache.TryGetValue(cacheKey, out Contact? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Contact? results))
         {
             IEnumerable<Contact> contacts = await this.GetAllAsync("active", cancellationToken: cancellationToken).ConfigureAwait(false);
             results = contacts.FirstOrDefault(x => string.Equals(x.OrganisationName, organisationName, StringComparison.InvariantCultureIgnoreCase));
 
             if (results != null)
             {
-                this.SetCache(cacheKey, results);
+                this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
             }
         }
 
@@ -289,25 +267,24 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="Contact"/> object with the latest server values.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/contacts/{id} to update the contact. The cache entry for this contact
-    /// is invalidated after a successful update.
+    /// This method calls PUT /v2/contacts/{id} to update the contact.
     /// </remarks>
     public async Task<Contact> UpdateAsync(string id, Contact contact, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         ContactRoot root = new() { Contact = contact };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"),
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate all contact-related caches since the updated contact may be included in various cached queries
-        this.InvalidateAllContactsCaches();
 
         return result?.Contact ?? throw new InvalidOperationException("Failed to deserialize contact response.");
     }
@@ -318,17 +295,17 @@ public class Contacts
     /// <param name="id">The unique identifier of the contact to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/contacts/{id} to delete the contact. The cache entry for this contact
-    /// is invalidated after successful deletion. Note that contacts with associated projects, invoices, or
+    /// This method calls DELETE /v2/contacts/{id} to delete the contact. Note that contacts with
+    /// associated projects, invoices, or
     /// bills cannot be deleted and should instead be marked as hidden.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        // Invalidate all contact-related caches since the deleted contact may have been included in various cached queries
-        this.InvalidateAllContactsCaches();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{ContactsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

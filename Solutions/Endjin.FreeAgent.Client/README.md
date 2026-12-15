@@ -152,6 +152,8 @@ IEnumerable<Project> projects1 = await client.Projects.GetAllAsync(); // Fetches
 IEnumerable<Project> projects2 = await client.Projects.GetAllAsync(); // Returns cached result
 ```
 
+Every write (a create, update, delete or action such as marking an invoice as sent) expires everything the client has cached, apart from reference data that no write can change (CIS bands and EC MOSS VAT rates). FreeAgent's resources are joined in many ways: an invoice changes its contact's account balance, which a project embeds; renaming a contact changes the contact name on every invoice; an invoice marks the timeslips, expenses and bills it includes as billed. Expiring everything means no such join can serve stale data, at the cost of refetching other resources after each write. The write expires the cache when its request completes, even if the request fails, because the server may have carried out a write that ended in an error. A read that was in flight during the write does not cache its result. Clients that share one `IMemoryCache` also share this expiry, so a write through one client expires what another client cached in the same cache. Clients with separate caches do not affect each other.
+
 ### Error Handling
 
 When the FreeAgent API returns an error status, the client throws `FreeAgentApiException`. It derives from `HttpRequestException` and carries `StatusCode`, the parsed `Errors` from the response body (for example validation messages), the raw `ResponseBody` (up to 64 KB), the `Method` and `RequestUri` of the failed request, and `RetryAfter` from the `Retry-After` header.
@@ -177,7 +179,7 @@ catch (HttpRequestException ex)
 }
 ```
 
-Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks; if it asks for more than 60 seconds, the client throws `FreeAgentApiException` at once, with `RetryAfter` set, instead of retrying. Cancelling the `CancellationToken` stops the wait; if that stops a retry, the client always throws `OperationCanceledException`, with the failure as its `InnerException` when the failure has already been received (a cancellation while a request is in flight may have none). Pagination links are followed only to the API's own scheme, host and port.
+Each request authenticates itself and, after a 401, refreshes the access token once and tries again. Retries use exponential backoff and happen only when they are safe: GET on 5xx, 429, 408 and network failures; PUT and DELETE on 5xx and 429; POST on 429 only. Action endpoints (`/transitions/...`, `mark_as_...`, `send_email`, `duplicate`, `direct_debit` and timeslip timers) change state each time, so they retry on 429 only, whatever their method. Other 4xx responses are not retried. A retry waits at least as long as the `Retry-After` header asks; if it asks for more than 60 seconds, the client throws `FreeAgentApiException` at once, with `RetryAfter` set, instead of retrying. Cancelling the `CancellationToken` stops the wait; if that stops a retry, the client always throws `OperationCanceledException`, with the failure as its `InnerException` when the failure has already been received (a cancellation while a request is in flight may have none). Pagination links are followed only to the API's own scheme, host and port.
 
 ## Requirements
 

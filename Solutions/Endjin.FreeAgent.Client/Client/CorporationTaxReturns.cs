@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// allows retrieval of return data and marking returns as filed with HMRC.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when returns are marked as filed or when return status changes.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="CorporationTaxReturn"/>
@@ -27,7 +28,7 @@ namespace Endjin.FreeAgent.Client;
 public class CorporationTaxReturns
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CorporationTaxReturns"/> class.
@@ -41,7 +42,7 @@ public class CorporationTaxReturns
         ArgumentNullException.ThrowIfNull(cache);
 
         this.client = client;
-        this.cache = cache;
+        this.cacheGeneration = this.client.GetCacheGeneration<CorporationTaxReturns>(cache);
     }
 
     /// <summary>
@@ -61,7 +62,9 @@ public class CorporationTaxReturns
     {
         string cacheKey = "corporation_tax_returns_all";
         
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<CorporationTaxReturn>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CorporationTaxReturn>? cached))
         {
             return cached!;
         }
@@ -72,7 +75,7 @@ public class CorporationTaxReturns
         
         IEnumerable<CorporationTaxReturn> returns = root?.CorporationTaxReturns ?? [];
         
-        this.cache.Set(cacheKey, returns, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, returns, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         
         return returns;
     }
@@ -97,7 +100,9 @@ public class CorporationTaxReturns
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
         string cacheKey = $"corporation_tax_return_{periodEndsOnFormatted}";
 
-        if (this.cache.TryGetValue(cacheKey, out CorporationTaxReturn? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out CorporationTaxReturn? cached))
         {
             return cached!;
         }
@@ -107,7 +112,7 @@ public class CorporationTaxReturns
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
         CorporationTaxReturn? taxReturn = (root?.CorporationTaxReturn) ?? throw new InvalidOperationException($"Corporation tax return for period ending {periodEndsOnFormatted} not found");
 
-        this.cache.Set(cacheKey, taxReturn, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, taxReturn, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return taxReturn;
     }
@@ -124,21 +129,20 @@ public class CorporationTaxReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_filed where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the return. The filing_status is updated to "marked_as_filed" automatically.
+    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_filed where
+    /// period_ends_on is formatted as yyyy-MM-dd. The filing_status is updated to "marked_as_filed"
+    /// automatically.
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"corporation_tax_return_{periodEndsOnFormatted}");
-        this.cache.Remove("corporation_tax_returns_all");
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as filed");
     }
@@ -155,21 +159,20 @@ public class CorporationTaxReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_unfiled where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the return. The filing_status is updated to "unfiled" automatically.
+    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_unfiled where
+    /// period_ends_on is formatted as yyyy-MM-dd. The filing_status is updated to "unfiled"
+    /// automatically.
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"corporation_tax_return_{periodEndsOnFormatted}");
-        this.cache.Remove("corporation_tax_returns_all");
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as unfiled");
     }
@@ -186,21 +189,20 @@ public class CorporationTaxReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_paid where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the return. The payment_status is updated to "marked_as_paid" automatically.
+    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_paid where
+    /// period_ends_on is formatted as yyyy-MM-dd. The payment_status is updated to "marked_as_paid"
+    /// automatically.
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsPaidAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_paid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"corporation_tax_return_{periodEndsOnFormatted}");
-        this.cache.Remove("corporation_tax_returns_all");
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as paid");
     }
@@ -217,21 +219,20 @@ public class CorporationTaxReturns
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_unpaid where period_ends_on is formatted as yyyy-MM-dd.
-    /// It invalidates the cache entries for the return. The payment_status is updated to "unpaid" automatically.
+    /// This method calls PUT /v2/corporation_tax_returns/{period_ends_on}/mark_as_unpaid where
+    /// period_ends_on is formatted as yyyy-MM-dd. The payment_status is updated to "unpaid"
+    /// automatically.
     /// </remarks>
     public async Task<CorporationTaxReturn> MarkAsUnpaidAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
         string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
 
-        using HttpResponseMessage response = await this.client.PutAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
+            HttpMethod.Put,
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unpaid"),
-            null, cancellationToken).ConfigureAwait(false);
+            null, cancellationToken)).ConfigureAwait(false);
 
         CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"corporation_tax_return_{periodEndsOnFormatted}");
-        this.cache.Remove("corporation_tax_returns_all");
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as unpaid");
     }

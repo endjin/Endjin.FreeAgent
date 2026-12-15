@@ -33,7 +33,7 @@ public class InvoiceSettings
     private const string DefaultAdditionalTextEndpoint = "v2/invoices/default_additional_text";
 
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InvoiceSettings"/> class.
@@ -44,7 +44,7 @@ public class InvoiceSettings
     public InvoiceSettings(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<InvoiceSettings>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -64,7 +64,9 @@ public class InvoiceSettings
     {
         string cacheKey = $"invoice_default_text";
 
-        if (this.cache.TryGetValue(cacheKey, out InvoiceDefaultAdditionalText? cachedResult))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out InvoiceDefaultAdditionalText? cachedResult))
         {
             return cachedResult!;
         }
@@ -75,7 +77,7 @@ public class InvoiceSettings
 
         InvoiceDefaultAdditionalText result = new() { Text = root?.DefaultAdditionalText };
 
-        this.cache.Set(cacheKey, result, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, result, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return result;
     }
@@ -98,15 +100,11 @@ public class InvoiceSettings
     {
         InvoiceDefaultAdditionalTextRoot wrapper = new() { DefaultAdditionalText = text };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken)).ConfigureAwait(false);
 
         InvoiceDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<InvoiceDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         InvoiceDefaultAdditionalText result = new() { Text = root?.DefaultAdditionalText };
-
-        // Invalidate cache
-        string cacheKey = $"invoice_default_text";
-        this.cache.Remove(cacheKey);
 
         return result;
     }
@@ -123,10 +121,6 @@ public class InvoiceSettings
     /// </remarks>
     public async Task DeleteDefaultAdditionalTextAsync(CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"invoice_default_text";
-        this.cache.Remove(cacheKey);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), cancellationToken)).ConfigureAwait(false);
     }
 }

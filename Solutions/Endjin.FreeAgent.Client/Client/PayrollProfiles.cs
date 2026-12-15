@@ -32,7 +32,7 @@ namespace Endjin.FreeAgent.Client;
 public class PayrollProfiles
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PayrollProfiles"/> class.
@@ -43,7 +43,7 @@ public class PayrollProfiles
     public PayrollProfiles(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<PayrollProfiles>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -63,7 +63,9 @@ public class PayrollProfiles
     {
         string cacheKey = $"payroll_profiles_{year}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<PayrollProfile>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<PayrollProfile>? cached))
         {
             return cached!;
         }
@@ -76,7 +78,7 @@ public class PayrollProfiles
 
         IEnumerable<PayrollProfile> profiles = root?.Profiles ?? [];
 
-        this.cache.Set(cacheKey, profiles, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, profiles, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return profiles;
     }
@@ -101,7 +103,7 @@ public class PayrollProfiles
     {
         ArgumentNullException.ThrowIfNull(userUrl);
 
-        string encodedUserUrl = Uri.EscapeDataString(userUrl.ToString());
+        string encodedUserUrl = Uri.EscapeDataString(userUrl.AbsoluteUri);
         using HttpResponseMessage response = await this.client.GetAsync(
             new Uri(this.client.ApiBaseUrl, $"v2/payroll_profiles/{year}?user={encodedUserUrl}"), cancellationToken).ConfigureAwait(false);
 

@@ -424,7 +424,8 @@ public class CorporationTaxReturnsTests
         string cacheKeySpecific = $"corporation_tax_return_2024-03-31";
         string cacheKeyAll = "corporation_tax_returns_all";
 
-        // Pre-populate cache
+        // Pre-populate the cache under the current generation
+        CacheGeneration cacheGeneration = this.freeAgentClient.GetCacheGeneration<CorporationTaxReturns>(this.cache);
         CorporationTaxReturn cachedReturn = new()
         {
             Url = new Uri("https://api.freeagent.com/v2/corporation_tax_returns/2024-03-31"),
@@ -433,8 +434,8 @@ public class CorporationTaxReturnsTests
             FilingStatus = CorporationTaxFilingStatus.Unfiled,
             FilingDueOn = new DateOnly(2025, 3, 31)
         };
-        this.cache.Set(cacheKeySpecific, cachedReturn, TimeSpan.FromMinutes(5));
-        this.cache.Set(cacheKeyAll, new List<CorporationTaxReturn> { cachedReturn }, TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeySpecific, cachedReturn, cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
+        cacheGeneration.Set(cacheKeyAll, new List<CorporationTaxReturn> { cachedReturn }.AsEnumerable(), cacheGeneration.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         CorporationTaxReturn filedReturn = new()
         {
@@ -462,8 +463,8 @@ public class CorporationTaxReturnsTests
         result.FilingStatus.ShouldBe(CorporationTaxFilingStatus.MarkedAsFiled);
 
         // Cache should be cleared
-        this.cache.TryGetValue(cacheKeySpecific, out CorporationTaxReturn? _).ShouldBeFalse();
-        this.cache.TryGetValue(cacheKeyAll, out List<CorporationTaxReturn>? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeySpecific, out CorporationTaxReturn? _).ShouldBeFalse();
+        cacheGeneration.TryGet(cacheKeyAll, out IEnumerable<CorporationTaxReturn>? _).ShouldBeFalse();
     }
 
     [TestMethod]

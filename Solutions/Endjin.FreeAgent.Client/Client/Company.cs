@@ -29,7 +29,7 @@ public class Company
     private const string BusinessCategoriesEndPoint = "v2/company/business_categories";
     private const string TaxTimelineEndPoint = "v2/company/tax_timeline";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -40,7 +40,7 @@ public class Company
     public Company(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Company>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(10));
     }
 
@@ -67,7 +67,9 @@ public class Company
     {
         string cacheKey = CompanyEndPoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out Domain.Company? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out Domain.Company? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(freeAgentClient.ApiBaseUrl, CompanyEndPoint), cancellationToken).ConfigureAwait(false);
@@ -75,7 +77,7 @@ public class Company
             CompanyRoot? root = await response.Content.ReadFromJsonAsync<CompanyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Company;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException("Failed to retrieve company information.");
@@ -105,7 +107,9 @@ public class Company
     {
         string cacheKey = BusinessCategoriesEndPoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out List<string>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out List<string>? results))
         {
             using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
                 new Uri(freeAgentClient.ApiBaseUrl, BusinessCategoriesEndPoint), cancellationToken).ConfigureAwait(false);
@@ -113,7 +117,7 @@ public class Company
             BusinessCategoriesRoot? root = await response.Content.ReadFromJsonAsync<BusinessCategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.BusinessCategories ?? [];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];

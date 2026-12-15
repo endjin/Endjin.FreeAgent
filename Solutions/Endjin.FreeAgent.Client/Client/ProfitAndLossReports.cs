@@ -29,7 +29,7 @@ namespace Endjin.FreeAgent.Client;
 public class ProfitAndLossReports
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfitAndLossReports"/> class.
@@ -40,7 +40,7 @@ public class ProfitAndLossReports
     public ProfitAndLossReports(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<ProfitAndLossReports>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -70,7 +70,9 @@ public class ProfitAndLossReports
         string url = $"/v2/accounting/profit_and_loss/summary?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
         string cacheKey = $"profit_loss_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
 
-        if (this.cache.TryGetValue(cacheKey, out ProfitAndLoss? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out ProfitAndLoss? cached))
         {
             return cached!;
         }
@@ -86,7 +88,7 @@ public class ProfitAndLossReports
             throw new InvalidOperationException("Failed to retrieve profit and loss summary");
         }
 
-        this.cache.Set(cacheKey, profitAndLoss, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, profitAndLoss, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return profitAndLoss;
     }
@@ -125,7 +127,9 @@ public class ProfitAndLossReports
         string url = $"/v2/accounting/profit_and_loss/summary?accounting_period={Uri.EscapeDataString(accountingPeriod)}";
         string cacheKey = $"profit_loss_period_{accountingPeriod}";
 
-        if (this.cache.TryGetValue(cacheKey, out ProfitAndLoss? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out ProfitAndLoss? cached))
         {
             return cached!;
         }
@@ -141,7 +145,7 @@ public class ProfitAndLossReports
             throw new InvalidOperationException("Failed to retrieve profit and loss summary");
         }
 
-        this.cache.Set(cacheKey, profitAndLoss, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, profitAndLoss, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return profitAndLoss;
     }
@@ -167,7 +171,9 @@ public class ProfitAndLossReports
         string url = "/v2/accounting/profit_and_loss/summary";
         string cacheKey = "profit_loss_current_ytd";
 
-        if (this.cache.TryGetValue(cacheKey, out ProfitAndLoss? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out ProfitAndLoss? cached))
         {
             return cached!;
         }
@@ -183,7 +189,7 @@ public class ProfitAndLossReports
             throw new InvalidOperationException("Failed to retrieve profit and loss summary");
         }
 
-        this.cache.Set(cacheKey, profitAndLoss, TimeSpan.FromMinutes(30));
+        this.cacheGeneration.Set(cacheKey, profitAndLoss, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(30));
 
         return profitAndLoss;
     }

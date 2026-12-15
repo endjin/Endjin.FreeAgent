@@ -19,8 +19,9 @@ namespace Endjin.FreeAgent.Client;
 /// return data and marking returns as filed with HMRC.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when VAT returns are marked as filed or when return status changes.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="VatReturn"/>
@@ -29,7 +30,7 @@ public class VatReturns
 {
     private const string VatReturnsEndPoint = "v2/vat_returns";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -40,7 +41,7 @@ public class VatReturns
     public VatReturns(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cache = cache;
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<VatReturns>(cache);
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -66,12 +67,14 @@ public class VatReturns
     {
         string cacheKey = VatReturnsEndPoint;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<VatReturn>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<VatReturn>? results))
         {
             List<VatReturnsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<VatReturnsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, VatReturnsEndPoint), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.VatReturns)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
@@ -86,6 +89,7 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="VatReturn"/> object with all VAT return details.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the VAT return is not found or cannot be deserialized.</exception>
     /// <remarks>
@@ -98,16 +102,20 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         string cacheKey = $"{VatReturnsEndPoint}/{id}";
 
-        if (!this.cache.TryGetValue(cacheKey, out VatReturn? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out VatReturn? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
             VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.VatReturn;
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? throw new InvalidOperationException($"VAT return with ID {id} not found.");
@@ -122,12 +130,13 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the filed status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/vat_returns/{period_ends_on}/mark_as_filed and invalidates the cache entry for the
-    /// VAT return. This operation should only be performed after successfully submitting the return to HMRC.
+    /// This method calls PUT /v2/vat_returns/{period_ends_on}/mark_as_filed. This operation should only
+    /// be performed after successfully submitting the return to HMRC.
     /// </para>
     /// <para>
     /// Minimum Access Level: Full Access
@@ -135,16 +144,14 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkAsFiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_filed"),
-            null, cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_filed"),
+            null, cancellationToken)).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
-        this.cache.Remove(cacheKey);
-        this.cache.Remove(VatReturnsEndPoint);
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -158,12 +165,13 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the unfiled status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/vat_returns/{period_ends_on}/mark_as_unfiled and invalidates the cache entry for the
-    /// VAT return. Use this operation to reverse a previously filed status.
+    /// This method calls PUT /v2/vat_returns/{period_ends_on}/mark_as_unfiled. Use this operation to
+    /// reverse a previously filed status.
     /// </para>
     /// <para>
     /// Minimum Access Level: Full Access
@@ -171,16 +179,14 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkAsUnfiledAsync(string periodEndsOn, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/mark_as_unfiled"),
-            null, cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_unfiled"),
+            null, cancellationToken)).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
-        this.cache.Remove(cacheKey);
-        this.cache.Remove(VatReturnsEndPoint);
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -195,12 +201,13 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/vat_returns/{period_ends_on}/payments/{payment_date}/mark_as_paid
-    /// and invalidates the cache entry for the VAT return.
+    /// This method calls PUT /v2/vat_returns/{period_ends_on}/payments/{payment_date}/mark_as_paid.
     /// </para>
     /// <para>
     /// Minimum Access Level: Tax, Accounting &amp; Users
@@ -208,16 +215,15 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkPaymentAsPaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_paid"),
-            null, cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
+            null, cancellationToken)).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
-        this.cache.Remove(cacheKey);
-        this.cache.Remove(VatReturnsEndPoint);
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -232,12 +238,13 @@ public class VatReturns
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="VatReturn"/> object reflecting the payment status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="periodEndsOn"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="paymentDate"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls PUT /v2/vat_returns/{period_ends_on}/payments/{payment_date}/mark_as_unpaid
-    /// and invalidates the cache entry for the VAT return.
+    /// This method calls PUT /v2/vat_returns/{period_ends_on}/payments/{payment_date}/mark_as_unpaid.
     /// </para>
     /// <para>
     /// Minimum Access Level: Tax, Accounting &amp; Users
@@ -245,16 +252,15 @@ public class VatReturns
     /// </remarks>
     public async Task<VatReturn> MarkPaymentAsUnpaidAsync(string periodEndsOn, string paymentDate, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.PutAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{periodEndsOn}/payments/{paymentDate}/mark_as_unpaid"),
-            null, cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(periodEndsOn);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paymentDate);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Put,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"),
+            null, cancellationToken)).ConfigureAwait(false);
 
         VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Invalidate cache
-        string cacheKey = $"{VatReturnsEndPoint}/{periodEndsOn}";
-        this.cache.Remove(cacheKey);
-        this.cache.Remove(VatReturnsEndPoint);
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }

@@ -33,14 +33,31 @@ public class JournalSets
 {
     private const string JournalSetsEndPoint = "v2/journal_sets";
     private readonly FreeAgentClient freeAgentClient;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="JournalSets"/> class.
+    /// Initializes a new instance of the <see cref="JournalSets"/> class. Its writes expire data cached in the
+    /// client's own cache.
     /// </summary>
     /// <param name="client">The FreeAgent HTTP client for making API requests.</param>
     public JournalSets(FreeAgentClient client)
     {
         this.freeAgentClient = client;
+        this.cacheGeneration = client.GetCacheGeneration<JournalSets>();
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="JournalSets"/> class whose writes expire data
+    /// cached in the given cache. Use this when the classes whose data these writes change were created
+    /// with a cache other than the client's own.
+    /// </summary>
+    /// <param name="client">The FreeAgent HTTP client for making API requests.</param>
+    /// <param name="cache">The cache used by the resource classes whose data these writes change.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="client"/> or <paramref name="cache"/> is null.</exception>
+    public JournalSets(FreeAgentClient client, IMemoryCache cache)
+    {
+        this.freeAgentClient = client ?? throw new ArgumentNullException(nameof(client));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<JournalSets>(cache);
     }
 
     /// <summary>
@@ -106,6 +123,7 @@ public class JournalSets
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="JournalSet"/> object with the specified ID.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no journal set with the specified ID is found.</exception>
     /// <remarks>
@@ -113,8 +131,10 @@ public class JournalSets
     /// </remarks>
     public async Task<JournalSet> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         JournalSetRoot? root = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -165,8 +185,8 @@ public class JournalSets
     {
         JournalSetRoot root = new() { JournalSet = journalSet };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, JournalSetsEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, JournalSetsEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -183,6 +203,7 @@ public class JournalSets
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="JournalSet"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -197,10 +218,12 @@ public class JournalSets
     /// </remarks>
     public async Task<JournalSet> UpdateAsync(string id, JournalSet journalSet, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         JournalSetRoot root = new() { JournalSet = journalSet };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
         JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -213,6 +236,7 @@ public class JournalSets
     /// <param name="id">The unique identifier of the journal set to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/journal_sets/{id} to delete the journal set and all its associated
@@ -220,8 +244,9 @@ public class JournalSets
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

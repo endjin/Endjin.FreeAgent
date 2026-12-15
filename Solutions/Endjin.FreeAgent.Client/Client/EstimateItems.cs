@@ -29,14 +29,31 @@ public class EstimateItems
 {
     private const string EstimateItemsEndPoint = "v2/estimate_items";
     private readonly FreeAgentClient freeAgentClient;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="EstimateItems"/> class.
+    /// Initializes a new instance of the <see cref="EstimateItems"/> class. Its writes expire data cached in the
+    /// client's own cache.
     /// </summary>
     /// <param name="freeAgentClient">The FreeAgent HTTP client for making API requests.</param>
     public EstimateItems(FreeAgentClient freeAgentClient)
     {
         this.freeAgentClient = freeAgentClient;
+        this.cacheGeneration = freeAgentClient.GetCacheGeneration<EstimateItems>();
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EstimateItems"/> class whose writes expire data
+    /// cached in the given cache. Use this when the classes whose data these writes change were created
+    /// with a cache other than the client's own.
+    /// </summary>
+    /// <param name="freeAgentClient">The FreeAgent HTTP client for making API requests.</param>
+    /// <param name="cache">The cache used by the resource classes whose data these writes change.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="freeAgentClient"/> or <paramref name="cache"/> is null.</exception>
+    public EstimateItems(FreeAgentClient freeAgentClient, IMemoryCache cache)
+    {
+        this.freeAgentClient = freeAgentClient ?? throw new ArgumentNullException(nameof(freeAgentClient));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<EstimateItems>(cache);
     }
 
     /// <summary>
@@ -58,9 +75,9 @@ public class EstimateItems
     {
         EstimateItemRoot root = new() { EstimateItem = item };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, EstimateItemsEndPoint),
-            root, cancellationToken).ConfigureAwait(false);
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -77,6 +94,7 @@ public class EstimateItems
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// updated <see cref="EstimateItem"/> object as returned by the API.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
@@ -84,11 +102,13 @@ public class EstimateItems
     /// </remarks>
     public async Task<EstimateItem> UpdateAsync(string id, EstimateItem item, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
         EstimateItemRoot root = new() { EstimateItem = item };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{id}"),
-            root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"),
+            root, cancellationToken)).ConfigureAwait(false);
 
         EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -101,6 +121,7 @@ public class EstimateItems
     /// <param name="id">The unique identifier of the estimate item to delete.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls DELETE /v2/estimate_items/{id} to delete the line item.
@@ -108,7 +129,9 @@ public class EstimateItems
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

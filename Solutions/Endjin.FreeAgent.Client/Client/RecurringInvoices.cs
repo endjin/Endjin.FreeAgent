@@ -29,7 +29,7 @@ public class RecurringInvoices
     private const string RecurringInvoicesEndPoint = "v2/recurring_invoices";
 
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -41,7 +41,7 @@ public class RecurringInvoices
     public RecurringInvoices(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<RecurringInvoices>(cache ?? throw new ArgumentNullException(nameof(cache)));
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -54,26 +54,31 @@ public class RecurringInvoices
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="RecurringInvoice"/> objects matching the specified view.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/recurring_invoices?view={view} and caches the result for 5 minutes.
     /// </remarks>
     public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string view = "active", CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(view);
+
         string cacheKey = $"recurring_invoices_{view}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<RecurringInvoice>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<RecurringInvoice>? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={view}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={Uri.EscapeDataString(view)}"), cancellationToken).ConfigureAwait(false);
 
         RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
-        this.cache.Set(cacheKey, invoices, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 
         return invoices;
     }
@@ -98,18 +103,20 @@ public class RecurringInvoices
 
         string cacheKey = $"recurring_invoices_contact_{contactUri}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<RecurringInvoice>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<RecurringInvoice>? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.ToString())}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken).ConfigureAwait(false);
 
         RecurringInvoicesRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoicesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = root?.RecurringInvoices ?? [];
 
-        this.cache.Set(cacheKey, invoices, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoices, generation, this.cacheEntryOptions);
 
         return invoices;
     }
@@ -135,12 +142,14 @@ public class RecurringInvoices
 
         string cacheKey = $"recurring_invoice_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out RecurringInvoice? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out RecurringInvoice? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         RecurringInvoiceRoot? root = await response.Content.ReadFromJsonAsync<RecurringInvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -151,7 +160,7 @@ public class RecurringInvoices
             throw new InvalidOperationException($"Recurring invoice {id} not found");
         }
 
-        this.cache.Set(cacheKey, invoice, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, invoice, generation, this.cacheEntryOptions);
 
         return invoice;
     }

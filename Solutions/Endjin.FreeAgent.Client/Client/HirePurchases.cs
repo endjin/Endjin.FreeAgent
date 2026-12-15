@@ -28,7 +28,7 @@ namespace Endjin.FreeAgent.Client;
 public class HirePurchases
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HirePurchases"/> class.
@@ -42,7 +42,7 @@ public class HirePurchases
         ArgumentNullException.ThrowIfNull(cache);
 
         this.client = client;
-        this.cache = cache;
+        this.cacheGeneration = this.client.GetCacheGeneration<HirePurchases>(cache);
     }
 
     /// <summary>
@@ -66,7 +66,9 @@ public class HirePurchases
     {
         string cacheKey = "hire_purchases_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<HirePurchase>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<HirePurchase>? cached))
         {
             return cached!;
         }
@@ -77,7 +79,7 @@ public class HirePurchases
 
         IEnumerable<HirePurchase> hirePurchases = root?.HirePurchases ?? [];
 
-        this.cache.Set(cacheKey, hirePurchases, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, hirePurchases, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return hirePurchases;
     }
@@ -107,20 +109,22 @@ public class HirePurchases
 
         string cacheKey = $"hire_purchase_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out HirePurchase? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out HirePurchase? cached))
         {
             return cached!;
         }
 
         using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.client.ApiBaseUrl, $"/v2/hire_purchases/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         HirePurchaseRoot? root = await response.Content.ReadFromJsonAsync<HirePurchaseRoot>(
             SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
         HirePurchase hirePurchase = root?.HirePurchase ?? throw new InvalidOperationException("Response did not contain a hire purchase.");
 
-        this.cache.Set(cacheKey, hirePurchase, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, hirePurchase, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return hirePurchase;
     }

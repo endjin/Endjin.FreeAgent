@@ -18,8 +18,9 @@ namespace Endjin.FreeAgent.Client;
 /// document creation faster and more consistent.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when price list items are created, updated, or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="PriceListItem"/>
@@ -28,7 +29,7 @@ namespace Endjin.FreeAgent.Client;
 public class PriceListItems
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PriceListItems"/> class.
@@ -39,7 +40,7 @@ public class PriceListItems
     public PriceListItems(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<PriceListItems>(cache);
     }
 
     /// <summary>
@@ -55,8 +56,7 @@ public class PriceListItems
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/price_list_items to create a new price list item. The cache is invalidated
-    /// to ensure subsequent queries return up-to-date data.
+    /// This method calls POST /v2/price_list_items to create a new price list item.
     /// </remarks>
     public async Task<PriceListItem> CreateAsync(PriceListItem item, CancellationToken cancellationToken = default)
     {
@@ -64,11 +64,9 @@ public class PriceListItems
 
         PriceListItemRoot data = new() { PriceListItem = item };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/price_list_items"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/price_list_items"), data, cancellationToken)).ConfigureAwait(false);
 
         PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.InvalidateAllCache();
 
         return root?.PriceListItem ?? throw new InvalidOperationException("Failed to create price list item");
     }
@@ -93,7 +91,9 @@ public class PriceListItems
     {
         string cacheKey = string.IsNullOrEmpty(sort) ? "price_list_items_all" : $"price_list_items_all_{sort}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<PriceListItem>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<PriceListItem>? cached))
         {
             return cached!;
         }
@@ -110,7 +110,7 @@ public class PriceListItems
 
         IEnumerable<PriceListItem> items = root?.PriceListItems ?? [];
 
-        this.cache.Set(cacheKey, items, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, items, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return items;
     }
@@ -136,12 +136,14 @@ public class PriceListItems
 
         string cacheKey = $"price_list_item_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out PriceListItem? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out PriceListItem? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -152,7 +154,7 @@ public class PriceListItems
             throw new InvalidOperationException($"Price list item {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, item, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -172,8 +174,7 @@ public class PriceListItems
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/price_list_items/{id} to update the price list item. The cache entries for this
-    /// price list item and all price list item queries are invalidated after a successful update.
+    /// This method calls PUT /v2/price_list_items/{id} to update the price list item.
     /// </remarks>
     public async Task<PriceListItem> UpdateAsync(string id, PriceListItem item, CancellationToken cancellationToken = default)
     {
@@ -182,12 +183,9 @@ public class PriceListItems
 
         PriceListItemRoot data = new() { PriceListItem = item };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
         PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"price_list_item_{id}");
-        this.InvalidateAllCache();
 
         return root?.PriceListItem ?? throw new InvalidOperationException("Failed to update price list item");
     }
@@ -201,36 +199,13 @@ public class PriceListItems
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/price_list_items/{id} to delete the price list item. The cache entries for
-    /// this price list item and all price list item queries are invalidated after successful deletion.
+    /// This method calls DELETE /v2/price_list_items/{id} to delete the price list item.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{id}"), cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"price_list_item_{id}");
-        this.InvalidateAllCache();
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Invalidates all cached price list item queries.
-    /// </summary>
-    /// <remarks>
-    /// This method removes all cache entries that start with "price_list_items_all" to ensure
-    /// that subsequent queries return fresh data from the API. This is called after any
-    /// mutation operation (create, update, delete).
-    /// </remarks>
-    private void InvalidateAllCache()
-    {
-        // Remove the default cache key and any sorted variants
-        this.cache.Remove("price_list_items_all");
-        this.cache.Remove("price_list_items_all_created_at");
-        this.cache.Remove("price_list_items_all_-created_at");
-        this.cache.Remove("price_list_items_all_code");
-        this.cache.Remove("price_list_items_all_-code");
-        this.cache.Remove("price_list_items_all_updated_at");
-        this.cache.Remove("price_list_items_all_-updated_at");
-    }
 }

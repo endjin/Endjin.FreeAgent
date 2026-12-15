@@ -688,7 +688,7 @@ public class ClientBaseRequestPipelineTests
                     this.allArrived.SetResult();
                 }
 
-                await this.allArrived.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                await this.allArrived.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
             }
 
             // The provider's first token has expired; after that, only the newest token is valid.

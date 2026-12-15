@@ -31,8 +31,9 @@ namespace Endjin.FreeAgent.Client;
 /// </list>
 /// </para>
 /// <para>
-/// After successfully uploading a statement, the bank transaction cache is automatically
-/// cleared to ensure subsequent queries retrieve the latest imported transactions.
+/// Uploading a statement, whether it succeeds or fails, expires everything cached for the resources that
+/// writes can change, bank transactions, bank accounts, explanations and reports included, so later
+/// queries fetch the imported transactions.
 /// </para>
 /// </remarks>
 /// <seealso cref="BankTransactions"/>
@@ -40,7 +41,7 @@ namespace Endjin.FreeAgent.Client;
 public class BankStatementUploads
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BankStatementUploads"/> class.
@@ -51,7 +52,7 @@ public class BankStatementUploads
     public BankStatementUploads(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<BankStatementUploads>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -68,8 +69,9 @@ public class BankStatementUploads
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method posts the statement to the FreeAgent API endpoint /v2/bank_transactions/statement.
-    /// The statement data should be base64-encoded before passing it to this method. After a successful
-    /// upload, the bank transaction cache is automatically cleared to ensure fresh data on subsequent queries.
+    /// The statement data should be base64-encoded before passing it to this method. Once the upload
+    /// completes, whether it succeeds or fails, all cached resource data that writes can change is expired,
+    /// so later queries fetch fresh data.
     /// The API will parse the statement and create bank transaction records that can then be explained using
     /// the <see cref="BankTransactionExplanations"/> API.
     /// </remarks>
@@ -95,15 +97,12 @@ public class BankStatementUploads
 
         BankStatementUploadRoot root = new() { Statement = upload };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
             new Uri(this.client.ApiBaseUrl, "/v2/bank_transactions/statement"),
             root,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)).ConfigureAwait(false);
 
         BankStatementUploadResponseRoot? result = await response.Content.ReadFromJsonAsync<BankStatementUploadResponseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        // Clear bank transactions cache since we've imported new ones
-        this.ClearBankTransactionCache();
 
         return result?.ImportSummary ?? throw new InvalidOperationException("Failed to upload bank statement");
     }
@@ -231,33 +230,5 @@ public class BankStatementUploads
         string base64Content = Convert.ToBase64String(bytes);
 
         return await UploadStatementAsync(bankAccountUrl, base64Content, "csv", cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Clears the bank transaction cache to ensure fresh data is retrieved after importing new transactions.
-    /// </summary>
-    /// <remarks>
-    /// This method removes various cached bank transaction queries including all transactions,
-    /// unexplained transactions, explained transactions, imported transactions, and manually entered transactions.
-    /// This ensures that subsequent API calls will fetch the latest data from the server including
-    /// the newly imported transactions.
-    /// </remarks>
-    private void ClearBankTransactionCache()
-    {
-        // Clear any cached bank transaction data since we've imported new transactions
-        // This ensures subsequent queries will fetch the latest data
-        string[] cacheKeys =
-        [
-            "bank_transactions_all",
-            "bank_transactions_unexplained",
-            "bank_transactions_explained",
-            "bank_transactions_imported",
-            "bank_transactions_manual"
-        ];
-
-        foreach (string key in cacheKeys)
-        {
-            this.cache.Remove(key);
-        }
     }
 }

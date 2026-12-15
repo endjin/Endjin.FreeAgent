@@ -649,4 +649,153 @@ public class TimeslipsTests
             () => this.timeslips.CreateAsync(timeslip, cancellationTokenSource.Token));
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+    [TestMethod]
+    public async Task GetAllByUserIdAndDateRangeAsync_SandboxClient_FiltersBySandboxUserUrl()
+    {
+        // Arrange
+        FreeAgentClient sandboxClient = new(
+            new FreeAgentOptionsBuilder().WithUseSandbox().Build(),
+            this.cache,
+            this.httpClientFactory,
+            this.loggerFactory);
+        await TestHelper.SetupForTestingAsync(sandboxClient, this.httpClientFactory);
+        Timeslips sandboxTimeslips = new(sandboxClient, this.cache);
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"timeslips\":[]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await sandboxTimeslips.GetAllByUserIdAndDateRangeAsync("42", "2024-01-01", "2024-01-31");
+
+        // Assert
+        Uri requestUri = this.messageHandler.LastRequest!.RequestUri!;
+        requestUri.Host.ShouldBe("api.sandbox.freeagent.com");
+        System.Collections.Specialized.NameValueCollection query = System.Web.HttpUtility.ParseQueryString(requestUri.Query);
+        query["user"].ShouldBe("https://api.sandbox.freeagent.com/v2/users/42");
+        query["from_date"].ShouldBe("2024-01-01");
+        query["to_date"].ShouldBe("2024-01-31");
+        query["view"].ShouldBe("all");
+    }
+
+    [TestMethod]
+    public async Task GetAllByUserIdAndDateRangeAsync_ProductionClient_FiltersByProductionUserUrl()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"timeslips\":[]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        await this.timeslips.GetAllByUserIdAndDateRangeAsync("42", "2024-01-01", "2024-01-31");
+
+        // Assert
+        System.Collections.Specialized.NameValueCollection query = System.Web.HttpUtility.ParseQueryString(this.messageHandler.LastRequest!.RequestUri!.Query);
+        query["user"].ShouldBe("https://api.freeagent.com/v2/users/42");
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.timeslips.CreateAsync(new Timeslip { Hours = 1m }));
+    }
+
+    [TestMethod]
+    public async Task CreateBatchAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[{\"hours\":\"1.0\"}]}");
+        await this.timeslips.CreateBatchAsync([new Timeslip { Hours = 1m }]);
+
+        await this.timeslips.GetAllAsync(view: "all");
+
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.timeslips.UpdateAsync(
+            new Timeslip { Url = new Uri("https://api.freeagent.com/v2/timeslips/1"), Hours = 2m }));
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.timeslips.DeleteAsync("1"));
+    }
+
+    [TestMethod]
+    public async Task StartTimerAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.timeslips.StartTimerAsync("1"));
+    }
+
+    [TestMethod]
+    public async Task StopTimerAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        await this.ListWriteListAsync(() => this.timeslips.StopTimerAsync("1"));
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_AfterTimeslipWasCached_NextGetByIdIsFetchedAgain()
+    {
+        this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"1.0\"}}");
+        await this.timeslips.GetByIdAsync("1");
+
+        await this.timeslips.UpdateAsync(new Timeslip { Url = new Uri("https://api.freeagent.com/v2/timeslips/1"), Hours = 2m });
+
+        this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"2.0\"}}");
+        Timeslip result = await this.timeslips.GetByIdAsync("1");
+
+        result.Hours.ShouldBe(2m);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    /// <summary>
+    /// Lists timeslips, runs a write, lists again, and checks that the second list was not served from the cache.
+    /// </summary>
+    private async Task ListWriteListAsync(Func<Task> write)
+    {
+        // Arrange
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+
+        this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"1.0\"}}");
+        await write();
+
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[{\"hours\":\"1.0\"}]}");
+
+        // Act
+        IEnumerable<Timeslip> result = await this.timeslips.GetAllAsync(view: "all");
+
+        // Assert
+        result.Count().ShouldBe(1);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    private static HttpResponseMessage TimeslipJson(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+        this.messageHandler.Response = TimeslipJson("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.timeslips.CreateAsync(new Timeslip { Hours = 1m }));
+        this.messageHandler.Response = TimeslipJson("{\"timeslips\":[]}");
+        await this.timeslips.GetAllAsync(view: "all");
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }

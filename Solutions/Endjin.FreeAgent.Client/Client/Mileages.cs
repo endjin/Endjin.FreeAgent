@@ -17,8 +17,9 @@ namespace Endjin.FreeAgent.Client;
 /// for reporting and expense tracking purposes.
 /// </para>
 /// <para>
-/// Results are cached for 5 minutes to improve performance. Cache entries are invalidated automatically
-/// when mileage records are created, updated, or deleted.
+/// Results are cached for 5 minutes to improve performance.
+/// Every write through this class, whether it succeeds or fails, invalidates everything cached by the
+/// resource classes whose data writes can change, this one included.
 /// </para>
 /// </remarks>
 /// <seealso cref="Mileage"/>
@@ -26,7 +27,7 @@ namespace Endjin.FreeAgent.Client;
 public class Mileages
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Mileages"/> class.
@@ -37,7 +38,7 @@ public class Mileages
     public Mileages(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<Mileages>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -53,8 +54,7 @@ public class Mileages
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/mileages to create a new mileage claim. The cache is invalidated
-    /// to ensure subsequent queries return up-to-date data.
+    /// This method calls POST /v2/mileages to create a new mileage claim.
     /// </remarks>
     public async Task<Mileage> CreateAsync(Mileage mileage, CancellationToken cancellationToken = default)
     {
@@ -62,11 +62,9 @@ public class Mileages
 
         MileageRoot data = new() { Mileage = mileage };
 
-        using HttpResponseMessage response = await this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/mileages"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/mileages"), data, cancellationToken)).ConfigureAwait(false);
 
         MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove("mileages_all");
 
         return root?.Mileage ?? throw new InvalidOperationException("Failed to create mileage");
     }
@@ -92,7 +90,7 @@ public class Mileages
         List<string> queryParams = [];
         if (!string.IsNullOrWhiteSpace(userId))
         {
-            queryParams.Add($"user={userId}");
+            queryParams.Add($"user={Uri.EscapeDataString(userId)}");
         }
 
         if (fromDate.HasValue)
@@ -113,7 +111,9 @@ public class Mileages
 
         string cacheKey = $"mileages_{userId ?? "all"}_{fromDate?.ToString("yyyyMMdd")}_{toDate?.ToString("yyyyMMdd")}";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<Mileage>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Mileage>? cached))
         {
             return cached!;
         }
@@ -125,7 +125,7 @@ public class Mileages
 
         IEnumerable<Mileage> mileages = root?.Mileages ?? [];
 
-        this.cache.Set(cacheKey, mileages, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, mileages, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return mileages;
     }
@@ -151,12 +151,14 @@ public class Mileages
 
         string cacheKey = $"mileage_{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out Mileage? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out Mileage? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -167,7 +169,7 @@ public class Mileages
             throw new InvalidOperationException($"Mileage {id} not found");
         }
 
-        this.cache.Set(cacheKey, mileage, TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, mileage, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return mileage;
     }
@@ -187,8 +189,7 @@ public class Mileages
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/mileages/{id} to update the mileage claim. The cache entries for this
-    /// mileage claim and all mileage queries are invalidated after a successful update.
+    /// This method calls PUT /v2/mileages/{id} to update the mileage claim.
     /// </remarks>
     public async Task<Mileage> UpdateAsync(string id, Mileage mileage, CancellationToken cancellationToken = default)
     {
@@ -197,12 +198,9 @@ public class Mileages
 
         MileageRoot data = new() { Mileage = mileage };
 
-        using HttpResponseMessage response = await this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), data, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
         MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"mileage_{id}");
-        this.cache.Remove("mileages_all");
 
         return root?.Mileage ?? throw new InvalidOperationException("Failed to update mileage");
     }
@@ -216,16 +214,12 @@ public class Mileages
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
-    /// This method calls DELETE /v2/mileages/{id} to delete the mileage claim. The cache entries for this
-    /// mileage claim and all mileage queries are invalidated after successful deletion.
+    /// This method calls DELETE /v2/mileages/{id} to delete the mileage claim.
     /// </remarks>
     public async Task DeleteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{id}"), cancellationToken).ConfigureAwait(false);
-
-        this.cache.Remove($"mileage_{id}");
-        this.cache.Remove("mileages_all");
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.DeleteAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }

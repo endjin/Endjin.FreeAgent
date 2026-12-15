@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net.Http.Json;
 
 using Endjin.FreeAgent.Domain;
@@ -22,6 +23,9 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving timeslips for projects or users.
+/// Every write (create, batch create, update, delete, and starting or stopping a timer), whether it
+/// succeeds or fails, invalidates everything cached by the resource classes whose data
+/// writes can change, timeslips included.
 /// </para>
 /// </remarks>
 /// <seealso cref="Timeslip"/>
@@ -32,8 +36,7 @@ public class Timeslips
 {
     private const string TimeslipsEndPoint = "v2/timeslips";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Timeslips"/> class.
@@ -43,8 +46,7 @@ public class Timeslips
     public Timeslips(FreeAgentClient client, IMemoryCache cache)
     {
         this.freeAgentClient = client;
-        this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Timeslips>(cache);
     }
 
     /// <summary>
@@ -71,8 +73,8 @@ public class Timeslips
     {
         TimeslipRoot root = new() { Timeslip = timeslip };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -103,8 +105,8 @@ public class Timeslips
     {
         TimeslipsRoot root = new() { Timeslips = [.. timeslips] };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, TimeslipsEndPoint), root, cancellationToken)).ConfigureAwait(false);
 
         TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -137,13 +139,15 @@ public class Timeslips
 
         string cacheKey = $"{TimeslipsEndPoint}/{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out Timeslip? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out Timeslip? cached))
         {
             return cached!;
         }
 
         using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         TimeslipRoot? root = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -154,7 +158,7 @@ public class Timeslips
             throw new InvalidOperationException($"Timeslip {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -203,22 +207,22 @@ public class Timeslips
 
         if (!string.IsNullOrEmpty(fromDate))
         {
-            queryParams.Add($"from_date={fromDate}");
+            queryParams.Add($"from_date={Uri.EscapeDataString(fromDate)}");
         }
 
         if (!string.IsNullOrEmpty(toDate))
         {
-            queryParams.Add($"to_date={toDate}");
+            queryParams.Add($"to_date={Uri.EscapeDataString(toDate)}");
         }
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={updatedSince.Value:O}");
+            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.ToString("O", CultureInfo.InvariantCulture))}");
         }
 
         if (!string.IsNullOrEmpty(view))
         {
-            queryParams.Add($"view={view}");
+            queryParams.Add($"view={Uri.EscapeDataString(view)}");
         }
 
         if (nested.HasValue)
@@ -228,23 +232,25 @@ public class Timeslips
 
         if (user != null)
         {
-            queryParams.Add($"user={Uri.EscapeDataString(user.ToString())}");
+            queryParams.Add($"user={Uri.EscapeDataString(user.AbsoluteUri)}");
         }
 
         if (task != null)
         {
-            queryParams.Add($"task={Uri.EscapeDataString(task.ToString())}");
+            queryParams.Add($"task={Uri.EscapeDataString(task.AbsoluteUri)}");
         }
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
         string cacheKey = $"{TimeslipsEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Timeslip>? results))
         {
             List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
@@ -252,7 +258,7 @@ public class Timeslips
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Timeslips)];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -293,12 +299,14 @@ public class Timeslips
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Timeslip"/> objects logged by the specified user within the date range.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/timeslips?from_date={fromDate}&amp;to_date={toDate}&amp;view=all&amp;user={userUri},
     /// handles pagination automatically, and caches the result for 5 minutes. All timeslips within the date range
-    /// are included regardless of status.
+    /// are included regardless of status. The user URI is built from the client's API base URL, so the
+    /// filter matches the environment (production or sandbox) the client is connected to.
     /// </para>
     /// <para>
     /// Minimum Access Level: Time
@@ -306,18 +314,11 @@ public class Timeslips
     /// </remarks>
     public async Task<IEnumerable<Timeslip>> GetAllByUserIdAndDateRangeAsync(string userId, string fromDate, string toDate, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TimeslipsEndPoint}?from_date={fromDate}&to_date={toDate}&view=all&user=https://api.freeagent.com/v2/users/{userId}";
-        string cacheKey = urlSegment;
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<Timeslip>? results))
-        {
-            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
+        Uri user = new(this.freeAgentClient.ApiBaseUrl, $"v2/users/{Uri.EscapeDataString(userId)}");
 
-            results = [.. response.SelectMany(x => x.Timeslips)];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
-        }
-
-        return results ?? [];
+        return await this.GetAllAsync(fromDate, toDate, view: "all", user: user, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -342,8 +343,8 @@ public class Timeslips
         string timeslipId = timeslip.Url?.Segments.Last() ?? throw new ArgumentException("Timeslip.Url cannot be null.", nameof(timeslip));
         TimeslipRoot root = new() { Timeslip = timeslip };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), root, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -366,8 +367,8 @@ public class Timeslips
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -395,8 +396,9 @@ public class Timeslips
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), null, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Post,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken)).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -428,8 +430,9 @@ public class Timeslips
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{id}/timer"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.SendActionAsync(
+            HttpMethod.Delete,
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), contentFactory: null, cancellationToken)).ConfigureAwait(false);
 
         TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 

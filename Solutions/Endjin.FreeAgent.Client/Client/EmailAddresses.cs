@@ -30,7 +30,7 @@ using Microsoft.Extensions.Caching.Memory;
 public class EmailAddresses
 {
     private readonly FreeAgentClient client;
-    private readonly IMemoryCache cache;
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EmailAddresses"/> class.
@@ -43,7 +43,7 @@ public class EmailAddresses
     public EmailAddresses(FreeAgentClient client, IMemoryCache cache)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        this.cacheGeneration = this.client.GetCacheGeneration<EmailAddresses>(cache ?? throw new ArgumentNullException(nameof(cache)));
     }
 
     /// <summary>
@@ -72,7 +72,9 @@ public class EmailAddresses
     {
         string cacheKey = "email_addresses_all";
 
-        if (this.cache.TryGetValue(cacheKey, out IEnumerable<string>? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<string>? cached))
         {
             return cached!;
         }
@@ -85,7 +87,7 @@ public class EmailAddresses
 
         IEnumerable<string> emailAddresses = root?.EmailAddresses ?? [];
 
-        this.cache.Set(cacheKey, emailAddresses, TimeSpan.FromHours(1));
+        this.cacheGeneration.Set(cacheKey, emailAddresses, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(1));
 
         return emailAddresses;
     }

@@ -565,4 +565,66 @@ public class ContactsTests
             RetryStrategyFactory = () => new Count(1),
         };
     }
+
+    [TestMethod]
+    public async Task CreateAsync_AfterListWasCached_NextListIsFetchedAgain()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[]}");
+        await this.contacts.GetAllAsync("active");
+
+        this.messageHandler.Response = JsonResponseOf("{\"contact\":{\"organisation_name\":\"Acme\"}}");
+        await this.contacts.CreateAsync(new Contact { OrganisationName = "Acme" });
+
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[{\"organisation_name\":\"Acme\"}]}");
+
+        // Act
+        IEnumerable<Contact> result = await this.contacts.GetAllAsync("active");
+
+        // Assert
+        result.Select(x => x.OrganisationName).ShouldBe(["Acme"]);
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    private static HttpResponseMessage JsonResponseOf(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    };
+
+    [TestMethod]
+    public async Task GetByIdAsync_ResponseWithoutContact_ThrowsAndDoesNotCacheTheMissingContact()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponseOf("{}");
+
+        // Act & Assert: a response without a contact throws.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.contacts.GetByIdAsync("1"));
+
+        // The next call makes a new request, and a valid result is returned.
+        this.messageHandler.Response = JsonResponseOf("{\"contact\":{\"organisation_name\":\"Acme\"}}");
+        Contact contact = await this.contacts.GetByIdAsync("1");
+        contact.OrganisationName.ShouldBe("Acme");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+
+        // The valid result is cached.
+        (await this.contacts.GetByIdAsync("1")).OrganisationName.ShouldBe("Acme");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_SuccessWithUnreadableBody_StillInvalidatesTheListCache()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[]}");
+        await this.contacts.GetAllAsync("active");
+        this.messageHandler.Response = JsonResponseOf("not json");
+
+        // Act
+        await Should.ThrowAsync<JsonException>(() => this.contacts.CreateAsync(new Contact { OrganisationName = "Acme" }));
+        this.messageHandler.Response = JsonResponseOf("{\"contacts\":[]}");
+        await this.contacts.GetAllAsync("active");
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
 }

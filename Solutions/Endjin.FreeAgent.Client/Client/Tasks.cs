@@ -18,6 +18,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// Results are cached for 5 minutes to improve performance when retrieving tasks for projects.
+/// Every write (create, update and delete), whether it succeeds or fails, invalidates everything cached
+/// by the resource classes whose data writes can change, tasks included.
 /// </para>
 /// </remarks>
 /// <seealso cref="TaskItem"/>
@@ -27,8 +29,7 @@ public class Tasks
 {
     private const string TasksEndPoint = "v2/tasks";
     private readonly FreeAgentClient freeAgentClient;
-    private readonly IMemoryCache cache;
-    private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
+    private readonly CacheGeneration cacheGeneration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Tasks"/> class.
@@ -38,8 +39,7 @@ public class Tasks
     public Tasks(FreeAgentClient client, IMemoryCache cache)
     {
         this.freeAgentClient = client;
-        this.cache = cache;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Tasks>(cache);
     }
 
     /// <summary>
@@ -56,15 +56,18 @@ public class Tasks
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/tasks?project={projectId} to create a new task. The project ID is extracted
-    /// from the TaskItem.Project property. The cache is not updated as only aggregate queries are cached.
+    /// from the TaskItem.Project property.
     /// </remarks>
     public async Task<TaskItem> CreateAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
-        string projectId = taskItem.Project?.Segments.Last() ?? throw new ArgumentException("TaskItem.Project cannot be null.", nameof(taskItem));
+        // Uri.Segments returns the segment in its escaped form; unescape it so the query-value escaping
+        // below does not escape it twice.
+        string projectId = Uri.UnescapeDataString(
+            taskItem.Project?.Segments.Last() ?? throw new ArgumentException("TaskItem.Project cannot be null.", nameof(taskItem)));
 
         TaskRoot root = new() { TaskItem = taskItem };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={projectId}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}?project={Uri.EscapeDataString(projectId)}"), root, cancellationToken)).ConfigureAwait(false);
 
         TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -92,12 +95,14 @@ public class Tasks
 
         string cacheKey = $"{TasksEndPoint}/{id}";
 
-        if (this.cache.TryGetValue(cacheKey, out TaskItem? cached))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out TaskItem? cached))
         {
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken).ConfigureAwait(false);
 
         TaskRoot? root = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -108,7 +113,7 @@ public class Tasks
             throw new InvalidOperationException($"Task {id} not found");
         }
 
-        this.cache.Set(cacheKey, item, this.cacheEntryOptions);
+        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -152,12 +157,12 @@ public class Tasks
 
         if (!string.IsNullOrEmpty(view))
         {
-            queryParams.Add($"view={view}");
+            queryParams.Add($"view={Uri.EscapeDataString(view)}");
         }
 
         if (!string.IsNullOrEmpty(sort))
         {
-            queryParams.Add($"sort={sort}");
+            queryParams.Add($"sort={Uri.EscapeDataString(sort)}");
         }
 
         if (updatedSince.HasValue)
@@ -167,13 +172,15 @@ public class Tasks
 
         if (project != null)
         {
-            queryParams.Add($"project={Uri.EscapeDataString(project.ToString())}");
+            queryParams.Add($"project={Uri.EscapeDataString(project.AbsoluteUri)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
         string cacheKey = $"{TasksEndPoint}{queryString}";
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TaskItem>? results))
         {
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}{queryString}"),
@@ -181,7 +188,7 @@ public class Tasks
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.cache.Set(cacheKey, results, this.cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -203,15 +210,17 @@ public class Tasks
     /// </remarks>
     public async Task<IEnumerable<TaskItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{TasksEndPoint}?project={projectUrl}";
+        string urlSegment = $"{TasksEndPoint}?project={Uri.EscapeDataString(projectUrl.AbsoluteUri)}";
         string cacheKey = urlSegment;
 
-        if (!this.cache.TryGetValue(cacheKey, out IEnumerable<TaskItem>? results))
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<TaskItem>? results))
         {
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.cache.Set(cacheKey, results, cacheEntryOptions);
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -231,14 +240,14 @@ public class Tasks
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/tasks/{taskId} to update the task. The task ID is extracted from the
-    /// TaskItem.Url property. The cache is not invalidated as task updates are typically infrequent.
+    /// TaskItem.Url property.
     /// </remarks>
     public async Task<TaskItem> UpdateTaskAsync(TaskItem taskItem, CancellationToken cancellationToken = default)
     {
         string taskId = taskItem.Url?.Segments.Last() ?? throw new ArgumentException("TaskItem.Url cannot be null.", nameof(taskItem));
         TaskRoot root = new() { TaskItem = taskItem };
 
-        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken)).ConfigureAwait(false);
 
         TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
@@ -261,7 +270,7 @@ public class Tasks
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{id}"), cancellationToken).ConfigureAwait(false);
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
 }
