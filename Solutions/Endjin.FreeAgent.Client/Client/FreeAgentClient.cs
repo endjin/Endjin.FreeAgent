@@ -173,6 +173,12 @@ public class FreeAgentClient : ClientBase
     /// <param name="httpClientFactory">The HTTP client factory.</param>
     /// <param name="loggerFactory">The logger factory.</param>
     /// <param name="apiBaseUrl">The API base URL (optional).</param>
+    /// <remarks>
+    /// <paramref name="authenticationProvider"/> must not call this client, directly or through one of its
+    /// resources, from <see cref="IAuthenticationProvider.GetAccessTokenAsync"/>. The client waits for the
+    /// provider while it holds its initialization or token-refresh lock, so such a call would never complete;
+    /// it throws <see cref="InvalidOperationException"/> instead.
+    /// </remarks>
     public FreeAgentClient(
         IAuthenticationProvider authenticationProvider,
         IMemoryCache cache,

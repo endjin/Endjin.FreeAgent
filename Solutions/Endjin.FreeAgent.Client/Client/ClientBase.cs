@@ -53,6 +53,15 @@ public abstract class ClientBase
     // Serializes InitializeAndAuthorizeAsync, so that concurrent first calls run one initialization.
     private readonly SemaphoreSlim initializationLock = new(1, 1);
 
+    // True in the async flow in which this client is awaiting its IAuthenticationProvider. A provider that
+    // calls back into the client would otherwise wait for a lock its own caller holds, and never finish.
+    private readonly AsyncLocal<bool> inAuthenticationProvider = new();
+
+    private const string ProviderReentryMessage =
+        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token. The client waits for "
+        + "the provider while it holds its initialization or token-refresh lock, so the call would never complete. "
+        + "Get the token without calling this client.";
+
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
@@ -156,6 +165,8 @@ public abstract class ClientBase
     [MemberNotNull(nameof(HttpClient))]
     public async Task InitializeAndAuthorizeAsync(CancellationToken cancellationToken = default)
     {
+        this.ThrowIfCalledFromAuthenticationProvider();
+
         if (this.IsInitialized)
         {
             return;
@@ -189,7 +200,7 @@ public abstract class ClientBase
             }
 
 #pragma warning disable CS8774 // Member must have a non-null value when exiting. See above.
-            string accessToken = await this.AuthenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+            string accessToken = await this.GetAccessTokenAsync(this.AuthenticationProvider, false, cancellationToken).ConfigureAwait(false);
 #pragma warning restore CS8774
 
             // Create and configure the client only once the token has arrived, so that a failed or
@@ -333,6 +344,7 @@ public abstract class ClientBase
 
         // Check the origin before anything else, so a foreign URI causes no work at all.
         this.EnsureSameOriginAsApi(uri);
+        this.ThrowIfCalledFromAuthenticationProvider();
 
         if (!this.IsInitialized)
         {
@@ -384,7 +396,7 @@ public abstract class ClientBase
             {
                 await strategy.WaitForPendingDelayAsync(cancellationToken).ConfigureAwait(false);
 
-                string accessToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+                string accessToken = await this.GetAccessTokenAsync(authenticationProvider, false, cancellationToken).ConfigureAwait(false);
                 HttpResponseMessage response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
@@ -624,17 +636,48 @@ public abstract class ClientBase
         await this.tokenRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string currentToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+            string currentToken = await this.GetAccessTokenAsync(authenticationProvider, false, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(currentToken, rejectedToken, StringComparison.Ordinal))
             {
                 return currentToken;
             }
 
-            return await authenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
+            return await this.GetAccessTokenAsync(authenticationProvider, forceRefresh: true, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             this.tokenRefreshLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Gets a token from the authentication provider, marking the async flow so that a provider that calls
+    /// back into this client fails instead of waiting for ever.
+    /// </summary>
+    /// <param name="authenticationProvider">The authentication provider.</param>
+    /// <param name="forceRefresh">Whether to force a token refresh.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The access token.</returns>
+    private async Task<string> GetAccessTokenAsync(
+        IAuthenticationProvider authenticationProvider,
+        bool forceRefresh,
+        CancellationToken cancellationToken)
+    {
+        // An async method restores its caller's ExecutionContext when it returns, so this value is seen
+        // only by the provider and whatever it calls.
+        this.inAuthenticationProvider.Value = true;
+        return await authenticationProvider.GetAccessTokenAsync(forceRefresh, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Throws if this client is being called from inside its own authentication provider.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The call comes from this client's authentication provider.</exception>
+    private void ThrowIfCalledFromAuthenticationProvider()
+    {
+        if (this.inAuthenticationProvider.Value)
+        {
+            throw new InvalidOperationException(ProviderReentryMessage);
         }
     }
 
