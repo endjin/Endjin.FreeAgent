@@ -894,6 +894,14 @@ public abstract class ClientBase
     /// The same as <see cref="ExtractLinksFromHeader(HttpResponseHeaders, Uri?)"/> with no base URI, so a
     /// relative link is left out.
     /// </para>
+    /// <para>
+    /// Changed in 2.0.0. Before, this method read only the first <c>Link</c> header, split it at every comma
+    /// and semicolon, returned a multi-value <c>rel</c> such as <c>rel="next last"</c> as one relation type,
+    /// and threw <see cref="UriFormatException"/> for a relative or malformed link. It now reads every
+    /// <c>Link</c> header, returns a link for each relation type in a multi-value <c>rel</c>, and leaves out a
+    /// link that is relative, that cannot be read, or that is not an <c>http</c> or <c>https</c> URI, instead
+    /// of throwing.
+    /// </para>
     /// </remarks>
     public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers) => ExtractLinksFromHeader(headers, null);
 
@@ -923,7 +931,8 @@ public abstract class ClientBase
     /// <c>&lt;...&gt;</c> or inside a quoted parameter value is part of that URI or value. The <c>rel</c>
     /// parameter may come after other parameters, may be quoted with <c>"</c> or <c>'</c> or not quoted, and
     /// may hold several relation types separated by spaces, such as <c>rel="next last"</c>; a link is
-    /// returned for each. A link without a <c>rel</c>, or whose URI cannot be read, is left out.
+    /// returned for each. A link without a <c>rel</c>, whose URI cannot be read, or whose URI is absolute but
+    /// not <c>http</c> or <c>https</c>, is left out.
     /// </para>
     /// <para>
     /// This method does not check where a link points. The request pipeline refuses to send a request to

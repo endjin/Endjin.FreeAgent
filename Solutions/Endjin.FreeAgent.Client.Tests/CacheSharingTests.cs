@@ -65,7 +65,7 @@ public class CacheSharingTests
     }
 
     [TestMethod]
-    public async Task SharedCache_LinkedWriteThroughOneClient_ExpiresTheDependentClassInTheOther()
+    public async Task SharedCache_WriteThroughOneClient_ExpiresAnotherClassCachedByTheOther()
     {
         // Arrange: a Projects write expires what Contacts cached, whichever client cached it.
         using MemoryCache cache = new(new MemoryCacheOptions());

@@ -39,7 +39,7 @@ The solution consists of two core packages:
 - 📝 **Strongly-Typed** - Full type safety with C# 14 records
 - ⚡ **High Performance** - System.Text.Json with source generation
 - 🔄 **Async/Await** - Fully asynchronous operations
-- 💾 **Built-in Caching** - Memory caching, mostly with a 5-minute sliding expiration (some data is kept longer, such as categories for 30 minutes and tax rates for 24 hours); any write expires everything cached except reference data that no write can change
+- 💾 **Built-in Caching** - Memory caching. Most resource classes keep a read for 5 minutes: 20 with a sliding expiration and 13 with an absolute one (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes, sliding), reports (30 minutes) and tax rates (24 hours). Notes sets no expiration, so a cached note lasts until a write expires it or the cache evicts it. Any write expires everything cached except reference data that no write can change
 - 🔐 **OAuth2 Support** - Complete authentication flow implementation with automatic token refresh
 - 📊 **Comprehensive Logging** - Integration with Microsoft.Extensions.Logging
 - ♻️ **Retry Logic** - Resilient HTTP operations with Corvus.Retry exponential backoff
@@ -372,7 +372,7 @@ Every request authenticates itself, and after a 401 it refreshes the access toke
 
 | Method | Retried on |
 |---|---|
-| GET | 5xx, 429, 408 and network failures |
+| GET, HEAD | 5xx, 429, 408 and network failures |
 | PUT, DELETE | 5xx and 429 |
 | POST | 429 only, because a POST that failed with 5xx may still have created something |
 | Action endpoints, whatever the method | 429 only |
@@ -387,7 +387,8 @@ The client follows a pagination `Link` header only to the same scheme, host and 
 
 - **Every list method follows all pages.** FreeAgent returns lists in pages linked by a `Link: <...>; rel="next"` header. Every method that returns a collection requests each page and returns all items. A next link that points back to a page already requested for the list, or a list longer than `ClientBase.MaximumPageCount` (10,000) pages, throws `InvalidOperationException` instead of requesting pages for ever. A relative next link is resolved against the page it came from, and a link is followed only to the API's own scheme, host and port.
 - **Missing records are not cached.** A get-by-id whose response has no record throws, and the next call sends a new request.
-- **Missing collections are empty.** A collection that is missing or `null` in a response is read as an empty collection, never `null`.
+- **Missing collections.** Every method that returns a list returns an empty collection, never `null`, when the response has no list or a `null` one. The nested item collections `Bill.BillItems`, `CreditNote.CreditNoteItems`, `Estimate.EstimateItems`, `Invoice.InvoiceItems`, `JournalSet.JournalEntries` and `RecurringInvoice.InvoiceItems` are never `null`: an item array that is missing or `null` is read as empty. Other collection properties of the domain types, including 23 on the response root types such as `CapitalAssetsRoot.CapitalAssets`, are nullable and are `null` when the response leaves them out.
+- **Cancellation.** Every public async method takes a `CancellationToken`, except `Contacts.GetAllAsync()`, which has no parameters; to cancel it, call `Contacts.GetAllAsync("active", cancellationToken: token)`.
 - **Empty item arrays are not sent.** An empty `bill_items`, `credit_note_items`, `estimate_items`, `invoice_items` or `journal_entries` is left out of a create or update, so an update made from a record read without its items does not send an empty array. To remove an item, send it with `Destroy` (`_destroy`) set; for estimate items, use `EstimateItems.DeleteAsync`.
 - **Dates and timestamps are culture-invariant.** Dates are sent as Gregorian `yyyy-MM-dd` and timestamps (such as `updatedSince`) as UTC `yyyy-MM-ddTHH:mm:ss.fffZ`, whatever the current culture. `Tasks.GetAllAsync` sends its `updatedSince` filter as the UTC date (`yyyy-MM-dd`).
 - **Uri filters must be absolute.** A Uri filter (such as a contact, project or user) is percent-encoded. A relative Uri, or one with a query string or fragment, throws `ArgumentException` before any request is sent.
