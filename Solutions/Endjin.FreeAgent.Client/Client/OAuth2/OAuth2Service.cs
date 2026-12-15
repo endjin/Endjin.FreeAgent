@@ -41,6 +41,11 @@ public class OAuth2Service : IOAuth2Service
     private readonly SemaphoreSlim tokenRefreshSemaphore = new(1, 1);
     private const string TokenCacheKey = "FreeAgent:OAuth2:Token";
 
+    // The refresh whose OnRefreshTokenRotated callback this execution flow is part of, if any. While that callback
+    // is running, a token request from it that does not pass its own refresh token gets the access token that the
+    // refresh obtained, without refreshing again. Work that outlives the callback refreshes as usual.
+    private readonly AsyncLocal<RotationCallbackScope?> rotationCallbackInFlow = new();
+
     /// <summary>
     /// Initializes a new instance of the <see cref="OAuth2Service"/> class.
     /// </summary>
@@ -105,6 +110,12 @@ public class OAuth2Service : IOAuth2Service
     /// is used for later refreshes and <see cref="OAuth2Options.OnRefreshTokenRotated"/> is invoked with it,
     /// after the new tokens have been cached and the refresh lock has been released. Exceptions thrown by
     /// the callback propagate to the caller.
+    /// <para>
+    /// While the callback is running, a token request made from it, even a forced one, returns the access token
+    /// that the refresh obtained, without refreshing again. This does not apply to a call that passes its own
+    /// <paramref name="refreshToken"/>, which always refreshes, or to work that asks for a token after the
+    /// callback has returned.
+    /// </para>
     /// </remarks>
     /// <exception cref="FreeAgentTokenRefreshException">
     /// Thrown when the token endpoint returns an error, cannot be reached, or does not answer before the
@@ -160,6 +171,14 @@ public class OAuth2Service : IOAuth2Service
         string accessToken;
         string? rotatedRefreshToken = null;
         Func<string, CancellationToken, Task>? onRefreshTokenRotated = null;
+
+        // A request from inside a running OnRefreshTokenRotated callback, even a forced one, gets the access token
+        // that the callback is reporting. Refreshing again would rotate the refresh token being reported, and a
+        // forced request would otherwise always refresh, because it rejects the token just cached.
+        if (refreshToken == null && this.rotationCallbackInFlow.Value is { IsRunning: true } runningCallback)
+        {
+            return runningCallback.AccessToken;
+        }
 
         await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -273,7 +292,18 @@ public class OAuth2Service : IOAuth2Service
 
             if (onRefreshTokenRotated != null)
             {
-                await onRefreshTokenRotated(rotatedRefreshToken, cancellationToken).ConfigureAwait(false);
+                // The AsyncLocal value flows into the callback and anything it starts, and is restored for the
+                // caller when this method returns. The scope stops matching once the callback has returned.
+                RotationCallbackScope scope = new(accessToken);
+                this.rotationCallbackInFlow.Value = scope;
+                try
+                {
+                    await onRefreshTokenRotated(rotatedRefreshToken, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    scope.End();
+                }
             }
         }
 
@@ -408,6 +438,21 @@ public class OAuth2Service : IOAuth2Service
     {
         cache.Remove(TokenCacheKey);
         logger.LogDebug("Token cache cleared");
+    }
+
+    /// <summary>
+    /// Identifies one call of <see cref="OAuth2Options.OnRefreshTokenRotated"/>, and the access token obtained by
+    /// the refresh that it reports.
+    /// </summary>
+    private sealed class RotationCallbackScope(string accessToken)
+    {
+        private volatile bool isRunning = true;
+
+        public string AccessToken { get; } = accessToken;
+
+        public bool IsRunning => this.isRunning;
+
+        public void End() => this.isRunning = false;
     }
 
     /// <summary>

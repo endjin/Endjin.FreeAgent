@@ -198,6 +198,49 @@ public class InteractiveAuthenticationProviderTests
         this.browserLaunches.ShouldBe(0);
     }
 
+    [TestMethod]
+    public async Task GetAccessTokenAsync_CallbackRequestsTokens_GetsRefreshedTokenWithoutAnotherTokenRequest()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        InteractiveAuthenticationProvider provider = null!;
+        string? forcedFromCallback = null;
+        string? unforcedFromCallback = null;
+        FreeAgentClient client = FreeAgentClient.CreateInteractive(
+            "client-id",
+            "client-secret",
+            false,
+            this.cache,
+            this.CreateHttpClientFactory(),
+            Substitute.For<ILoggerFactory>(),
+            "refresh-1",
+            async (_, cancellationToken) =>
+            {
+                forcedFromCallback = await provider.GetAccessTokenAsync(forceRefresh: true, cancellationToken);
+                unforcedFromCallback = await provider.GetAccessTokenAsync(cancellationToken: cancellationToken);
+            });
+        provider = client.AuthenticationProvider.ShouldBeOfType<InteractiveAuthenticationProvider>();
+        provider.LoginHelper.BrowserLauncher = _ =>
+        {
+            Interlocked.Increment(ref this.browserLaunches);
+            throw new InvalidOperationException("Tests must not open a browser");
+        };
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        string accessToken = await provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+
+        // Assert
+        accessToken.ShouldBe("access-1");
+        forcedFromCallback.ShouldBe("access-1");
+        unforcedFromCallback.ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledOnce();
+        this.browserLaunches.ShouldBe(0);
+    }
+
     private static HttpResponseMessage CreateTokenResponse(string accessToken, string refreshToken)
     {
         Dictionary<string, object> body = new()

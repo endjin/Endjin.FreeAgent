@@ -540,6 +540,80 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task FreeAgentClient_CallbackRequestsTokens_GetsRefreshedTokenWithoutAnotherTokenRequest()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        FreeAgentClient client = null!;
+        string? forcedFromCallback = null;
+        string? unforcedFromCallback = null;
+        FreeAgentOptions options = new FreeAgentOptionsBuilder().Build();
+        options.RefreshToken = "refresh-1";
+        options.OnRefreshTokenRotated = async (newRefreshToken, cancellationToken) =>
+        {
+            await this.RecordRotation(newRefreshToken, cancellationToken);
+            forcedFromCallback = await client.AuthenticationProvider!.GetAccessTokenAsync(forceRefresh: true, cancellationToken);
+            unforcedFromCallback = await client.AuthenticationProvider!.GetAccessTokenAsync(cancellationToken: cancellationToken);
+        };
+        client = new FreeAgentClient(options, this.cache, this.CreateHttpClientFactory(), Substitute.For<ILoggerFactory>());
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        string accessToken = await client.AuthenticationProvider!.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+
+        // Assert
+        accessToken.ShouldBe("access-1");
+        forcedFromCallback.ShouldBe("access-1");
+        unforcedFromCallback.ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledOnce();
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+    }
+
+    [TestMethod]
+    public async Task FreeAgentClient_WorkStartedByCallbackForcesRefreshAfterCallbackReturned_Refreshes()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        FreeAgentClient client = null!;
+        TaskCompletionSource callbackReturned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? backgroundWork = null;
+        FreeAgentOptions options = new FreeAgentOptionsBuilder().Build();
+        options.RefreshToken = "refresh-1";
+        options.OnRefreshTokenRotated = async (newRefreshToken, cancellationToken) =>
+        {
+            await this.RecordRotation(newRefreshToken, cancellationToken);
+
+            // This work inherits the callback's execution context, but asks for a token only after the callback has returned
+            backgroundWork ??= Task.Run(async () =>
+            {
+                await callbackReturned.Task;
+                return await client.AuthenticationProvider!.GetAccessTokenAsync(forceRefresh: true, CancellationToken.None);
+            });
+        };
+        client = new FreeAgentClient(options, this.cache, this.CreateHttpClientFactory(), Substitute.For<ILoggerFactory>());
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        string firstAccessToken = await client.AuthenticationProvider!.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        callbackReturned.SetResult();
+        Task<string> started = backgroundWork ?? throw new InvalidOperationException("The callback did not start the background work");
+        string backgroundAccessToken = await started.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        firstAccessToken.ShouldBe("access-1");
+        backgroundAccessToken.ShouldBe("access-2");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+    }
+
+    [TestMethod]
     public async Task CreateInteractive_RefreshTokenRotated_CallbackReceivesTokenAndNextRefreshSendsIt()
     {
         // Arrange
