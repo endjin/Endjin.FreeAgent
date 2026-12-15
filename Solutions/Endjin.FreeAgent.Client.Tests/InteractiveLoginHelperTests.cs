@@ -100,6 +100,32 @@ public class InteractiveLoginHelperTests
     }
 
     [TestMethod]
+    [DataRow(CallbackState.Matching)]
+    [DataRow(CallbackState.Wrong)]
+    public async Task LoginAsync_CallbackResponse_AsksBrowserToCloseConnection(CallbackState callbackState)
+    {
+        // Arrange: the listener is disposed soon after the callback, so the connection must not be kept alive
+        InteractiveLoginHelper helper = this.CreateHelper(new OAuth2OptionsBuilder());
+        using LoopbackBrowser browser = new(callbackState);
+        helper.BrowserLauncher = browser.Launch;
+
+        // Act
+        try
+        {
+            await LoginAsync(helper);
+        }
+        catch (InvalidOperationException) when (callbackState != CallbackState.Matching)
+        {
+            // A wrong state fails the login; the browser still gets a response.
+        }
+
+        HttpResponseMessage callbackResponse = await browser.WaitForCallbackAsync();
+
+        // Assert
+        callbackResponse.Headers.ConnectionClose.ShouldBe(true);
+    }
+
+    [TestMethod]
     [DataRow(CallbackState.Wrong)]
     [DataRow(CallbackState.Missing)]
     [DataRow(CallbackState.Empty)]
@@ -283,6 +309,7 @@ public class InteractiveLoginHelperTests
         // Assert
         browser.EarlyRequestPath.ShouldBe(path);
         browser.EarlyRequestStatus.ShouldBe(HttpStatusCode.NotFound);
+        browser.EarlyRequestConnectionClose.ShouldBe(true);
         result.AccessToken.ShouldBe("access-1");
         this.tokenHandler.ShouldHaveBeenCalledOnce();
         (await callbackResponse.Content.ReadAsStringAsync()).ShouldContain("Authorization Successful");
@@ -304,6 +331,8 @@ public class InteractiveLoginHelperTests
 
         // Assert
         browser.EarlyRequestStatus.ShouldBe(HttpStatusCode.MethodNotAllowed);
+        browser.EarlyRequestAllow.ShouldBe(["GET"]);
+        browser.EarlyRequestConnectionClose.ShouldBe(true);
         result.AccessToken.ShouldBe("access-1");
         this.tokenHandler.ShouldHaveBeenCalledOnce();
         (await callbackResponse.Content.ReadAsStringAsync()).ShouldContain("Authorization Successful");
@@ -515,6 +544,10 @@ public class InteractiveLoginHelperTests
 
         public HttpStatusCode? EarlyRequestStatus { get; private set; }
 
+        public bool? EarlyRequestConnectionClose { get; private set; }
+
+        public IReadOnlyList<string> EarlyRequestAllow { get; private set; } = [];
+
         public void Launch(string authorizationUrl)
         {
             NameValueCollection query = ParseQuery(authorizationUrl);
@@ -528,6 +561,8 @@ public class InteractiveLoginHelperTests
                 using HttpResponseMessage earlyResponse = await this.httpClient.SendAsync(earlyRequest);
                 this.EarlyRequestPath = earlyRequest.RequestUri!.AbsolutePath;
                 this.EarlyRequestStatus = earlyResponse.StatusCode;
+                this.EarlyRequestConnectionClose = earlyResponse.Headers.ConnectionClose;
+                this.EarlyRequestAllow = [.. earlyResponse.Content.Headers.Allow];
                 return await this.httpClient.GetAsync($"{redirectUri}{callbackQuery}");
             });
         }
