@@ -71,7 +71,10 @@ public class FreeAgentApiException : HttpRequestException
     /// <summary>
     /// Gets the raw response body, truncated to 64 KB.
     /// </summary>
-    /// <value>The response body, or <see langword="null"/> if the response had no content.</value>
+    /// <value>
+    /// The response body, or <see langword="null"/> if the response had no content or the client could not
+    /// read it: the read failed, was cancelled, or took longer than <see cref="HttpClient.Timeout"/>.
+    /// </value>
     public string? ResponseBody { get; }
 
     /// <summary>
@@ -107,6 +110,24 @@ public class FreeAgentApiException : HttpRequestException
         CancellationToken cancellationToken)
     {
         string? body = await ReadBodyAsync(response.Content, cancellationToken).ConfigureAwait(false);
+        return Create(response, method, requestUri, body);
+    }
+
+    /// <summary>
+    /// Creates an exception from a response whose status code does not indicate success, with a body that
+    /// has already been read, or none.
+    /// </summary>
+    /// <param name="response">The failed response. Its content is not read.</param>
+    /// <param name="method">The HTTP method of the request.</param>
+    /// <param name="requestUri">The URI of the request.</param>
+    /// <param name="body">The response body, or <see langword="null"/> if it is not known.</param>
+    /// <returns>The exception to throw.</returns>
+    internal static FreeAgentApiException Create(
+        HttpResponseMessage response,
+        HttpMethod method,
+        Uri? requestUri,
+        string? body)
+    {
         IReadOnlyList<string> errors = ParseErrors(body);
         TimeSpan? retryAfter = ParseRetryAfter(response.Headers.RetryAfter);
 
