@@ -39,7 +39,7 @@ The solution consists of two core packages:
 - 📝 **Strongly-Typed** - Full type safety with C# 14 records
 - ⚡ **High Performance** - System.Text.Json with source generation
 - 🔄 **Async/Await** - Fully asynchronous operations
-- 💾 **Built-in Caching** - Memory caching with 5-minute sliding expiration (24 hours for reference data)
+- 💾 **Built-in Caching** - Memory caching, mostly with a 5-minute sliding expiration (some data is kept longer, such as categories for 30 minutes and tax rates for 24 hours); any write expires everything cached except reference data that no write can change
 - 🔐 **OAuth2 Support** - Complete authentication flow implementation with automatic token refresh
 - 📊 **Comprehensive Logging** - Integration with Microsoft.Extensions.Logging
 - ♻️ **Retry Logic** - Resilient HTTP operations with Corvus.Retry exponential backoff

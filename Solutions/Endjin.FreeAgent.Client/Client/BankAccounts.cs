@@ -56,8 +56,8 @@ public class BankAccounts
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/bank_accounts to create a new bank account. The cache is not updated as
-    /// only aggregate queries are cached.
+    /// This method calls POST /v2/bank_accounts to create a new bank account.
+    /// Whether it succeeds or fails, the write expires all cached resource data that writes can change.
     /// </remarks>
     public async Task<BankAccount> CreateAsync(BankAccount bankAccount, CancellationToken cancellationToken = default)
     {

@@ -93,18 +93,21 @@ public class ClientBaseRetryTests
     [TestMethod]
     public async Task GetAsync_NotFoundWithDefaultBackoff_FailsWithoutWaiting()
     {
-        // Arrange: the default strategy, which would wait about 25 seconds in all if it retried.
-        this.freeAgentClient.RetryStrategyFactory = () => new Backoff();
+        // Arrange: the default strategy, which would wait about 25 seconds in all if it retried. Counting the
+        // retries it raises, each of which waits out a backoff delay first, keeps the test independent of how
+        // fast a loaded machine runs.
+        Backoff strategy = new();
+        int retries = 0;
+        strategy.Retrying += (_, _) => Interlocked.Increment(ref retries);
+        this.freeAgentClient.RetryStrategyFactory = () => strategy;
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.NotFound);
-        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
         // Act
         await Should.ThrowAsync<FreeAgentApiException>(
             () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
 
         // Assert
-        // A retry under the default Backoff would add at least 3 seconds; 5 seconds leaves room for a loaded CI agent.
-        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+        retries.ShouldBe(0, "A 404 should not wait for a retry.");
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 

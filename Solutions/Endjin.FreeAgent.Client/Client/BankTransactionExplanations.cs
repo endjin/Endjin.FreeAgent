@@ -57,8 +57,8 @@ public class BankTransactionExplanations
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls POST /v2/bank_transaction_explanations to create a new explanation, effectively
-    /// reconciling a bank transaction with its accounting entry. The cache is not updated as only aggregate
-    /// queries are cached.
+    /// reconciling a bank transaction with its accounting entry.
+    /// Whether it succeeds or fails, the write expires all cached resource data that writes can change.
     /// </remarks>
     public async Task<BankTransactionExplanation> CreateAsync(BankTransactionExplanation explanation, CancellationToken cancellationToken = default)
     {

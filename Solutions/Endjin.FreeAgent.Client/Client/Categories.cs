@@ -88,8 +88,8 @@ public class Categories
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// This method calls GET /v2/categories and caches the result for 30 minutes. The cache entry is
-    /// shared with <see cref="GetAllAsync"/> and is invalidated by <see cref="CreateAsync"/>,
-    /// <see cref="UpdateAsync"/> and <see cref="DeleteAsync"/>.
+    /// shared with <see cref="GetAllAsync"/>, and any write through this client, whether it succeeds or
+    /// fails, expires it.
     /// </remarks>
     public async Task<CategoriesRoot> GetAllGroupedAsync(bool includeSubAccounts = false, CancellationToken cancellationToken = default)
     {
