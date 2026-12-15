@@ -90,7 +90,9 @@ public class Timeslips
     /// created <see cref="Timeslip"/> objects with server-assigned values.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the API response cannot be deserialized, or has no timeslips although at least one was sent.
+    /// </exception>
     /// <remarks>
     /// <para>
     /// This method calls POST /v2/timeslips with an array of timeslips for batch creation.
@@ -109,7 +111,13 @@ public class Timeslips
 
         TimeslipsRoot? result = await response.Content.ReadFromJsonAsync<TimeslipsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-        return result?.Timeslips ?? throw new InvalidOperationException("Failed to deserialize timeslips response.");
+        // A missing "timeslips" key is read as an empty list, so check that something came back for what was sent.
+        if (result is null || (result.Timeslips.IsEmpty && !root.Timeslips.IsEmpty))
+        {
+            throw new InvalidOperationException("Failed to deserialize timeslips response.");
+        }
+
+        return result.Timeslips;
     }
 
     /// <summary>

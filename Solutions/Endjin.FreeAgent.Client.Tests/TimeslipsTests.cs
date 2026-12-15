@@ -134,6 +134,38 @@ public class TimeslipsTests
     }
 
     [TestMethod]
+    [DataRow("{}")]
+    [DataRow("{\"timeslips\":null}")]
+    [DataRow("{\"timeslips\":[]}")]
+    public async Task CreateBatchAsync_SentTimeslipsAndResponseHasNone_ThrowsInvalidOperationException(string responseJson)
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.Created)
+        {
+            Content = new StringContent(responseJson, Encoding.UTF8, "application/json")
+        };
+
+        // Act & Assert
+        await Should.ThrowAsync<InvalidOperationException>(() => this.timeslips.CreateBatchAsync([new Timeslip { Hours = 1m }]));
+    }
+
+    [TestMethod]
+    public async Task CreateBatchAsync_SentNoTimeslipsAndResponseHasNone_ReturnsEmpty()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.Created)
+        {
+            Content = new StringContent("{\"timeslips\":[]}", Encoding.UTF8, "application/json")
+        };
+
+        // Act
+        IEnumerable<Timeslip> result = await this.timeslips.CreateBatchAsync([]);
+
+        // Assert
+        result.ShouldBeEmpty();
+    }
+
+    [TestMethod]
     public async Task GetByIdAsync_ReturnsTimeslip()
     {
         // Arrange
