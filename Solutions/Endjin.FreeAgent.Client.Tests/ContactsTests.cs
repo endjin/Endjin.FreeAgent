@@ -403,8 +403,7 @@ public class ContactsTests
         this.messageHandler.ShouldHaveBeenGetRequest();
 
         // Check that the URL contains the expected query parameters
-        string expectedUpdatedSince = Uri.EscapeDataString(updatedSince.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
-        string expectedUri = $"/v2/contacts?view=clients&sort=-updated_at&updated_since={expectedUpdatedSince}";
+        string expectedUri = "/v2/contacts?view=clients&sort=-updated_at&updated_since=2024-01-01T00%3A00%3A00.000Z";
         this.messageHandler.ShouldHaveBeenCalledWithUri(expectedUri);
     }
 
