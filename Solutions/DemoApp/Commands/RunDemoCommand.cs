@@ -89,7 +89,15 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 cache,
                 httpClientFactory,
                 loggerFactory,
-                options.RefreshToken);
+                options.RefreshToken,
+                onRefreshTokenRotated: (newRefreshToken, ct) =>
+                {
+                    // A real application would store newRefreshToken securely and use it next time.
+                    // The demo does not show it, because it is a secret.
+                    Console.WriteLine("FreeAgent issued a new refresh token. Store it securely to use it next time.");
+                    return Task.CompletedTask;
+                },
+                userMessage: Console.WriteLine);
         }
         else
         {

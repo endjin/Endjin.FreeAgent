@@ -385,7 +385,7 @@ public abstract class ClientBase
         HttpClient httpClient = this.HttpClient;
 
         CancellableDelayStrategy strategy = new(new RetryAfterAwareStrategy(this.RetryStrategyFactory()));
-        IRetryPolicy policy = FreeAgentRetryPolicy.ForRequest(method, retryMode, this.RetryPolicy);
+        ApiAttemptPolicy policy = new(FreeAgentRetryPolicy.ForRequest(method, retryMode, this.RetryPolicy));
 
         try
         {
@@ -427,7 +427,7 @@ public abstract class ClientBase
         IAuthenticationProvider authenticationProvider,
         HttpClient httpClient,
         CancellableDelayStrategy strategy,
-        IRetryPolicy policy,
+        ApiAttemptPolicy policy,
         CancellationToken cancellationToken)
     {
         bool haveTriedRefreshingToken = false;
@@ -435,17 +435,21 @@ public abstract class ClientBase
         return await Retriable.RetryAsync(
             async () =>
             {
+                policy.Sending = false;
                 await strategy.WaitForPendingDelayAsync(cancellationToken).ConfigureAwait(false);
 
                 string accessToken = await this.GetAccessTokenAsync(authenticationProvider, false, HeldLocks.None, cancellationToken).ConfigureAwait(false);
+                policy.Sending = true;
                 HttpResponseMessage response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
                 {
+                    policy.Sending = false;
                     haveTriedRefreshingToken = true;
                     response.Dispose();
 
                     accessToken = await this.GetTokenAfterUnauthorizedAsync(authenticationProvider, accessToken, cancellationToken).ConfigureAwait(false);
+                    policy.Sending = true;
                     response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -463,6 +467,15 @@ public abstract class ClientBase
             cancellationToken,
             strategy,
             policy).ConfigureAwait(false);
+    }
+
+    // A provider or rotation callback can throw the same HTTP exceptions as the API transport.
+    // Only the latter should participate in retries and retry cancellation.
+    private sealed class ApiAttemptPolicy(IRetryPolicy inner) : IRetryPolicy
+    {
+        public bool Sending { get; set; }
+
+        public bool CanRetry(Exception exception) => this.Sending && inner.CanRetry(exception);
     }
 
     /// <summary>

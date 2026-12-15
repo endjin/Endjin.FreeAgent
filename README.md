@@ -112,11 +112,22 @@ FreeAgentClient client = FreeAgentClient.CreateInteractive(
     useSandbox: false,
     cache: cache,
     httpClientFactory: httpClientFactory,
-    loggerFactory: loggerFactory);
+    loggerFactory: loggerFactory,
+    refreshToken: storedRefreshToken,
+    onRefreshTokenRotated: async (newRefreshToken, ct) =>
+    {
+        // Persist newRefreshToken securely for the next run
+        await SaveRefreshTokenAsync(newRefreshToken, ct);
+    },
+    userMessage: Console.WriteLine);
 
 // This will trigger the OAuth2 flow (opening browser, etc.) on first API call
 IEnumerable<Invoice> invoices = await client.Invoices.GetAllAsync();
 ```
+
+Interactive login does not write to the console unless `userMessage` (or `InteractiveLoginHelper.UserMessage`) is set, so it is safe in hosts that use standard output for other protocols (such as stdio MCP servers). For non-interactive clients, set `FreeAgentOptions.OnRefreshTokenRotated` (or `OAuth2Options.OnRefreshTokenRotated`) to persist refresh tokens rotated by FreeAgent.
+
+When a token refresh fails, the client throws `FreeAgentTokenRefreshException` (which derives from `InvalidOperationException`) with `Error`, `ErrorDescription`, `StatusCode` and `IsRefreshTokenRejected`. Interactive clients open the browser only when `IsRefreshTokenRejected` is `true`, not on network errors, timeouts or 5xx responses.
 
 ### Dependency Injection
 

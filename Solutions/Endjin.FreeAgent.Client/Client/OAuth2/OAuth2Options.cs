@@ -2,6 +2,8 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Threading;
+
 namespace Endjin.FreeAgent.Client.OAuth2;
 
 /// <summary>
@@ -101,6 +103,41 @@ public record OAuth2Options
     /// Defaults to 60 seconds. This helps prevent token expiration during API operations.
     /// </value>
     public int TokenRefreshBufferSeconds { get; init; } = 60;
+
+    /// <summary>
+    /// Gets or sets a callback that is invoked when the authorization server issues a new refresh token.
+    /// </summary>
+    /// <value>
+    /// A callback that receives the new refresh token and a cancellation token, or <see langword="null"/>
+    /// (the default) to not be notified.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// FreeAgent can rotate the refresh token when an access token is refreshed. After a rotation the
+    /// old refresh token may stop working, so an application that stores the refresh token between
+    /// runs should store the new value it receives here.
+    /// </para>
+    /// <para>
+    /// The callback is invoked by <see cref="OAuth2Service.RefreshAccessTokenAsync"/> after the new
+    /// tokens have been cached, and only when the refresh token in the response differs from the one
+    /// that was sent. It is invoked while the service holds its internal refresh lock, so no other
+    /// refresh starts until it returns, and callbacks report rotated refresh tokens one at a time, in the
+    /// order they were issued: a callback that stores the token never overwrites a newer one with an older
+    /// one. It can still request another token: a request from inside the callback, even a forced one,
+    /// returns the access token that has just been cached, even if it supplies the reported refresh token.
+    /// Supplying a different refresh token inside the callback throws <see cref="InvalidOperationException"/>.
+    /// </para>
+    /// <para>
+    /// The refresh does not complete until the callback does, and no other refresh can start, so a slow or
+    /// hanging callback delays every caller that needs a new token. A callback must not wait for work in
+    /// another execution flow that needs a refresh, because that refresh cannot start until the callback
+    /// returns. Keep the callback quick, and apply your own timeout to any work it does.
+    /// </para>
+    /// <para>
+    /// Exceptions thrown by the callback propagate to the caller of the refresh.
+    /// </para>
+    /// </remarks>
+    public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; init; }
 
     /// <summary>
     /// Validates the OAuth2 options.

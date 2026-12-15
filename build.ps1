@@ -1,4 +1,4 @@
-#Requires -Version 7.1
+#Requires -Version 7.4
 <#
 .SYNOPSIS
     Runs a .NET flavoured build process.
@@ -80,7 +80,7 @@ param (
     [string] $ZfModulePath,
 
     [Parameter()]
-    [string] $ZfModuleVersion = "2.0.0",
+    [string] $ZfModuleVersion = "2.0.3",
 
     [Parameter()]
     [string] $ZfModuleRepository = "https://nuget.pkg.github.com/zerofailed/index.json",

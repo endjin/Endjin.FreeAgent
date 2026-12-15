@@ -12,13 +12,40 @@ namespace Endjin.FreeAgent.Client;
 /// <summary>
 /// Authentication provider that supports interactive login and token refresh.
 /// </summary>
+/// <remarks>
+/// Refreshes and interactive logins are serialised. A caller that waited while another caller obtained a new
+/// access token uses that token instead of refreshing again, so a refresh token that has just been rotated is
+/// never sent again, and each new refresh token is reported in the order it was issued.
+/// <para>
+/// An interactive login starts only when there is no refresh token, or when the authorization server rejects
+/// the refresh token (see <see cref="FreeAgentTokenRefreshException.IsRefreshTokenRejected"/>). Any other
+/// failure to refresh, such as a network error, a timeout or a server error, propagates to the caller.
+/// </para>
+/// </remarks>
 public class InteractiveAuthenticationProvider : IAuthenticationProvider
 {
     private readonly InteractiveLoginHelper loginHelper;
     private readonly IOAuth2Service oauth2Service;
     private readonly ILogger logger;
-    private string? refreshToken;
-    private string? accessToken;
+
+    // Serialises refreshes and logins, and the reports of the refresh tokens they produce.
+    private readonly SemaphoreSlim refreshLock = new(1, 1);
+
+    // The scope of the OnRefreshTokenChanged call whose execution flow this is, if any. A token request bypasses
+    // refreshLock only when this matches activeCallbackScope, that is, while that call is still running.
+    private readonly AsyncLocal<object?> callbackScopeInFlow = new();
+
+    // The scope of the OnRefreshTokenChanged call that is running now, which holds refreshLock; otherwise null.
+    private volatile object? activeCallbackScope;
+
+    private volatile string? refreshToken;
+    private volatile string? accessToken;
+
+    // Incremented, under refreshLock, each time a new access token is obtained.
+    private int accessTokenGeneration;
+
+    // The refresh token most recently rotated by the OAuth2 service, set during a refresh under refreshLock.
+    private string? rotatedRefreshToken;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InteractiveAuthenticationProvider"/> class.
@@ -39,42 +66,174 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         this.refreshToken = initialRefreshToken;
     }
 
+    /// <summary>
+    /// Gets a callback that receives each new refresh token: one rotated by a token refresh (reported
+    /// through <see cref="HandleRefreshTokenRotatedAsync"/>), and one obtained by an interactive login.
+    /// </summary>
+    /// <remarks>
+    /// The callback runs while the provider holds its refresh lock, so that new refresh tokens are reported
+    /// in the order they were issued. While the callback is running, a request to this provider for an access
+    /// token from the callback, even a forced one, gets the access token obtained with the refresh token it is
+    /// reporting, straight away and without refreshing. Work the callback starts that asks for a token after
+    /// the callback has returned is treated like any other caller.
+    /// </remarks>
+    internal Func<string, CancellationToken, Task>? OnRefreshTokenChanged { get; init; }
+
+    /// <summary>
+    /// Gets the interactive login helper, so that tests can replace its browser launcher.
+    /// </summary>
+    internal InteractiveLoginHelper LoginHelper => this.loginHelper;
+
+    /// <summary>
+    /// Gets or sets the local port that an interactive login listens on. Defaults to 5000.
+    /// </summary>
+    internal int RedirectPort { get; set; } = 5000;
+
     /// <inheritdoc/>
     public async Task<string> GetAccessTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default)
     {
         // If we have a valid access token and not forcing refresh, return it
         // Note: We don't check expiration here as we don't track it closely, relying on 401s to trigger refresh
         // But if we just logged in, we have a fresh token.
-        if (!forceRefresh && !string.IsNullOrEmpty(this.accessToken))
+        string? currentAccessToken = this.accessToken;
+        if (!forceRefresh && !string.IsNullOrEmpty(currentAccessToken))
         {
-            return this.accessToken;
+            return currentAccessToken;
         }
 
+        // The refresh token callback runs while this provider holds its refresh lock, and the access token
+        // has just been obtained. A request from that callback, while it is still running, gets that token
+        // rather than wait for the lock, which would deadlock. Work that outlives the callback takes the lock.
+        object? scopeInFlow = this.callbackScopeInFlow.Value;
+        if (scopeInFlow != null && ReferenceEquals(scopeInFlow, this.activeCallbackScope) && !string.IsNullOrEmpty(currentAccessToken))
+        {
+            return currentAccessToken;
+        }
+
+        int generationOnEntry = Volatile.Read(ref this.accessTokenGeneration);
+
+        await this.refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // If another caller obtained a new access token while this one waited, use it. Refreshing again
+            // would at best waste a request, and the refresh token may have been rotated meanwhile.
+            currentAccessToken = this.accessToken;
+            if (Volatile.Read(ref this.accessTokenGeneration) != generationOnEntry && !string.IsNullOrEmpty(currentAccessToken))
+            {
+                return currentAccessToken;
+            }
+
+            return await this.RefreshOrLoginAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.refreshLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Replaces the refresh token used for later refreshes.
+    /// </summary>
+    /// <param name="refreshToken">The new refresh token.</param>
+    internal void UpdateRefreshToken(string refreshToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(refreshToken);
+        this.refreshToken = refreshToken;
+    }
+
+    /// <summary>
+    /// Handles a refresh token rotated by the OAuth2 service: stores it for later refreshes. The provider
+    /// passes it to <see cref="OnRefreshTokenChanged"/> once the refresh that rotated it has completed.
+    /// </summary>
+    /// <param name="refreshToken">The new refresh token.</param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
+    /// <returns>A completed task.</returns>
+    internal Task HandleRefreshTokenRotatedAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        this.UpdateRefreshToken(refreshToken);
+        this.rotatedRefreshToken = refreshToken;
+        return Task.CompletedTask;
+    }
+
+    // Must be called with refreshLock held.
+    private async Task<string> RefreshOrLoginAsync(CancellationToken cancellationToken)
+    {
+        string? newRefreshToken = null;
+        string? newAccessToken = null;
+
         // Try to refresh using existing refresh token
-        if (!string.IsNullOrEmpty(this.refreshToken))
+        string? currentRefreshToken = this.refreshToken;
+        if (!string.IsNullOrEmpty(currentRefreshToken))
         {
             try
             {
                 this.logger.LogDebug("Attempting to refresh token using existing refresh token.");
-                string newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(this.refreshToken, cancellationToken).ConfigureAwait(false);
-                this.accessToken = newAccessToken;
-                return newAccessToken;
+                this.rotatedRefreshToken = null;
+                newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, cancellationToken).ConfigureAwait(false);
+                newRefreshToken = this.rotatedRefreshToken;
             }
-            catch (Exception ex)
+            catch (FreeAgentTokenRefreshException ex) when (ex.IsRefreshTokenRejected)
             {
-                this.logger.LogWarning(ex, "Failed to refresh token using existing refresh token. Falling back to interactive login.");
+                // Only a refresh token that the authorization server rejected needs a new login. Any other
+                // failure, such as a network error, a timeout, a server error or a cancellation, propagates to
+                // the caller, so that a transient problem never opens a browser.
+                this.logger.LogWarning(
+                    ex,
+                    "The authorization server rejected the refresh token (status {StatusCode}, error {Error}). Falling back to interactive login.",
+                    (int?)ex.StatusCode,
+                    ex.Error);
+            }
+            finally
+            {
+                this.rotatedRefreshToken = null;
             }
         }
 
-        // Interactive login
-        this.logger.LogInformation("Starting interactive login...");
-        InteractiveLoginResult result = await this.loginHelper.LoginAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        
-        this.refreshToken = result.RefreshToken;
-        this.accessToken = result.AccessToken;
-        
-        this.logger.LogInformation("Interactive login successful.");
-        
-        return result.AccessToken;
+        if (newAccessToken == null)
+        {
+            // Interactive login
+            this.logger.LogInformation("Starting interactive login...");
+            InteractiveLoginResult result = await this.loginHelper.LoginAsync(this.RedirectPort, cancellationToken).ConfigureAwait(false);
+
+            this.refreshToken = result.RefreshToken;
+            newAccessToken = result.AccessToken;
+            newRefreshToken = result.RefreshToken;
+
+            this.logger.LogInformation("Interactive login successful.");
+        }
+
+        this.accessToken = newAccessToken;
+        Interlocked.Increment(ref this.accessTokenGeneration);
+
+        if (newRefreshToken != null)
+        {
+            await this.NotifyRefreshTokenChangedAsync(newRefreshToken, cancellationToken).ConfigureAwait(false);
+        }
+
+        return newAccessToken;
+    }
+
+    private async Task NotifyRefreshTokenChangedAsync(string refreshToken, CancellationToken cancellationToken)
+    {
+        Func<string, CancellationToken, Task>? callback = this.OnRefreshTokenChanged;
+        if (callback == null)
+        {
+            return;
+        }
+
+        // The AsyncLocal value flows into the callback and anything it starts, and is restored for the caller
+        // when this async method returns. The field identifies the callback that is running now, so a flow
+        // that outlives the callback no longer matches it.
+        object scope = new();
+        this.callbackScopeInFlow.Value = scope;
+        this.activeCallbackScope = scope;
+        try
+        {
+            await callback(refreshToken, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.activeCallbackScope = null;
+        }
     }
 }

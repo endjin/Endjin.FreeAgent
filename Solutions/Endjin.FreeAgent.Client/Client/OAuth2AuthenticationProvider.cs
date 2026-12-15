@@ -29,6 +29,15 @@ public class OAuth2AuthenticationProvider : IAuthenticationProvider
     {
         if (forceRefresh)
         {
+            if (this.oauth2Service is OAuth2Service service)
+            {
+                // A forced refresh means the server rejected the current token, which may not have expired.
+                // Name it, so the service refreshes rather than return it, but still reuses a token that a
+                // concurrent caller has already obtained to replace it.
+                string? rejectedAccessToken = service.PeekCachedAccessToken();
+                return await service.ForceRefreshAccessTokenAsync(rejectedAccessToken, cancellationToken).ConfigureAwait(false);
+            }
+
             return await this.oauth2Service.RefreshAccessTokenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
