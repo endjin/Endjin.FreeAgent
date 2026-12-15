@@ -73,6 +73,54 @@ public class PaginationTests
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?page=2");
     }
 
+    [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsync_NextLinkToAnotherHost_ThrowsWithoutFollowingIt()
+    {
+        // Arrange: a next link that would send the bearer token to another host.
+        HttpResponseMessage firstPage = JsonResponse(new UsersRoot
+        {
+            Users = ImmutableList.Create(new User { FirstName = "Page1", LastName = "User1", Role = Role.Employee })
+        });
+        firstPage.Headers.Add("Link", "<https://evil.example/v2/users?page=2>; rel=\"next\"");
+        this.messageHandler.Response = firstPage;
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, "v2/users")));
+
+        // Assert
+        exception.Message.ShouldContain("evil.example");
+        exception.Message.ShouldNotContain("page=2");
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.ReceivedRequests.ShouldAllBe(r => r.RequestUri!.Host == this.freeAgentClient.ApiBaseUrl.Host);
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsyncEnumerable_NextLinkToAnotherHost_YieldsTheFirstPageThenThrows()
+    {
+        // Arrange
+        HttpResponseMessage firstPage = JsonResponse(new UsersRoot
+        {
+            Users = ImmutableList.Create(new User { FirstName = "Page1", LastName = "User1", Role = Role.Employee })
+        });
+        firstPage.Headers.Add("Link", "<https://evil.example/v2/users?page=2>; rel=\"next\"");
+        this.messageHandler.Response = firstPage;
+        List<UsersRoot> pages = [];
+
+        // Act
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (UsersRoot page in this.freeAgentClient.ExecuteRequestAndFollowLinksAsyncEnumerable<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, "v2/users")))
+            {
+                pages.Add(page);
+            }
+        });
+
+        // Assert
+        pages.Single().Users.Single().FirstName.ShouldBe("Page1");
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
     private static HttpResponseMessage JsonResponse<T>(T body)
     {
         return new HttpResponseMessage(HttpStatusCode.OK)

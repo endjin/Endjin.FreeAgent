@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
+using Corvus.Retry;
 using Corvus.Retry.Policies;
 using Corvus.Retry.Strategies;
 
@@ -53,13 +54,492 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public void Defaults_AreExponentialBackoffAndRetryOnAnyException()
+    public void Defaults_AreExponentialBackoffAndFreeAgentRetryPolicy()
     {
-        this.freeAgentClient.RetryStrategyFactory().ShouldBeOfType<Backoff>();
-        this.freeAgentClient.RetryPolicy.ShouldBeOfType<AnyExceptionPolicy>();
+        // Arrange: a client built without TestHelper, which replaces the strategy factory.
+        FreeAgentClient client = new(
+            new FreeAgentOptionsBuilder().Build(),
+            this.cache,
+            this.httpClientFactory,
+            this.loggerFactory);
+
+        // Assert
+        client.RetryStrategyFactory().ShouldBeOfType<Backoff>();
+        client.RetryPolicy.ShouldBeOfType<FreeAgentRetryPolicy>();
 
         // Strategies are stateful, so each request must get its own instance.
-        this.freeAgentClient.RetryStrategyFactory().ShouldNotBeSameAs(this.freeAgentClient.RetryStrategyFactory());
+        client.RetryStrategyFactory().ShouldNotBeSameAs(client.RetryStrategyFactory());
+    }
+
+    [TestMethod]
+    [DataRow(HttpStatusCode.BadRequest)]
+    [DataRow(HttpStatusCode.Forbidden)]
+    [DataRow(HttpStatusCode.NotFound)]
+    [DataRow(HttpStatusCode.UnprocessableEntity)]
+    public async Task GetAsync_ClientError_IsNotRetried(HttpStatusCode statusCode)
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(statusCode), UsersResponse("Never reached"));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(statusCode);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_NotFoundWithDefaultBackoff_FailsWithoutWaiting()
+    {
+        // Arrange: the default strategy, which would wait about 25 seconds in all if it retried.
+        this.freeAgentClient.RetryStrategyFactory = () => new Backoff();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.NotFound);
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        // A retry under the default Backoff would add at least 3 seconds; 5 seconds leaves room for a loaded CI agent.
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_ServiceUnavailableThenOk_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), UsersResponse("Recovered"));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RequestTimeoutThenOk_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.RequestTimeout), UsersResponse("Recovered"));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TransportFailureThenOk_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        int calls = 0;
+        this.messageHandler.OnRequest = _ =>
+        {
+            if (calls++ == 0)
+            {
+                throw new HttpRequestException("Connection reset.");
+            }
+        };
+        this.messageHandler.Response = UsersResponse("Recovered");
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task PutAsync_ServiceUnavailableThenOk_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.PutJsonAsync(this.UsersUri, new ContactRoot(), CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_ServiceUnavailableThenOk_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.DeleteAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task PostAsync_ServiceUnavailable_IsNotRetried()
+    {
+        // Arrange: a POST that failed with 5xx may still have created something on the server.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), new HttpResponseMessage(HttpStatusCode.Created));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.PostJsonAsync(this.UsersUri, new ContactRoot(), CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task PostAsync_TooManyRequestsThenCreated_IsRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.TooManyRequests), new HttpResponseMessage(HttpStatusCode.Created));
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.PostJsonAsync(this.UsersUri, new ContactRoot(), CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task PostAsync_TransportFailure_IsNotRetried()
+    {
+        // Arrange: after a transport failure it is not known whether the server acted on the POST.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => throw new HttpRequestException("Connection reset.");
+
+        // Act
+        await Should.ThrowAsync<HttpRequestException>(
+            () => this.freeAgentClient.PostJsonAsync(this.UsersUri, new ContactRoot(), CancellationToken.None));
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task PutAsync_RequestTimeout_IsNotRetried()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, new HttpResponseMessage(HttpStatusCode.RequestTimeout), new HttpResponseMessage(HttpStatusCode.OK));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.PutJsonAsync(this.UsersUri, new ContactRoot(), CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.RequestTimeout);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public void RetryAfterAwareStrategy_TooManyRequestsWithRetryAfter_DelaysAtLeastThatLong()
+    {
+        // Arrange: Count never waits, so any delay comes from Retry-After.
+        RetryAfterAwareStrategy strategy = new(new Count(3));
+        FreeAgentApiException exception = new(
+            HttpStatusCode.TooManyRequests, HttpMethod.Get, this.UsersUri, [], null, TimeSpan.FromSeconds(1));
+
+        // Act
+        TimeSpan delay = strategy.PrepareToRetry(exception);
+
+        // Assert
+        delay.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(1));
+        strategy.CanRetry.ShouldBeTrue();
+    }
+
+    [TestMethod]
+    public void RetryAfterAwareStrategy_InnerDelayLongerThanRetryAfter_KeepsTheInnerDelay()
+    {
+        // Arrange
+        IRetryStrategy inner = Substitute.For<IRetryStrategy>();
+        inner.PrepareToRetry(Arg.Any<Exception>()).Returns(TimeSpan.FromSeconds(5));
+        RetryAfterAwareStrategy strategy = new(inner);
+        FreeAgentApiException exception = new(
+            HttpStatusCode.TooManyRequests, HttpMethod.Get, this.UsersUri, [], null, TimeSpan.FromSeconds(1));
+
+        // Act
+        TimeSpan delay = strategy.PrepareToRetry(exception);
+
+        // Assert
+        delay.ShouldBe(TimeSpan.FromSeconds(5));
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TooManyRequestsWithRetryAfter_ExposesTheDelayOnTheException()
+    {
+        // Arrange
+        HttpResponseMessage tooManyRequests = new(HttpStatusCode.TooManyRequests);
+        tooManyRequests.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(1));
+        this.messageHandler.Response = tooManyRequests;
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(1));
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RetryAfterOverTheLimit_ThrowsWithoutRetrying()
+    {
+        // Arrange: 61 seconds is just over the default 60 second limit.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(61)), UsersResponse("Never reached"));
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(61));
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RetryAfterWithinTheLimit_WaitsAndRetries()
+    {
+        // Arrange
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(1)), UsersResponse("Recovered"));
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        stopwatch.Elapsed.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900));
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_RetryAfterOverAConfiguredLimit_ThrowsWithoutRetrying()
+    {
+        // Arrange: the limit can be lowered, here below a 2 second Retry-After.
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.freeAgentClient.RetryPolicy = new FreeAgentRetryPolicy { MaxRetryAfter = TimeSpan.FromSeconds(1) };
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(2)), UsersResponse("Never reached"));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, CancellationToken.None));
+
+        // Assert
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(2));
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public void FreeAgentRetryPolicy_Default_LimitsRetryAfterToSixtySeconds()
+    {
+        new FreeAgentRetryPolicy().MaxRetryAfter.ShouldBe(TimeSpan.FromSeconds(60));
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledDuringRetryDelay_StopsWaiting()
+    {
+        // Arrange: the server asks for a 30 second wait. The caller cancels once the retry has been
+        // decided, so the cancellation lands during the wait. The strategy's Retrying event fires after
+        // the decision and before the wait, so the ordering does not depend on timing.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(3);
+            strategy.Retrying += (_, _) => cts.CancelAfter(TimeSpan.FromMilliseconds(50));
+            return strategy;
+        };
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(30)), UsersResponse("Never reached"));
+        System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert: well short of the 30 second wait, and the 429 the retry was for is kept.
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        exception.CancellationToken.ShouldBe(cts.Token);
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledAfterTheRetryDecision_ThrowsOperationCanceledWithTheFailure()
+    {
+        // Arrange: the token is cancelled at once when the retry is decided, before the wait starts.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(3);
+            strategy.Retrying += (_, _) => cts.Cancel();
+            return strategy;
+        };
+        this.messageHandler.SetupResponseSequence(
+            UsersPath,
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledBeforeTheRetryDecision_ThrowsOperationCanceledWithTheFailure()
+    {
+        // Arrange: the token is cancelled while the request is in flight, so it is already cancelled
+        // when the retryable 429 is processed. Before the fix, Corvus.Retry rethrew the 429 here, while
+        // a cancellation a moment later threw OperationCanceledException.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.SetupResponseSequence(UsersPath, TooManyRequests(TimeSpan.FromSeconds(30)), UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.CancellationToken.ShouldBe(cts.Token);
+        FreeAgentApiException inner = exception.InnerException.ShouldBeOfType<FreeAgentApiException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledDuringANonRetryableFailure_ThrowsTheFailure()
+    {
+        // Arrange: a 404 would not have been retried, so cancellation did not change the outcome.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(3);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_CancelledAfterTheRetriesAreUsedUp_ThrowsTheFailure()
+    {
+        // Arrange: Count(1) allows no retry, so cancellation did not change the outcome.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new Count(1);
+        this.messageHandler.OnRequest = _ => cts.Cancel();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TimeoutThenCancelledBeforeTheRetryDecision_ThrowsOperationCanceledWithTheTimeout()
+    {
+        // Arrange: the request times out, which HttpClient reports as a TaskCanceledException wrapping a
+        // TimeoutException, and which is retried for a GET. The strategy cancels the caller's token when it
+        // is asked to prepare the retry, which Corvus.Retry does before it checks the token, so only the
+        // cancellation stops a retry of the timeout.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new CancelOnPrepareStrategy(new Count(3), cts);
+        this.messageHandler.OnRequest = _ => throw HttpClientTimeout();
+        this.messageHandler.Response = UsersResponse("Never reached");
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert: the cancellation is reported, with the timeout it stopped the retry of.
+        exception.Message.ShouldStartWith("The request was cancelled before a retry");
+        exception.CancellationToken.ShouldBe(cts.Token);
+        TaskCanceledException timeout = exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+        timeout.InnerException.ShouldBeOfType<TimeoutException>();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TimeoutThenCancelledDuringTheRetryDelay_ThrowsOperationCanceledWithTheTimeout()
+    {
+        // Arrange: a 503 is retried, then the retry times out and is retried in turn. The token is cancelled
+        // once the second retry has been decided, so the cancellation lands during its wait. The failure the
+        // wait was for is the timeout, not the earlier 503.
+        using CancellationTokenSource cts = new();
+        int retries = 0;
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(5);
+            strategy.Retrying += (_, _) =>
+            {
+                if (++retries == 2)
+                {
+                    cts.Cancel();
+                }
+            };
+            return strategy;
+        };
+        int calls = 0;
+        this.messageHandler.OnRequest = _ =>
+        {
+            if (++calls == 2)
+            {
+                throw HttpClientTimeout();
+            }
+        };
+        this.messageHandler.SetupResponseSequence(
+            UsersPath,
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.CancellationToken.ShouldBe(cts.Token);
+        TaskCanceledException timeout = exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+        timeout.InnerException.ShouldBeOfType<TimeoutException>();
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
     }
 
     [TestMethod]
@@ -121,10 +601,12 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
-    public async Task CancelledToken_StopsRetryingAndPropagatesTheFailure()
+    public async Task CancelledToken_StopsRetryingAndReportsTheCancellationWithTheFailure()
     {
         // Arrange: the token is cancelled while the first request is in flight, so the failure
         // that request produces must not be retried even though the strategy has tries left.
+        // Because only the cancellation stopped the retry, the cancellation is reported, with the
+        // failure as the inner exception.
         using CancellationTokenSource cts = new();
         this.freeAgentClient.RetryStrategyFactory = () => new Count(5);
         this.messageHandler.OnRequest = _ => cts.Cancel();
@@ -134,7 +616,7 @@ public class ClientBaseRetryTests
             UsersResponse("Never reached"));
 
         // Act
-        await Should.ThrowAsync<HttpRequestException>(async () =>
+        OperationCanceledException exception = await CatchCancellationAsync(async () =>
         {
             await foreach (UsersRoot _ in this.freeAgentClient.ExecuteRequestAndFollowLinksAsyncEnumerable<UsersRoot>(this.UsersUri, cts.Token))
             {
@@ -142,6 +624,8 @@ public class ClientBaseRetryTests
         });
 
         // Assert
+        HttpRequestException inner = exception.InnerException.ShouldBeAssignableTo<HttpRequestException>()!;
+        inner.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         this.messageHandler.ShouldHaveBeenCalledOnce();
     }
 
@@ -169,6 +653,65 @@ public class ClientBaseRetryTests
     }
 
     private Uri UsersUri => new(this.freeAgentClient.ApiBaseUrl, UsersPath);
+
+    /// <summary>
+    /// Runs an action that must throw <see cref="OperationCanceledException"/>, and returns that exception itself.
+    /// </summary>
+    /// <remarks>
+    /// Shouldly's <c>ThrowAsync</c> cannot be used to inspect the exception here: for a cancelled task it
+    /// returns a new <see cref="TaskCanceledException"/> and drops the original, inner exception included.
+    /// </remarks>
+    private static async Task<OperationCanceledException> CatchCancellationAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException ex)
+        {
+            return ex;
+        }
+
+        throw new ShouldAssertException("Expected an OperationCanceledException, but none was thrown.");
+    }
+
+    /// <summary>
+    /// A strategy that cancels a token when it is asked to prepare a retry, which Corvus.Retry does after a
+    /// failure and before it checks the token.
+    /// </summary>
+    private sealed class CancelOnPrepareStrategy(IRetryStrategy inner, CancellationTokenSource cancellation) : IRetryStrategy
+    {
+        public event EventHandler<RetryEventArgs> Retrying
+        {
+            add => inner.Retrying += value;
+            remove => inner.Retrying -= value;
+        }
+
+        public AggregateException Exception => inner.Exception;
+
+        public bool CanRetry => inner.CanRetry;
+
+        public TimeSpan PrepareToRetry(Exception lastException)
+        {
+            cancellation.Cancel();
+            return inner.PrepareToRetry(lastException);
+        }
+
+        public void OnRetrying(RetryEventArgs eventArgs) => inner.OnRetrying(eventArgs);
+    }
+
+    /// <summary>
+    /// Creates the exception that <see cref="HttpClient"/> throws when <see cref="HttpClient.Timeout"/> elapses.
+    /// </summary>
+    private static TaskCanceledException HttpClientTimeout() =>
+        new("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.", new TimeoutException("The operation was canceled."));
+
+    private static HttpResponseMessage TooManyRequests(TimeSpan retryAfter)
+    {
+        HttpResponseMessage response = new(HttpStatusCode.TooManyRequests);
+        response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
+        return response;
+    }
 
     private static HttpResponseMessage UsersResponse(string firstName)
     {

@@ -5,6 +5,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -47,6 +48,10 @@ public abstract class ClientBase
 {
     internal const string JsonMediaType = "application/json";
     private readonly Lock syncRoot = new();
+    private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
+
+    private const string RetryCancelledMessage =
+        "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
     /// <summary>
     /// Gets or sets the base URL for the FreeAgent API.
@@ -81,19 +86,34 @@ public abstract class ClientBase
     /// gets its own instance from this factory.
     /// </remarks>
     internal Func<IRetryStrategy> RetryStrategyFactory { get; set; } = () => new Backoff();
-    internal IRetryPolicy RetryPolicy { get; set; } = new AnyExceptionPolicy();
+
+    /// <summary>
+    /// Gets or sets the policy that decides whether a failed request may be retried.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to <see cref="FreeAgentRetryPolicy"/>. Whatever policy is set, a request other than
+    /// GET or HEAD is retried only after a <see cref="FreeAgentApiException"/>, never after a
+    /// transport failure (see <see cref="FreeAgentRetryPolicy.ForMethod"/>).
+    /// </remarks>
+    internal IRetryPolicy RetryPolicy { get; set; } = new FreeAgentRetryPolicy();
 
     /// <summary>
     /// Gets or sets the authentication provider.
     /// </summary>
     internal IAuthenticationProvider? AuthenticationProvider { get; set; }
 
+    private volatile bool isInitialized;
+
     /// <summary>
     /// Gets or sets a value indicating whether the client has been initialized with HTTP clients and OAuth2 services.
     /// </summary>
     /// <value><c>true</c> if the client is initialized and ready to make API calls; otherwise, <c>false</c>.</value>
     [MemberNotNullWhen(true, nameof(HttpClient))]
-    public bool IsInitialized { get; set; }
+    public bool IsInitialized
+    {
+        get => this.isInitialized;
+        set => this.isInitialized = value;
+    }
 
     /// <summary>
     /// Sets the HTTP client factory for creating managed HTTP client instances.
@@ -108,6 +128,7 @@ public abstract class ClientBase
     /// <summary>
     /// Initializes the HTTP clients and obtains an OAuth2 access token for API authorization.
     /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task representing the asynchronous initialization operation.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the HTTP client factory is not configured.</exception>
     /// <remarks>
@@ -128,7 +149,7 @@ public abstract class ClientBase
     /// </para>
     /// </remarks>
     [MemberNotNull(nameof(HttpClient))]
-    public async Task InitializeAndAuthorizeAsync()
+    public async Task InitializeAndAuthorizeAsync(CancellationToken cancellationToken = default)
     {
         if (!this.IsInitialized)
         {
@@ -154,7 +175,7 @@ public abstract class ClientBase
             }
 
             // Use AuthenticationProvider
-            string accessToken = await this.AuthenticationProvider.GetAccessTokenAsync().ConfigureAwait(false);
+            string accessToken = await this.AuthenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
 
             // Set authorization for HttpClient after async operation completes
             lock (syncRoot)
@@ -211,64 +232,481 @@ public abstract class ClientBase
     internal ILogger<T> CreateLogger<T>() => (this.loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<T>();
 
     /// <summary>
+    /// Sends a request to the FreeAgent API through the request pipeline.
+    /// </summary>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="uri">The absolute request URI. It must have the same scheme, host and port as the API base URL.</param>
+    /// <param name="contentFactory">
+    /// Creates the request content, or <see langword="null"/> for a request with no body. It is called
+    /// once for each attempt, because content cannot be sent twice; it must return new content each time.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation, including any delay between retries.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when <paramref name="uri"/> is not absolute or has a different scheme, host or port than
+    /// the API base URL. Nothing is sent.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the request fails at the transport level, after any retries.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
+    /// <remarks>
+    /// <para>
+    /// The pipeline:
+    /// <list type="number">
+    /// <item><description>Initializes the client with <see cref="InitializeAndAuthorizeAsync"/> if needed.</description></item>
+    /// <item><description>Refuses a URI with a different origin from the API base URL, so the access token is never sent elsewhere.</description></item>
+    /// <item><description>For each attempt, builds a new request and content, and sets the bearer token from <see cref="IAuthenticationProvider.GetAccessTokenAsync"/>.</description></item>
+    /// <item><description>
+    /// After the first 401 in a call, sends the request once more with a fresh token. If another call has
+    /// already refreshed the token since this one fetched it, that token is used; only if the token is
+    /// unchanged is a refresh forced. Refreshes are serialized, so concurrent 401s cause one refresh, not one each.
+    /// </description></item>
+    /// <item><description>Throws <see cref="FreeAgentApiException"/> for any other status that does not indicate success.</description></item>
+    /// <item><description>Retries as <see cref="RetryPolicy"/> and <see cref="RetryStrategyFactory"/> allow, waiting at least as long as any <c>Retry-After</c> header asks. If <c>Retry-After</c> asks for more than <see cref="FreeAgentRetryPolicy.MaxRetryAfter"/> (60 seconds by default), the <see cref="FreeAgentApiException"/> is thrown at once, with <see cref="FreeAgentApiException.RetryAfter"/> set.</description></item>
+    /// </list>
+    /// </para>
+    /// <para>
+    /// Retries by method: GET retries 5xx, 429, 408 and transport failures; PUT and DELETE retry 5xx and 429;
+    /// POST retries only 429.
+    /// </para>
+    /// <para>
+    /// Cancellation: once <paramref name="cancellationToken"/> is cancelled, no further attempt is made.
+    /// If a failure would otherwise have been retried, the exception is always an
+    /// <see cref="OperationCanceledException"/>. When the client has already received the failure (it
+    /// arrived before the cancellation was seen, or the token was cancelled during the wait before a
+    /// retry), the failure is its <see cref="Exception.InnerException"/>. A cancellation while a request
+    /// is in flight stops that request, so no failure is received and the exception may have no inner
+    /// exception. A failure that would not have been retried, such as a 404, or one received after the
+    /// retries are used up, is thrown as itself even if the token has been cancelled. A timeout of
+    /// <see cref="HttpClient.Timeout"/> is a failure here, not a cancellation, although HttpClient reports
+    /// it as a <see cref="TaskCanceledException"/>.
+    /// </para>
+    /// </remarks>
+    internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(uri);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Check the origin before anything else, so a foreign URI causes no work at all.
+        this.EnsureSameOriginAsApi(uri);
+
+        if (!this.IsInitialized)
+        {
+            await this.InitializeAndAuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        IAuthenticationProvider authenticationProvider = this.AuthenticationProvider
+            ?? throw new InvalidOperationException("AuthenticationProvider is not initialized.");
+        HttpClient httpClient = this.HttpClient;
+
+        CancellableDelayStrategy strategy = new(new RetryAfterAwareStrategy(this.RetryStrategyFactory()));
+        IRetryPolicy policy = FreeAgentRetryPolicy.ForMethod(method, this.RetryPolicy);
+
+        try
+        {
+            return await this.SendWithRetriesAsync(method, uri, contentFactory, authenticationProvider, httpClient, strategy, policy, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsFailure(ex)
+            && cancellationToken.IsCancellationRequested
+            && strategy.CanRetry
+            && policy.CanRetry(ex))
+        {
+            // The failure would have been retried, and only the caller's cancellation stopped it
+            // (Corvus.Retry rethrows the last failure when the token is cancelled). Report the
+            // cancellation, as the caller asked for it, with the failure kept as the inner exception.
+            // Without this, whether the caller saw the failure or OperationCanceledException would
+            // depend on whether the token was cancelled just before or just after the retry decision.
+            throw new OperationCanceledException(
+                RetryCancelledMessage,
+                ex,
+                cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Gets whether an exception is a failure of the request, as opposed to a cancellation.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>
+    /// <see langword="false"/> for an <see cref="OperationCanceledException"/>, except one that reports
+    /// <see cref="HttpClient.Timeout"/> elapsing: a <see cref="TaskCanceledException"/> caused by a
+    /// <see cref="TimeoutException"/>. That is a failure, and one that a GET retries.
+    /// </returns>
+    private static bool IsFailure(Exception exception)
+        => exception is not OperationCanceledException or TaskCanceledException { InnerException: TimeoutException };
+
+    private async Task<HttpResponseMessage> SendWithRetriesAsync(
+        HttpMethod method,
+        Uri uri,
+        Func<HttpContent?>? contentFactory,
+        IAuthenticationProvider authenticationProvider,
+        HttpClient httpClient,
+        CancellableDelayStrategy strategy,
+        IRetryPolicy policy,
+        CancellationToken cancellationToken)
+    {
+        bool haveTriedRefreshingToken = false;
+
+        return await Retriable.RetryAsync(
+            async () =>
+            {
+                await strategy.WaitForPendingDelayAsync(cancellationToken).ConfigureAwait(false);
+
+                string accessToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+                HttpResponseMessage response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
+
+                if (response.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
+                {
+                    haveTriedRefreshingToken = true;
+                    response.Dispose();
+
+                    accessToken = await this.GetTokenAfterUnauthorizedAsync(authenticationProvider, accessToken, cancellationToken).ConfigureAwait(false);
+                    response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    using (response)
+                    {
+                        // SendAsync decides whether to report this or the caller's cancellation.
+                        throw await CreateApiExceptionAsync(response, method, uri, httpClient.Timeout, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                return response;
+            },
+            cancellationToken,
+            strategy,
+            policy).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a GET request through the request pipeline.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Get, uri, contentFactory: null, cancellationToken);
+
+    /// <summary>
+    /// Sends a POST request through the request pipeline.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal Task<HttpResponseMessage> PostAsync(Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Post, uri, contentFactory, cancellationToken);
+
+    /// <summary>
+    /// Sends a PUT request through the request pipeline.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="contentFactory">Creates new request content for each attempt, or <see langword="null"/> for no body.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal Task<HttpResponseMessage> PutAsync(Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Put, uri, contentFactory, cancellationToken);
+
+    /// <summary>
+    /// Sends a DELETE request through the request pipeline.
+    /// </summary>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal Task<HttpResponseMessage> DeleteAsync(Uri uri, CancellationToken cancellationToken)
+        => this.SendAsync(HttpMethod.Delete, uri, contentFactory: null, cancellationToken);
+
+    /// <summary>
+    /// Sends a POST request with a JSON body through the request pipeline.
+    /// </summary>
+    /// <typeparam name="TBody">The type of the body.</typeparam>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="body">
+    /// The body. It is serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> once, before the first
+    /// attempt, and every attempt sends those same bytes.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal async Task<HttpResponseMessage> PostJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
+    {
+        Func<HttpContent?> contentFactory = CreateJsonContentFactory(body);
+        return await this.SendAsync(HttpMethod.Post, uri, contentFactory, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sends a PUT request with a JSON body through the request pipeline.
+    /// </summary>
+    /// <typeparam name="TBody">The type of the body.</typeparam>
+    /// <param name="uri">The absolute request URI.</param>
+    /// <param name="body">
+    /// The body. It is serialized with <see cref="SharedJsonOptions.SourceGenOptions"/> once, before the first
+    /// attempt, and every attempt sends those same bytes.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The successful response. The caller owns it and must dispose it.</returns>
+    /// <seealso cref="SendAsync"/>
+    internal async Task<HttpResponseMessage> PutJsonAsync<TBody>(Uri uri, TBody body, CancellationToken cancellationToken)
+    {
+        Func<HttpContent?> contentFactory = CreateJsonContentFactory(body);
+        return await this.SendAsync(HttpMethod.Put, uri, contentFactory, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Serializes a JSON body once, and returns a factory that wraps those bytes in new content for each attempt.
+    /// </summary>
+    /// <typeparam name="TBody">The declared type of the body, which selects the serialization contract.</typeparam>
+    /// <param name="body">The body.</param>
+    /// <returns>A factory that returns new content holding the same bytes each time it is called.</returns>
+    /// <remarks>
+    /// <para>
+    /// <see cref="JsonContent"/> serializes while the request is sent, so content built per attempt would
+    /// serialize the body again for each retry and 401 replay. A body that holds a one-shot
+    /// <see cref="IEnumerable{T}"/> would then be sent empty on the replay, and a body that the caller changed
+    /// after the call started would be sent changed. Serializing once prevents both.
+    /// </para>
+    /// <para>
+    /// The bytes and the <c>Content-Type</c> header (<c>application/json; charset=utf-8</c>) are the same as
+    /// those of <c>JsonContent.Create(body, options: SharedJsonOptions.SourceGenOptions)</c>. Unlike
+    /// <see cref="JsonContent"/>, this content has a known length, so it is sent with <c>Content-Length</c>.
+    /// </para>
+    /// </remarks>
+    private static Func<HttpContent?> CreateJsonContentFactory<TBody>(TBody body)
+    {
+        byte[] utf8Json = JsonSerializer.SerializeToUtf8Bytes(body, typeof(TBody), SharedJsonOptions.SourceGenOptions);
+
+        return () =>
+        {
+            ByteArrayContent content = new(utf8Json);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+            return content;
+        };
+    }
+
+    /// <summary>
+    /// Gets the token to replay a request with after it was rejected with 401.
+    /// </summary>
+    /// <param name="authenticationProvider">The authentication provider.</param>
+    /// <param name="rejectedToken">The token the server rejected.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The token to replay with.</returns>
+    /// <remarks>
+    /// Without this, N concurrent calls that all get a 401 would force N refreshes. With refresh-token
+    /// rotation, or a server that accepts only the newest access token, each refresh would invalidate the
+    /// token another call had just obtained. Under the lock, a call first asks for the current token; if
+    /// another call has already refreshed it, that token is used, and a refresh is forced only when the
+    /// token is still the one that was rejected.
+    /// </remarks>
+    private async Task<string> GetTokenAfterUnauthorizedAsync(
+        IAuthenticationProvider authenticationProvider,
+        string rejectedToken,
+        CancellationToken cancellationToken)
+    {
+        await this.tokenRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string currentToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(currentToken, rejectedToken, StringComparison.Ordinal))
+            {
+                return currentToken;
+            }
+
+            return await authenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.tokenRefreshLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Sends one attempt of a request.
+    /// </summary>
+    /// <param name="httpClient">The HTTP client.</param>
+    /// <param name="method">The HTTP method.</param>
+    /// <param name="uri">The request URI.</param>
+    /// <param name="contentFactory">Creates the request content, or <see langword="null"/> for no body.</param>
+    /// <param name="accessToken">The bearer token.</param>
+    /// <param name="cancellationToken">A token to cancel the attempt.</param>
+    /// <returns>
+    /// The response. If its status indicates success, its body has been read into memory; otherwise its body
+    /// has not been read.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The response is returned once its headers arrive, so that an error body is never read beyond the
+    /// part that <see cref="FreeAgentApiException.ResponseBody"/> keeps (see <see cref="CreateApiExceptionAsync"/>).
+    /// </para>
+    /// <para>
+    /// The body of a successful response is read here, as <see cref="HttpCompletionOption.ResponseContentRead"/>
+    /// would read it: up to <see cref="HttpClient.MaxResponseContentBufferSize"/>, and within
+    /// <see cref="HttpClient.Timeout"/> counted from the start of the attempt. A timeout is reported as
+    /// HttpClient reports one, a <see cref="TaskCanceledException"/> caused by a <see cref="TimeoutException"/>,
+    /// and a failure to read the body as an <see cref="HttpRequestException"/>, so both are retried as before.
+    /// </para>
+    /// </remarks>
+    private static async Task<HttpResponseMessage> SendOnceAsync(
+        HttpClient httpClient,
+        HttpMethod method,
+        Uri uri,
+        Func<HttpContent?>? contentFactory,
+        string accessToken,
+        CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage request = new(method, uri);
+        request.Content = contentFactory?.Invoke();
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        TimeSpan timeout = httpClient.Timeout;
+        using CancellationTokenSource timeoutSource = CreateTimeoutSource(timeout, cancellationToken);
+        HttpResponseMessage? response = null;
+        bool returned = false;
+        try
+        {
+            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutSource.Token).ConfigureAwait(false);
+
+            if (response.IsSuccessStatusCode)
+            {
+                await response.Content.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutSource.Token).ConfigureAwait(false);
+            }
+
+            returned = true;
+            return response;
+        }
+        catch (OperationCanceledException ex) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw CreateTimeoutException(timeout, ex);
+        }
+        finally
+        {
+            if (!returned)
+            {
+                response?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates the exception for a response whose status does not indicate success, reading no more of its
+    /// body than the exception keeps.
+    /// </summary>
+    /// <param name="response">The response, whose body has not been read.</param>
+    /// <param name="method">The HTTP method of the request.</param>
+    /// <param name="uri">The request URI.</param>
+    /// <param name="timeout">How long reading the body may take: the client's <see cref="HttpClient.Timeout"/>.</param>
+    /// <param name="cancellationToken">A token to stop reading the body.</param>
+    /// <returns>The exception. It always has the status code.</returns>
+    /// <remarks>
+    /// If the body cannot be read within <paramref name="timeout"/>, the read fails, or
+    /// <paramref name="cancellationToken"/> is cancelled, the exception has no body. The caller then decides
+    /// whether to report it or the cancellation.
+    /// </remarks>
+    private static async Task<FreeAgentApiException> CreateApiExceptionAsync(
+        HttpResponseMessage response,
+        HttpMethod method,
+        Uri uri,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource timeoutSource = CreateTimeoutSource(timeout, cancellationToken);
+        try
+        {
+            return await FreeAgentApiException.CreateAsync(response, method, uri, timeoutSource.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or System.IO.IOException)
+        {
+            return FreeAgentApiException.Create(response, method, uri, body: null);
+        }
+    }
+
+    private static CancellationTokenSource CreateTimeoutSource(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (timeout != Timeout.InfiniteTimeSpan)
+        {
+            source.CancelAfter(timeout);
+        }
+
+        return source;
+    }
+
+    private static TaskCanceledException CreateTimeoutException(TimeSpan timeout, Exception innerException)
+    {
+        string message = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            "The request was canceled due to the configured HttpClient.Timeout of {0} seconds elapsing.",
+            timeout.TotalSeconds);
+
+        return new TaskCanceledException(message, new TimeoutException(innerException.Message, innerException));
+    }
+
+    private void EnsureSameOriginAsApi(Uri uri)
+    {
+        const UriComponents Origin = UriComponents.Scheme | UriComponents.Host | UriComponents.StrongPort;
+
+        if (!uri.IsAbsoluteUri)
+        {
+            throw new InvalidOperationException("Refusing to send a request to a relative URI; FreeAgent API requests need an absolute URI.");
+        }
+
+        if (Uri.Compare(uri, this.ApiBaseUrl, Origin, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
+        {
+            // Name only the origins: the path and query string can hold caller data.
+            throw new InvalidOperationException(
+                $"Refusing to send a request to {uri.GetComponents(Origin, UriFormat.Unescaped)}, which is not the FreeAgent API at {this.ApiBaseUrl.GetComponents(Origin, UriFormat.Unescaped)}.");
+        }
+    }
+
+    /// <summary>
     /// Executes an HTTP GET request and automatically follows pagination links to retrieve all results as an asynchronous stream.
     /// </summary>
     /// <typeparam name="T">The type of the response content.</typeparam>
     /// <param name="uri">The initial URI to request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>An asynchronous stream of response objects from the current page and all subsequent pages.</returns>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the response cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
+    /// <remarks>
+    /// Each page is requested through the same pipeline as every other request: authorization, a single
+    /// token refresh after a 401, retries of transient failures, and <see cref="FreeAgentApiException"/>
+    /// on failure. A next-page link is followed only if it has the same scheme, host and port as the
+    /// API base URL, so the access token is never sent anywhere else.
+    /// </remarks>
     public async IAsyncEnumerable<T> ExecuteRequestAndFollowLinksAsyncEnumerable<T>(Uri uri, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (!this.IsInitialized)
-        {
-            await this.InitializeAndAuthorizeAsync().ConfigureAwait(false);
-        }
-
         Uri? currentUri = uri;
 
         while (currentUri != null)
         {
-            bool haveTriedRefreshingToken = false;
-            HttpResponseMessage response = await Retriable.RetryAsync(
-                async () =>
-                {
-                    HttpResponseMessage result = await this.HttpClient.GetAsync(currentUri, cancellationToken).ConfigureAwait(false);
+            T content;
+            Uri? nextUri;
 
-                    if (result.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
-                    {
-                        if (this.AuthenticationProvider == null)
-                        {
-                            throw new InvalidOperationException("AuthenticationProvider is not initialized.");
-                        }
+            using (HttpResponseMessage response = await this.GetAsync(currentUri, cancellationToken).ConfigureAwait(false))
+            {
+                string jsonContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                content = JsonSerializer.Deserialize<T>(jsonContent, SharedJsonOptions.Instance) ?? throw new InvalidOperationException("Failed to deserialize response content.");
 
-                        string newAccessToken = await this.AuthenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
-
-                        lock (syncRoot)
-                        {
-                            this.HttpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", newAccessToken);
-                        }
-
-                        haveTriedRefreshingToken = true;
-
-                        result = await this.HttpClient.GetAsync(currentUri, cancellationToken).ConfigureAwait(false);
-                    }
-                    result.EnsureSuccessStatusCode();
-                    return result;
-                },
-                cancellationToken,
-                this.RetryStrategyFactory(),
-                this.RetryPolicy).ConfigureAwait(false);
-
-            string jsonContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            T content = JsonSerializer.Deserialize<T>(jsonContent, SharedJsonOptions.Instance) ?? throw new InvalidOperationException("Failed to deserialize response content.");
+                IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers);
+                Link? nextPage = links.FirstOrDefault(x => string.Equals(x.Rel, "next", StringComparison.OrdinalIgnoreCase));
+                nextUri = nextPage?.Uri;
+            }
 
             yield return content;
 
-            IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers);
-            Link? nextPage = links.FirstOrDefault(x => string.Equals(x.Rel, "next", StringComparison.OrdinalIgnoreCase));
-            currentUri = nextPage?.Uri;
+            currentUri = nextUri;
         }
     }
 
@@ -277,9 +715,15 @@ public abstract class ClientBase
     /// </summary>
     /// <typeparam name="T">The type of the response content.</typeparam>
     /// <param name="uri">The initial URI to request.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains a list of all response objects from the current page and all subsequent pages.</returns>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the response cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     /// <para>
     /// This method handles FreeAgent's pagination by:
@@ -297,10 +741,10 @@ public abstract class ClientBase
     /// </para>
     /// </remarks>
     /// <seealso cref="ExtractLinksFromHeader"/>
-    public async Task<List<T>> ExecuteRequestAndFollowLinksAsync<T>(Uri uri)
+    public async Task<List<T>> ExecuteRequestAndFollowLinksAsync<T>(Uri uri, CancellationToken cancellationToken = default)
     {
         List<T> results = [];
-        await foreach (T item in ExecuteRequestAndFollowLinksAsyncEnumerable<T>(uri).ConfigureAwait(false))
+        await foreach (T item in this.ExecuteRequestAndFollowLinksAsyncEnumerable<T>(uri, cancellationToken).ConfigureAwait(false))
         {
             results.Add(item);
         }
@@ -365,5 +809,66 @@ public abstract class ClientBase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Wraps a retry strategy so that the delay before a retry can be cancelled.
+    /// </summary>
+    /// <remarks>
+    /// Corvus.Retry waits between tries with a <see cref="Task.Delay(TimeSpan)"/> that takes no
+    /// cancellation token, so a cancelled request could otherwise sit out a long back-off or
+    /// <c>Retry-After</c> delay. This wrapper tells Corvus.Retry not to wait at all, and keeps the
+    /// delay for the next attempt to wait out with the request's cancellation token.
+    /// </remarks>
+    private sealed class CancellableDelayStrategy(IRetryStrategy inner) : IRetryStrategy
+    {
+        private TimeSpan pendingDelay = TimeSpan.Zero;
+        private Exception? lastFailure;
+
+        public event EventHandler<RetryEventArgs> Retrying
+        {
+            add => inner.Retrying += value;
+            remove => inner.Retrying -= value;
+        }
+
+        public AggregateException Exception => inner.Exception;
+
+        public bool CanRetry => inner.CanRetry;
+
+        public TimeSpan PrepareToRetry(Exception lastException)
+        {
+            // Keep the failure that led to the retry, so a cancellation during the wait can report it.
+            // Corvus.Retry also calls this with the cancellation itself; that is not a failure to keep.
+            if (IsFailure(lastException))
+            {
+                this.lastFailure = lastException;
+            }
+
+            this.pendingDelay = inner.PrepareToRetry(lastException);
+            return TimeSpan.Zero;
+        }
+
+        public void OnRetrying(RetryEventArgs eventArgs) => inner.OnRetrying(new RetryEventArgs(eventArgs.LastException, this.pendingDelay));
+
+        public async Task WaitForPendingDelayAsync(CancellationToken cancellationToken)
+        {
+            TimeSpan delay = this.pendingDelay;
+            this.pendingDelay = TimeSpan.Zero;
+
+            try
+            {
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (this.lastFailure is not null && cancellationToken.IsCancellationRequested)
+            {
+                // Cancelled while waiting to retry: report the failure that the retry was for.
+                throw new OperationCanceledException(RetryCancelledMessage, this.lastFailure, cancellationToken);
+            }
+        }
     }
 }
