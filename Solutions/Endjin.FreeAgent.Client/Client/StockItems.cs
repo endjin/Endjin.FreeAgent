@@ -76,11 +76,11 @@ public class StockItems
             endpoint += $"?sort={Uri.EscapeDataString(sort)}";
         }
 
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
+        List<StockItemsRoot> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<StockItemsRoot>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, endpoint),
+            cancellationToken).ConfigureAwait(false);
 
-        StockItemsRoot? root = await response.Content.ReadFromJsonAsync<StockItemsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<StockItem> items = root?.StockItems ?? [];
+        IEnumerable<StockItem> items = [.. pages.SelectMany(page => page.StockItems ?? [])];
 
         this.cacheGeneration.Set(cacheKey, items, generation, this.cacheEntryOptions);
 

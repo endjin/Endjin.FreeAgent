@@ -73,11 +73,11 @@ public class HirePurchases
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/hire_purchases"), cancellationToken).ConfigureAwait(false);
+        List<HirePurchasesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<HirePurchasesRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/hire_purchases"),
+            cancellationToken).ConfigureAwait(false);
 
-        HirePurchasesRoot? root = await response.Content.ReadFromJsonAsync<HirePurchasesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<HirePurchase> hirePurchases = root?.HirePurchases ?? [];
+        IEnumerable<HirePurchase> hirePurchases = [.. pages.SelectMany(page => page.HirePurchases ?? [])];
 
         this.cacheGeneration.Set(cacheKey, hirePurchases, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

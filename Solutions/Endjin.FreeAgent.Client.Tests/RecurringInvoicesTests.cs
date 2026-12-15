@@ -547,4 +547,16 @@ public class RecurringInvoicesTests
         await Should.ThrowAsync<JsonException>(() => this.recurringInvoices.GetByIdAsync("123"));
     }
 
+
+    [TestMethod]
+    public async Task GetAllByContactAsync_RelativeContactUri_ThrowsArgumentExceptionWithoutSending()
+    {
+        // Act
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(
+            () => this.recurringInvoices.GetAllByContactAsync(new Uri("/v2/contacts/1", UriKind.Relative)));
+
+        // Assert
+        exception.ParamName.ShouldBe("contactUri");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }

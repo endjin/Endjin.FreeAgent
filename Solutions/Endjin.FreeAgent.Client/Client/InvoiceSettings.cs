@@ -56,6 +56,7 @@ public class InvoiceSettings
     /// <see cref="InvoiceDefaultAdditionalText"/> with the current default text template.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response body deserializes to <see langword="null"/>. The result is not cached.</exception>
     /// <remarks>
     /// This method retrieves the default text that is automatically added to new invoices.
     /// This text typically includes payment terms, bank details, or other standard invoice footer information.
@@ -75,7 +76,12 @@ public class InvoiceSettings
 
         InvoiceDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<InvoiceDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
-        InvoiceDefaultAdditionalText result = new() { Text = root?.DefaultAdditionalText };
+        if (root is null)
+        {
+            throw new InvalidOperationException("Failed to deserialize invoice default additional text response.");
+        }
+
+        InvoiceDefaultAdditionalText result = new() { Text = root.DefaultAdditionalText };
 
         this.cacheGeneration.Set(cacheKey, result, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

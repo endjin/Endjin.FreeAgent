@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -215,5 +216,30 @@ public class EcMossSalesTaxRatesTests
 
         // Should call API twice for different countries
         this.messageHandler.CallCount.ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task GetAsync_UnderThaiCulture_SendsGregorianDate()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"sales_tax_rates":[]}""", Encoding.UTF8, "application/json"),
+        };
+        CultureInfo original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        // Act
+        try
+        {
+            await this.ecMossSalesTaxRates.GetAsync("FR", new DateOnly(2024, 1, 1));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/ec_moss/sales_tax_rates?country=FR&date=2024-01-01");
     }
 }

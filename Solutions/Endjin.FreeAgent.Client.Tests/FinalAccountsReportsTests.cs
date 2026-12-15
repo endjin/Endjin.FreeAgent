@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -607,5 +608,30 @@ public class FinalAccountsReportsTests
         // Assert
         result.ShouldNotBeNull();
         result.Count().ShouldBe(0);
+    }
+
+    [TestMethod]
+    public async Task GetByPeriodEndDateAsync_UnderThaiCulture_SendsGregorianDate()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"final_accounts_report":{"url":"https://api.freeagent.com/v2/x/1","period_starts_on":"2023-04-01","period_ends_on":"2024-03-31","filing_due_on":"2024-12-31","filing_status":"unfiled"}}""", Encoding.UTF8, "application/json"),
+        };
+        CultureInfo original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        // Act
+        try
+        {
+            await this.finalAccountsReports.GetByPeriodEndDateAsync(new DateOnly(2024, 3, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/final_accounts_reports/2024-03-31");
     }
 }

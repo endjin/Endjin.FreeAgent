@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -244,5 +245,30 @@ public class MileagesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenDeleteRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/mileages/888");
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UnderThaiCulture_SendsGregorianDates()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"mileages":[]}""", Encoding.UTF8, "application/json"),
+        };
+        CultureInfo original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        // Act
+        try
+        {
+            await this.mileages.GetAllAsync(fromDate: new DateOnly(2024, 1, 15), toDate: new DateOnly(2024, 2, 20));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/mileages?from_date=2024-01-15&to_date=2024-02-20");
     }
 }
