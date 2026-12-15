@@ -828,7 +828,7 @@ public class BankTransactionsTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&bank_account=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fbank_accounts%2F1&from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&bank_account=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fbank_accounts%2F1&from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z&per_page=100");
     }
 
     [TestMethod]

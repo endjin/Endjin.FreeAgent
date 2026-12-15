@@ -133,6 +133,86 @@ public class Expenses
         Uri? project = null,
         CancellationToken cancellationToken = default)
     {
+        string url = ListUrl(view, fromDate, toDate, updatedSince, project);
+
+        string cacheKey = $"expenses_{url}";
+
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Expense>? cached))
+        {
+            return cached!;
+        }
+
+        List<ExpensesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<ExpensesRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
+
+        IEnumerable<Expense> expenses = [.. pages.SelectMany(page => page.Expenses ?? [])];
+
+        this.cacheGeneration.Set(cacheKey, expenses, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
+
+        return expenses;
+    }
+
+    /// <summary>
+    /// Retrieves one page of expenses from FreeAgent with optional filters, without following pagination links.
+    /// </summary>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of expenses per page, from 1 to <see cref="ClientBase.MaximumPerPage"/>.</param>
+    /// <param name="view">Optional view filter: "recent" for recent expenses or "recurring" for recurring expenses.</param>
+    /// <param name="fromDate">Optional start date to filter expenses from this date onwards (YYYY-MM-DD).</param>
+    /// <param name="toDate">Optional end date to filter expenses up to this date (YYYY-MM-DD).</param>
+    /// <param name="updatedSince">Optional filter for expenses updated since the specified date-time (ISO 8601).</param>
+    /// <param name="project">Optional project URI to filter expenses associated with a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the page of
+    /// <see cref="Expense"/> objects, the total number of matching expenses if FreeAgent sends it, and whether
+    /// a later page exists.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more
+    /// than <see cref="ClientBase.MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="project"/> is relative or has a query string or fragment.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// This method sends exactly one request, GET /v2/expenses with the same filter parameters as
+    /// <see cref="GetAllAsync"/> plus <c>page</c> and <c>per_page</c>. The result is not cached, so every call
+    /// sends a request.
+    /// </remarks>
+    public async Task<FreeAgentPage<Expense>> GetPageAsync(
+        int page,
+        int perPage,
+        string? view = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string url = ListUrl(view, fromDate, toDate, updatedSince, project);
+
+        return await this.client.ExecutePageRequestAsync<ExpensesRoot, Expense>(
+            new Uri(this.client.ApiBaseUrl, url),
+            page,
+            perPage,
+            root => root.Expenses,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the path and query string of a request for the expenses list, shared by <see cref="GetAllAsync"/>
+    /// and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// </summary>
+    private static string ListUrl(
+        string? view,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        DateTimeOffset? updatedSince,
+        Uri? project)
+    {
         List<string> queryParams = [];
 
         if (!string.IsNullOrWhiteSpace(view))
@@ -166,24 +246,7 @@ public class Expenses
             url += "?" + string.Join("&", queryParams);
         }
 
-        string cacheKey = $"expenses_{url}";
-
-        CancellationToken generation = this.cacheGeneration.Capture();
-
-        if (this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Expense>? cached))
-        {
-            return cached!;
-        }
-
-        List<ExpensesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<ExpensesRoot>(
-            new Uri(this.client.ApiBaseUrl, url),
-            cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<Expense> expenses = [.. pages.SelectMany(page => page.Expenses ?? [])];
-
-        this.cacheGeneration.Set(cacheKey, expenses, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
-
-        return expenses;
+        return url;
     }
 
     /// <summary>

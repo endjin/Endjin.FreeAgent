@@ -514,6 +514,6 @@ public class JournalSetsTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z&per_page=100");
     }
 }

@@ -35,8 +35,8 @@ public class CultureSiteTests
         ["SelfAssessmentReturns.MarkAsUnfiledAsync"] = ((c, m) => new SelfAssessmentReturns(c, m).MarkAsUnfiledAsync("1", PeriodEnd), "/v2/users/1/self_assessment_returns/2024-03-31/mark_as_unfiled"),
         ["SelfAssessmentReturns.MarkPaymentAsPaidAsync"] = ((c, m) => new SelfAssessmentReturns(c, m).MarkPaymentAsPaidAsync("1", PeriodEnd, PaymentDate), "/v2/users/1/self_assessment_returns/2024-03-31/payments/2025-01-31/mark_as_paid"),
         ["SelfAssessmentReturns.MarkPaymentAsUnpaidAsync"] = ((c, m) => new SelfAssessmentReturns(c, m).MarkPaymentAsUnpaidAsync("1", PeriodEnd, PaymentDate), "/v2/users/1/self_assessment_returns/2024-03-31/payments/2025-01-31/mark_as_unpaid"),
-        ["PayrollProfiles.GetByUserAsync"] = ((c, m) => new PayrollProfiles(c, m).GetByUserAsync(2026, User), "/v2/payroll_profiles/2026?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1"),
-        ["RecurringInvoices.GetAllByContactAsync"] = ((c, m) => new RecurringInvoices(c, m).GetAllByContactAsync(Contact), "/v2/recurring_invoices?contact=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fcontacts%2F7"),
+        ["PayrollProfiles.GetByUserAsync"] = ((c, m) => new PayrollProfiles(c, m).GetByUserAsync(2026, User), "/v2/payroll_profiles/2026?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1&per_page=100"),
+        ["RecurringInvoices.GetAllByContactAsync"] = ((c, m) => new RecurringInvoices(c, m).GetAllByContactAsync(Contact), "/v2/recurring_invoices?contact=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fcontacts%2F7&per_page=100"),
     };
 
     /// <summary>

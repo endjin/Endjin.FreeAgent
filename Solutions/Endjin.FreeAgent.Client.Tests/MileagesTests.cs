@@ -269,6 +269,6 @@ public class MileagesTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/mileages?from_date=2024-01-15&to_date=2024-02-20");
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/mileages?from_date=2024-01-15&to_date=2024-02-20&per_page=100");
     }
 }

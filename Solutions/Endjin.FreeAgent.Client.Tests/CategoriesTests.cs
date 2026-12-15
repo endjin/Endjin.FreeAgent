@@ -589,7 +589,7 @@ public class CategoriesTests
         grouped.CostOfSalesCategories.ShouldBeEmpty();
         grouped.IncomeCategories.Select(x => x.NominalCode).ShouldBe(["001"]);
         grouped.GeneralCategories.ShouldBeEmpty();
-        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/categories?sub_accounts=true");
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/categories?sub_accounts=true&per_page=100");
     }
 
     [TestMethod]

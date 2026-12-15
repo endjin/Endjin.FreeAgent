@@ -766,7 +766,7 @@ public class BillsTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z&from_date=2025-03-06&to_date=2025-03-31");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z&from_date=2025-03-06&to_date=2025-03-31&per_page=100");
     }
 
     [TestMethod]

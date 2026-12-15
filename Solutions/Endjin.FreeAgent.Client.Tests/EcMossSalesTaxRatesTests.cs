@@ -240,6 +240,6 @@ public class EcMossSalesTaxRatesTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/ec_moss/sales_tax_rates?country=FR&date=2024-01-01");
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/ec_moss/sales_tax_rates?country=FR&date=2024-01-01&per_page=100");
     }
 }
