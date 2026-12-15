@@ -59,26 +59,6 @@ public class CultureConventionTests
     {
     };
 
-    /// <summary>
-    /// TEMPORARY: types whose culture fixes are being made in parallel work packages (5A and 5C). Integration
-    /// removes this exclusion, after which their findings must be fixed or added to <see cref="AllowList"/>.
-    /// </summary>
-    private static readonly string[] TemporarilyExcludedClientTypes =
-    [
-        // 5A
-        "Mileages", "CorporationTaxReturns", "FinalAccountsReports", "SelfAssessmentReturns",
-        "EcMossSalesTaxRates", "TrialBalances", "PayrollProfiles", "RecurringInvoices",
-
-        // 5C
-        "CacheGeneration", "ClientBase", "FreeAgentClient",
-    ];
-
-    /// <summary>
-    /// TEMPORARY: the domain assembly's culture fixes are being made in work package 5C. Integration sets
-    /// this to <see langword="false"/> (and removes it).
-    /// </summary>
-    private const bool DomainAssemblyTemporarilyExcluded = true;
-
     [TestMethod]
     public void ClientAndDomain_DoNotFormatParseOrCaseConvertWithTheCurrentCulture()
     {
@@ -121,12 +101,8 @@ public class CultureConventionTests
 
     private static IEnumerable<Type> ScannedTypes()
     {
-        IEnumerable<Type> client = typeof(FreeAgentClient).Assembly.GetTypes()
-            .Where(type => !TemporarilyExcludedClientTypes.Contains(ClientIl.OuterType(type).Name));
-
-#pragma warning disable CS0162 // Unreachable code: the exclusion is temporary.
-        IEnumerable<Type> domain = DomainAssemblyTemporarilyExcluded ? [] : typeof(Contact).Assembly.GetTypes();
-#pragma warning restore CS0162
+        IEnumerable<Type> client = typeof(FreeAgentClient).Assembly.GetTypes();
+        IEnumerable<Type> domain = typeof(Contact).Assembly.GetTypes();
 
         return client.Concat(domain);
     }

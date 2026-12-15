@@ -41,7 +41,6 @@ public class PagingConventionTests
     /// </summary>
     private static readonly Dictionary<string, string> AllowList = new(StringComparer.Ordinal)
     {
-        ["Invoices.GetTimelineAsync"] = "TEMPORARY: fixed in another shard of the paging sweep. Integration removes this entry.",
     };
 
     private static readonly MethodInfo ClientBaseGetAsync = typeof(ClientBase).GetMethod(
