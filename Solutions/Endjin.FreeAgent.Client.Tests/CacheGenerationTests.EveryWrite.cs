@@ -33,8 +33,9 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// </para>
 /// <para>
 /// Each run primes a cached read of the class (see <see cref="ReadCaseFor"/>), holds the write's response at
-/// the handler, and checks that the write does not complete while its response is held, then that the read
-/// after the write goes to the network again.
+/// the handler, and checks that the write does not complete while its response is held, that a read made
+/// while it is held still comes from the cache (the write must not expire the cache before its request
+/// completes), and that the read after the write goes to the network again.
 /// </para>
 /// </remarks>
 public partial class CacheGenerationTests
@@ -154,8 +155,18 @@ public partial class CacheGenerationTests
         }
 
         bool completedWhileHeld = sent && write.IsCompleted;
+
+        // While the response is held, the write has not completed, so the cache must still serve the read. A
+        // write that expires the cache before its request completes lets this read go to the network, where the
+        // handler holds it as part of the write.
+        int requestsWhileHeld = gate.WriteRequests;
+        Task readWhileHeld = read.ReadAsync(client, cache);
+        await Task.WhenAny(readWhileHeld, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+        bool readWhileHeldWentToTheNetwork = gate.WriteRequests != requestsWhileHeld || !readWhileHeld.IsCompleted;
+
         gate.Release();
         Exception? failure = await Catch(write).ConfigureAwait(false);
+        await Catch(readWhileHeld).ConfigureAwait(false);
         gate.Writing = false;
 
         int readsBefore = gate.Reads;
@@ -164,6 +175,7 @@ public partial class CacheGenerationTests
         // Assert
         sent.ShouldBeTrue($"{signature} sent no write request: {failure?.GetType().Name} {failure?.Message}");
         completedWhileHeld.ShouldBeFalse($"{signature} completed before the response to its request arrived.");
+        readWhileHeldWentToTheNetwork.ShouldBeFalse($"{signature} expired the cache before its request completed.");
         gate.Reads.ShouldBe(readsBefore + 1, $"After {signature} ({outcome}), the read came from the cache.");
         if (outcome != WriteOutcome.Succeeds)
         {
@@ -323,12 +335,15 @@ public partial class CacheGenerationTests
         private readonly TaskCompletionSource writeReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int reads;
+        private int writeRequests;
 
         public string ReadBody { get; set; } = "{}";
 
         public WriteOutcome Outcome { get; init; }
 
         public int Reads => Volatile.Read(ref this.reads);
+
+        public int WriteRequests => Volatile.Read(ref this.writeRequests);
 
         public Task WriteReceived => this.writeReceived.Task;
 
@@ -344,6 +359,7 @@ public partial class CacheGenerationTests
                 return Json(this.ReadBody);
             }
 
+            Interlocked.Increment(ref this.writeRequests);
             this.writeReceived.TrySetResult();
             await this.release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
 
