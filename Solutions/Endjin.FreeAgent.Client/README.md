@@ -167,7 +167,7 @@ A get-by-id whose response has no record throws, and the result is not cached, s
 
 `CisBands`, `EstimateItems`, `EstimateSettings` and `PayrollProfiles` are available as properties of `FreeAgentClient`.
 
-A custom `IAuthenticationProvider` must not call the `FreeAgentClient` it provides tokens for; such a call throws `InvalidOperationException`.
+A custom `IAuthenticationProvider` may call the `FreeAgentClient` it provides tokens for, for example from a callback that runs when it refreshes a token, provided the token request that the call makes returns without calling the client again. The call throws `InvalidOperationException`, instead of waiting for ever, in three cases: it is made while the client is initializing, because the client holds its initialization lock while it waits for the provider; it gets a 401 while the call that the provider is serving is refreshing the token after a 401, because the client holds its token-refresh lock; or the token request that it makes calls the client again, which would never end. Work that the provider starts, and that calls the client after the provider has returned, is not affected.
 
 ### Error Handling
 

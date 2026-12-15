@@ -4,6 +4,8 @@
 
 using System.Net;
 
+using Endjin.FreeAgent.Domain;
+
 using Microsoft.Extensions.Logging;
 
 namespace Endjin.FreeAgent.Client.Tests;
@@ -94,9 +96,157 @@ public class AuthenticationProviderReentryTests
         this.handler.Response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
 
         // Act & Assert: without the check, the inner call's own 401 waits for the refresh lock the outer call holds.
-        await Should.ThrowAsync<InvalidOperationException>(client.Contacts.GetByIdAsync("1").WaitAsync(Timeout)).ConfigureAwait(false);
-        this.handler.CallCount.ShouldBe(1);
+        // The inner call is allowed to send its request; it fails when it needs the lock.
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            client.Contacts.GetByIdAsync("1").WaitAsync(Timeout)).ConfigureAwait(false);
+        exception.Message.ShouldContain("token-refresh");
+        this.handler.CallCount.ShouldBe(2);
     }
+
+    [TestMethod]
+    public async Task ResourceCall_ProviderCallsItsOwnClientAfterInitialization_ThrowsInvalidOperationException()
+    {
+        // Arrange: the first token initializes the client; every later token request calls the client, so
+        // without the check each call would make another, for ever.
+        int calls = 0;
+        FreeAgentClient client = null!;
+        client = this.CreateClient(new DelegateProvider(async (_, _) =>
+        {
+            if (Interlocked.Increment(ref calls) > 1)
+            {
+                await client.Contacts.GetByIdAsync("2").ConfigureAwait(false);
+            }
+
+            return "token";
+        }));
+        await client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+
+        // Act & Assert
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            client.Contacts.GetByIdAsync("1").WaitAsync(Timeout)).ConfigureAwait(false);
+        exception.Message.ShouldContain("again");
+        this.handler.CallCount.ShouldBe(0);
+    }
+
+    [TestMethod]
+    public async Task ResourceCall_ProviderCallsTheClientOnceWhileRefreshingAfter401_Succeeds()
+    {
+        // Arrange: a provider like OAuth2Service with an OnRefreshTokenRotated callback that calls the client.
+        // The token request that the callback's call makes returns the current token without calling back, so
+        // nothing recurses, and the inner request does not need the refresh lock the outer call holds.
+        bool inCallback = false;
+        string current = "token";
+        FreeAgentClient client = null!;
+        client = this.CreateClient(new DelegateProvider(async (forceRefresh, _) =>
+        {
+            if (!forceRefresh || inCallback)
+            {
+                return current;
+            }
+
+            current = "refreshed";
+            inCallback = true;
+            try
+            {
+                await client.Contacts.GetByIdAsync("2").ConfigureAwait(false);
+            }
+            finally
+            {
+                inCallback = false;
+            }
+
+            return current;
+        }));
+        this.handler.SetupResponseSequence("/contacts/1", new HttpResponseMessage(HttpStatusCode.Unauthorized), ContactResponse("1"));
+        this.handler.SetupResponse("/contacts/2", ContactResponse("2"));
+
+        // Act
+        Contact contact = await client.Contacts.GetByIdAsync("1").WaitAsync(Timeout).ConfigureAwait(false);
+
+        // Assert
+        contact.Url.ShouldBe(new Uri("https://api.freeagent.com/v2/contacts/1"));
+        this.handler.ReceivedRequests.Select(r => r.RequestUri!.AbsolutePath + " " + r.Headers.Authorization!.Parameter)
+            .ShouldBe(["/v2/contacts/1 token", "/v2/contacts/2 refreshed", "/v2/contacts/1 refreshed"]);
+    }
+
+    [TestMethod]
+    public async Task ResourceCall_WorkTheProviderStartedRunsAfterItReturns_Succeeds()
+    {
+        // Arrange: the provider starts work that calls the client only after the provider has returned. The work
+        // inherits the provider's ExecutionContext, but it is not inside the provider call.
+        FreeAgentClient client = null!;
+        Task? background = null;
+        TaskCompletionSource providerReturned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        client = this.CreateClient(new DelegateProvider((_, _) =>
+        {
+            background ??= Task.Run(async () =>
+            {
+                await providerReturned.Task.ConfigureAwait(false);
+                await client.Contacts.GetByIdAsync("2").ConfigureAwait(false);
+            });
+            return Task.FromResult("token");
+        }));
+        this.handler.Response = ContactResponse("1");
+        await client.Contacts.GetByIdAsync("1").WaitAsync(Timeout).ConfigureAwait(false);
+
+        // Act
+        providerReturned.SetResult();
+
+        // Assert
+        await background!.WaitAsync(Timeout).ConfigureAwait(false);
+        this.handler.CallCount.ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task ResourceCall_UnderAnExecutionContextTheProviderCaptured_Succeeds()
+    {
+        // Arrange
+        ExecutionContext? captured = null;
+        FreeAgentClient client = this.CreateClient(new DelegateProvider((_, _) =>
+        {
+            captured ??= ExecutionContext.Capture();
+            return Task.FromResult("token");
+        }));
+        this.handler.Response = ContactResponse("1");
+        await client.Contacts.GetByIdAsync("1").WaitAsync(Timeout).ConfigureAwait(false);
+
+        // Act
+        Task<Contact>? later = null;
+        ExecutionContext.Run(captured!, _ => later = client.Contacts.GetByIdAsync("2"), null);
+        await later!.WaitAsync(Timeout).ConfigureAwait(false);
+
+        // Assert
+        this.handler.CallCount.ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task ResourceCall_ProviderCallsADifferentClient_Succeeds()
+    {
+        // Arrange
+        FreeAgentClient otherClient = this.CreateClient(new DelegateProvider((_, _) => Task.FromResult("other")));
+        FreeAgentClient client = this.CreateClient(new DelegateProvider(async (_, _) =>
+        {
+            await otherClient.Contacts.GetByIdAsync("2").ConfigureAwait(false);
+            return "token";
+        }));
+        this.handler.Response = ContactResponse("1");
+        await client.InitializeAndAuthorizeAsync().ConfigureAwait(false);
+
+        // Act
+        await client.Contacts.GetByIdAsync("1").WaitAsync(Timeout).ConfigureAwait(false);
+
+        // Assert: the other client sent its own request, with its own token, before this one.
+        this.handler.ReceivedRequests[0].Headers.Authorization!.Parameter.ShouldBe("other");
+        this.handler.LastRequest!.Headers.Authorization!.Parameter.ShouldBe("token");
+    }
+
+    private static HttpResponseMessage ContactResponse(string id) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent($$$"""{"contact":{"url":"https://api.freeagent.com/v2/contacts/{{{id}}}"}}""", System.Text.Encoding.UTF8, "application/json"),
+    };
+
+    private FreeAgentClient CreateClient(IAuthenticationProvider provider) =>
+        new(provider, this.cache, this.httpClientFactory, Substitute.For<ILoggerFactory>());
 
     [TestMethod]
     public async Task InitializeAndAuthorizeAsync_ProviderCallsADifferentClient_Succeeds()
@@ -141,5 +291,11 @@ public class AuthenticationProviderReentryTests
 
         // Assert
         this.handler.CallCount.ShouldBe(2);
+    }
+
+    private sealed class DelegateProvider(Func<bool, CancellationToken, Task<string>> getToken) : IAuthenticationProvider
+    {
+        public Task<string> GetAccessTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default) =>
+            getToken(forceRefresh, cancellationToken);
     }
 }

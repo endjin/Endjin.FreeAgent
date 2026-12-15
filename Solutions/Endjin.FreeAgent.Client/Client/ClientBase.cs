@@ -53,13 +53,19 @@ public abstract class ClientBase
     // Serializes InitializeAndAuthorizeAsync, so that concurrent first calls run one initialization.
     private readonly SemaphoreSlim initializationLock = new(1, 1);
 
-    // True in the async flow in which this client is awaiting its IAuthenticationProvider. A provider that
-    // calls back into the client would otherwise wait for a lock its own caller holds, and never finish.
-    private readonly AsyncLocal<bool> inAuthenticationProvider = new();
+    // The innermost call to the IAuthenticationProvider that this client is awaiting in the current async flow.
+    // Each scope is ended when its provider call returns, so work that the provider started, and that runs after
+    // it has returned, sees an ended scope and is not treated as a call from inside the provider.
+    private readonly AsyncLocal<ProviderCallScope?> providerCallScope = new();
 
-    private const string ProviderReentryMessage =
-        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token. The client waits for "
-        + "the provider while it holds its initialization or token-refresh lock, so the call would never complete. "
+    private const string ProviderDeadlockMessage =
+        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token, and the call needs the "
+        + "{0} lock that the client holds while it waits for the provider, so the call would never complete. "
+        + "Get the token without calling this client.";
+
+    private const string ProviderRecursionMessage =
+        "The IAuthenticationProvider called back into the FreeAgentClient that asked it for a token, and the token "
+        + "request that this call made called back into the client again, so the calls would never end. "
         + "Get the token without calling this client.";
 
     /// <summary>
@@ -183,6 +189,8 @@ public abstract class ClientBase
             return;
         }
 
+        this.ThrowIfLockHeldByEnclosingProviderCall(HeldLocks.Initialization);
+
         // The compiler checks [MemberNotNull] at each await, where the caller receives an incomplete task.
         // HttpClient is set before that task completes successfully, which is all a caller that awaits it
         // can observe. Assigning it earlier would mean creating a client before the single initialization
@@ -211,7 +219,7 @@ public abstract class ClientBase
             }
 
 #pragma warning disable CS8774 // Member must have a non-null value when exiting. See above.
-            string accessToken = await this.GetAccessTokenAsync(this.AuthenticationProvider, false, cancellationToken).ConfigureAwait(false);
+            string accessToken = await this.GetAccessTokenAsync(this.AuthenticationProvider, false, HeldLocks.Initialization, cancellationToken).ConfigureAwait(false);
 #pragma warning restore CS8774
 
             // Create and configure the client only once the token has arrived, so that a failed or
@@ -407,7 +415,7 @@ public abstract class ClientBase
             {
                 await strategy.WaitForPendingDelayAsync(cancellationToken).ConfigureAwait(false);
 
-                string accessToken = await this.GetAccessTokenAsync(authenticationProvider, false, cancellationToken).ConfigureAwait(false);
+                string accessToken = await this.GetAccessTokenAsync(authenticationProvider, false, HeldLocks.None, cancellationToken).ConfigureAwait(false);
                 HttpResponseMessage response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
@@ -644,16 +652,18 @@ public abstract class ClientBase
         string rejectedToken,
         CancellationToken cancellationToken)
     {
+        this.ThrowIfLockHeldByEnclosingProviderCall(HeldLocks.TokenRefresh);
+
         await this.tokenRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string currentToken = await this.GetAccessTokenAsync(authenticationProvider, false, cancellationToken).ConfigureAwait(false);
+            string currentToken = await this.GetAccessTokenAsync(authenticationProvider, false, HeldLocks.TokenRefresh, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(currentToken, rejectedToken, StringComparison.Ordinal))
             {
                 return currentToken;
             }
 
-            return await this.GetAccessTokenAsync(authenticationProvider, forceRefresh: true, cancellationToken).ConfigureAwait(false);
+            return await this.GetAccessTokenAsync(authenticationProvider, forceRefresh: true, HeldLocks.TokenRefresh, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -662,33 +672,67 @@ public abstract class ClientBase
     }
 
     /// <summary>
-    /// Gets a token from the authentication provider, marking the async flow so that a provider that calls
-    /// back into this client fails instead of waiting for ever.
+    /// Gets a token from the authentication provider, inside a scope that lets this client recognise a call
+    /// that the provider makes back into it.
     /// </summary>
     /// <param name="authenticationProvider">The authentication provider.</param>
     /// <param name="forceRefresh">Whether to force a token refresh.</param>
+    /// <param name="heldLocks">The locks this client holds while it waits for the provider.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The access token.</returns>
     private async Task<string> GetAccessTokenAsync(
         IAuthenticationProvider authenticationProvider,
         bool forceRefresh,
+        HeldLocks heldLocks,
         CancellationToken cancellationToken)
     {
-        // An async method restores its caller's ExecutionContext when it returns, so this value is seen
-        // only by the provider and whatever it calls.
-        this.inAuthenticationProvider.Value = true;
-        return await authenticationProvider.GetAccessTokenAsync(forceRefresh, cancellationToken).ConfigureAwait(false);
+        // An async method restores its caller's ExecutionContext when it returns, so the scope is seen only by
+        // the provider and whatever it calls. Ending the scope covers what the provider leaves behind: work
+        // it started, or an ExecutionContext it captured, that runs after it has returned.
+        ProviderCallScope scope = new(this.providerCallScope.Value, heldLocks);
+        this.providerCallScope.Value = scope;
+        try
+        {
+            return await authenticationProvider.GetAccessTokenAsync(forceRefresh, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            scope.End();
+        }
     }
 
     /// <summary>
-    /// Throws if this client is being called from inside its own authentication provider.
+    /// Throws if this client is being called from inside a token request that was itself made from inside one
+    /// of this client's token requests.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The call comes from this client's authentication provider.</exception>
+    /// <remarks>
+    /// One level of re-entry is allowed: a provider may call the client, for example from a refresh-token
+    /// rotation callback, provided the token request that call makes returns without calling the client again.
+    /// A provider that always calls the client would otherwise recurse for ever.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The call would recurse without end.</exception>
     private void ThrowIfCalledFromAuthenticationProvider()
     {
-        if (this.inAuthenticationProvider.Value)
+        if (ProviderCallScope.ActiveDepth(this.providerCallScope.Value) >= 2)
         {
-            throw new InvalidOperationException(ProviderReentryMessage);
+            throw new InvalidOperationException(ProviderRecursionMessage);
+        }
+    }
+
+    /// <summary>
+    /// Throws if a provider call that this client is awaiting in the current async flow was made while the
+    /// client held a lock that the current call now needs.
+    /// </summary>
+    /// <param name="lockNeeded">The lock that the current call is about to wait for.</param>
+    /// <exception cref="InvalidOperationException">Waiting for the lock would never complete.</exception>
+    private void ThrowIfLockHeldByEnclosingProviderCall(HeldLocks lockNeeded)
+    {
+        if ((ProviderCallScope.ActiveLocks(this.providerCallScope.Value) & lockNeeded) != 0)
+        {
+            throw new InvalidOperationException(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                ProviderDeadlockMessage,
+                lockNeeded == HeldLocks.Initialization ? "initialization" : "token-refresh"));
         }
     }
 
@@ -1000,5 +1044,71 @@ public abstract class ClientBase
                 throw new OperationCanceledException(RetryCancelledMessage, this.lastFailure, cancellationToken);
             }
         }
+    }
+
+    /// <summary>
+    /// The locks that this client can hold while it waits for its authentication provider.
+    /// </summary>
+    [Flags]
+    private enum HeldLocks
+    {
+        None = 0,
+        Initialization = 1,
+        TokenRefresh = 2,
+    }
+
+    /// <summary>
+    /// One call to the authentication provider that this client is awaiting.
+    /// </summary>
+    /// <param name="outer">The provider call inside which this one was made, if any.</param>
+    /// <param name="heldLocks">The locks the client holds while it waits for this call.</param>
+    private sealed class ProviderCallScope(ProviderCallScope? outer, HeldLocks heldLocks)
+    {
+        private readonly ProviderCallScope? outer = outer;
+        private readonly HeldLocks heldLocks = heldLocks;
+        private volatile bool active = true;
+
+        /// <summary>
+        /// Gets the number of provider calls in the chain that have not yet returned.
+        /// </summary>
+        /// <param name="scope">The innermost scope, or <see langword="null"/>.</param>
+        /// <returns>The number of active scopes.</returns>
+        public static int ActiveDepth(ProviderCallScope? scope)
+        {
+            int depth = 0;
+            for (; scope is not null; scope = scope.outer)
+            {
+                if (scope.active)
+                {
+                    depth++;
+                }
+            }
+
+            return depth;
+        }
+
+        /// <summary>
+        /// Gets the locks held for provider calls in the chain that have not yet returned.
+        /// </summary>
+        /// <param name="scope">The innermost scope, or <see langword="null"/>.</param>
+        /// <returns>The locks held.</returns>
+        public static HeldLocks ActiveLocks(ProviderCallScope? scope)
+        {
+            HeldLocks locks = HeldLocks.None;
+            for (; scope is not null; scope = scope.outer)
+            {
+                if (scope.active)
+                {
+                    locks |= scope.heldLocks;
+                }
+            }
+
+            return locks;
+        }
+
+        /// <summary>
+        /// Marks the provider call as returned.
+        /// </summary>
+        public void End() => this.active = false;
     }
 }
