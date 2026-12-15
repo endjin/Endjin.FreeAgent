@@ -414,10 +414,14 @@ public record CreditNote
     /// update made from a record read without its items does not send an empty array. To remove an item, send
     /// it with <see cref="CreditNoteItem.Destroy"/> set to <c>1</c> (<c>_destroy</c>); an empty array is not a
     /// way to remove items.
+    /// <para>
+    /// Never <see langword="null"/>: a response in which <c>credit_note_items</c> is missing or <c>null</c> is read as
+    /// an empty list, and setting the property to <see langword="null"/> sets it to an empty list.
+    /// </para>
     /// </remarks>
     [JsonPropertyName("credit_note_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<CreditNoteItem>? CreditNoteItems { get; init; }
+    public List<CreditNoteItem> CreditNoteItems { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the date and time when this credit note was created.

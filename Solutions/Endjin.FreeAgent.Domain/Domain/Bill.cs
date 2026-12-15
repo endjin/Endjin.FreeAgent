@@ -432,6 +432,10 @@ public record Bill
     /// update made from a record read without its items does not send an empty array. To remove an item, send
     /// it with <see cref="BillItem.Destroy"/> set to <c>1</c> (<c>_destroy</c>); an empty array is not a
     /// way to remove items.
+    /// <para>
+    /// Never default: a response in which <c>bill_items</c> is missing, or <c>null</c> when read through the client,
+    /// is read as an empty array.
+    /// </para>
     /// </remarks>
     [JsonPropertyName("bill_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

@@ -4,6 +4,8 @@
 
 using System.Collections;
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 using Endjin.FreeAgent.Domain;
@@ -24,6 +26,13 @@ namespace Endjin.FreeAgent.Client;
 /// <para>
 /// The modifier applies only to the properties in <see cref="Properties"/>. A collection with at least one
 /// item is written as before, and <see langword="null"/> is left out as before.
+/// </para>
+/// <para>
+/// <see cref="ReadNullAsEmpty"/> makes a JSON <c>null</c> for an <see cref="ImmutableArray{T}"/> item collection
+/// read as an empty array. Without it, <c>"bill_items": null</c> or <c>"estimate_items": null</c> throws
+/// <see cref="JsonException"/>, because an <see cref="ImmutableArray{T}"/> is a value type. The
+/// <see cref="List{T}"/> and <see cref="ImmutableList{T}"/> item collections turn <see langword="null"/> into an
+/// empty collection in their own setters.
 /// </para>
 /// </remarks>
 internal static class EmptyItemCollections
@@ -64,6 +73,32 @@ internal static class EmptyItemCollections
     }
 
     /// <summary>
+    /// Sets <see cref="JsonPropertyInfo.CustomConverter"/> on each <see cref="ImmutableArray{T}"/> property in
+    /// <see cref="Properties"/> so that a JSON <c>null</c> is read as an empty array.
+    /// </summary>
+    /// <param name="typeInfo">The contract to modify.</param>
+    internal static void ReadNullAsEmpty(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Kind != JsonTypeInfoKind.Object)
+        {
+            return;
+        }
+
+        foreach (JsonPropertyInfo property in typeInfo.Properties)
+        {
+            if (Properties.Contains((typeInfo.Type, property.Name)))
+            {
+                property.CustomConverter = property.PropertyType switch
+                {
+                    Type t when t == typeof(ImmutableArray<BillItem>) => new NullAsEmptyArrayConverter<BillItem>(),
+                    Type t when t == typeof(ImmutableArray<EstimateItem>) => new NullAsEmptyArrayConverter<EstimateItem>(),
+                    _ => property.CustomConverter,
+                };
+            }
+        }
+    }
+
+    /// <summary>
     /// Gets whether a collection value has at least one item.
     /// </summary>
     /// <param name="value">The property value.</param>
@@ -75,4 +110,23 @@ internal static class EmptyItemCollections
         ICollection items => items.Count > 0,
         _ => false,
     };
+
+    /// <summary>
+    /// Reads a JSON <c>null</c> as an empty <see cref="ImmutableArray{T}"/>, and anything else as the contract
+    /// for <see cref="ImmutableArray{T}"/> in the options does.
+    /// </summary>
+    /// <typeparam name="T">The item type.</typeparam>
+    private sealed class NullAsEmptyArrayConverter<T> : JsonConverter<ImmutableArray<T>>
+    {
+        public override bool HandleNull => true;
+
+        public override ImmutableArray<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Null ? [] : JsonSerializer.Deserialize(ref reader, Contract(options));
+
+        public override void Write(Utf8JsonWriter writer, ImmutableArray<T> value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, Contract(options));
+
+        private static JsonTypeInfo<ImmutableArray<T>> Contract(JsonSerializerOptions options) =>
+            (JsonTypeInfo<ImmutableArray<T>>)options.GetTypeInfo(typeof(ImmutableArray<T>));
+    }
 }

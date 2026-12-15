@@ -126,7 +126,7 @@ public static class SharedJsonOptions
             AllowTrailingCommas = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
             NumberHandling = JsonNumberHandling.AllowReadingFromString,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { EmptyItemCollections.Omit } },
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { EmptyItemCollections.Omit, EmptyItemCollections.ReadNullAsEmpty } },
         };
 
         return options;
@@ -152,7 +152,7 @@ public static class SharedJsonOptions
             AllowTrailingCommas = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
             NumberHandling = JsonNumberHandling.AllowReadingFromString,
-            TypeInfoResolver = s_sourceGenContext.WithAddedModifier(EmptyItemCollections.Omit),
+            TypeInfoResolver = s_sourceGenContext.WithAddedModifier(EmptyItemCollections.Omit).WithAddedModifier(EmptyItemCollections.ReadNullAsEmpty),
         };
 
         return options;
