@@ -134,12 +134,18 @@ public abstract class ClientBase
     /// </summary>
     internal IAuthenticationProvider? AuthenticationProvider { get; set; }
 
+    private volatile bool isInitialized;
+
     /// <summary>
     /// Gets or sets a value indicating whether the client has been initialized with HTTP clients and OAuth2 services.
     /// </summary>
     /// <value><c>true</c> if the client is initialized and ready to make API calls; otherwise, <c>false</c>.</value>
     [MemberNotNullWhen(true, nameof(HttpClient))]
-    public bool IsInitialized { get; set; }
+    public bool IsInitialized
+    {
+        get => this.isInitialized;
+        set => this.isInitialized = value;
+    }
 
     /// <summary>
     /// Sets the HTTP client factory for creating managed HTTP client instances.

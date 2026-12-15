@@ -175,8 +175,6 @@ public class Categories
     /// This method calls POST /v2/categories to create a new category.
     /// Supported category groups include: "income", "cost_of_sales", "admin_expenses", "current_assets", "liabilities", and "equities".
     /// </para>
-    /// <para>
-    /// </para>
     /// </remarks>
     public async Task<Category> CreateAsync(CategoryCreateRequest request, CancellationToken cancellationToken = default)
     {
@@ -208,8 +206,6 @@ public class Categories
     /// <para>
     /// This method calls PUT /v2/categories/:nominal_code to update an existing category.
     /// Only empty categories (categories with no associated transactions) can be modified.
-    /// </para>
-    /// <para>
     /// </para>
     /// </remarks>
     public async Task<Category> UpdateAsync(string nominalCode, CategoryUpdateRequest request, CancellationToken cancellationToken = default)
@@ -244,8 +240,6 @@ public class Categories
     /// <para>
     /// This method calls DELETE /v2/categories/:nominal_code to delete a category.
     /// Only user-created, empty categories (categories with no associated transactions) can be deleted.
-    /// </para>
-    /// <para>
     /// </para>
     /// </remarks>
     public async Task<Category> DeleteAsync(string nominalCode, CancellationToken cancellationToken = default)
