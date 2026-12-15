@@ -27,14 +27,15 @@ internal static class LinkHeaderParser
     /// </summary>
     /// <param name="value">The header value.</param>
     /// <returns>
-    /// Each link's URI reference, as written, and its <c>rel</c> parameter's value, or <see langword="null"/>
-    /// if it has none. Only the first <c>rel</c> parameter of a link is used, as RFC 8288 requires.
+    /// Each link's URI reference, as written; its <c>rel</c> parameter's value, or <see langword="null"/>
+    /// if it has none; and its <c>anchor</c> parameter's value, or <see langword="null"/> if it has none. Only
+    /// the first <c>rel</c> parameter of a link is used, as RFC 8288 requires, and likewise the first <c>anchor</c>.
     /// </returns>
-    public static IEnumerable<(string Target, string? Rel)> Parse(string value)
+    public static IEnumerable<(string Target, string? Rel, string? Anchor)> Parse(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        List<(string, string?)> links = [];
+        List<(string, string?, string?)> links = [];
         int position = 0;
 
         while (position < value.Length)
@@ -61,11 +62,12 @@ internal static class LinkHeaderParser
             position = close + 1;
 
             string? rel = null;
-            bool valid = ReadParameters(value, ref position, ref rel);
+            string? anchor = null;
+            bool valid = ReadParameters(value, ref position, ref rel, ref anchor);
 
             if (valid && target.Length > 0)
             {
-                links.Add((target, rel));
+                links.Add((target, rel, anchor));
             }
             else
             {
@@ -76,7 +78,7 @@ internal static class LinkHeaderParser
         return links;
     }
 
-    private static bool ReadParameters(string value, ref int position, ref string? rel)
+    private static bool ReadParameters(string value, ref int position, ref string? rel, ref string? anchor)
     {
         while (true)
         {
@@ -118,6 +120,10 @@ internal static class LinkHeaderParser
             if (rel is null && parameterValue is not null && string.Equals(name, "rel", StringComparison.OrdinalIgnoreCase))
             {
                 rel = parameterValue;
+            }
+            else if (anchor is null && parameterValue is not null && string.Equals(name, "anchor", StringComparison.OrdinalIgnoreCase))
+            {
+                anchor = parameterValue;
             }
         }
     }

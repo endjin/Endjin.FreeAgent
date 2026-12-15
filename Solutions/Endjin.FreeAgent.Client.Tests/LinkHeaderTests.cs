@@ -139,6 +139,52 @@ public class LinkHeaderTests
     }
 
     [TestMethod]
+    [DataRow("/v2/contacts")]
+    [DataRow("https://api.freeagent.com/v2/contacts?page=1")]
+    [DataRow("?page=2")]
+    public void ExtractLinksFromHeader_AnchorNamesAnotherContext_IsLeftOut(string anchor)
+    {
+        // Arrange: on a users page, a link about the contacts list (or another users page) says nothing about
+        // this page. RFC 8288 requires the whole link to be ignored when its anchor cannot be applied.
+        HttpResponseHeaders headers = Headers(
+            $"<?page=2>; anchor=\"{anchor}\"; rel=\"next\", <https://api.freeagent.com/v2/users?page=5>; rel=\"last\"");
+
+        // Act
+        List<Link> links = [.. ClientBase.ExtractLinksFromHeader(headers, RequestUri)];
+
+        // Assert
+        links.Select(Describe).ShouldBe(["last https://api.freeagent.com/v2/users?page=5"]);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("https://api.freeagent.com/v2/users?page=1")]
+    [DataRow("?page=1")]
+    [DataRow("#top")]
+    public void ExtractLinksFromHeader_AnchorIsTheRequestedPage_IsRead(string anchor)
+    {
+        // Arrange: an empty anchor, or one that resolves to the page requested, is the default context.
+        HttpResponseHeaders headers = Headers($"<?page=2>; rel=\"next\"; anchor=\"{anchor}\"");
+
+        // Act
+        List<Link> links = [.. ClientBase.ExtractLinksFromHeader(headers, RequestUri)];
+
+        // Assert
+        links.Select(Describe).ShouldBe(["next https://api.freeagent.com/v2/users?page=2"]);
+    }
+
+    [TestMethod]
+    public void ExtractLinksFromHeader_AnchorWithoutABaseUri_IsLeftOut()
+    {
+        // Arrange: with no request URI, the context of a link with a non-empty anchor cannot be known.
+        HttpResponseHeaders headers = Headers(
+            "<https://api.freeagent.com/v2/contacts?page=2>; anchor=\"https://api.freeagent.com/v2/contacts\"; rel=\"next\"");
+
+        // Act and assert
+        ClientBase.ExtractLinksFromHeader(headers).ShouldBeEmpty();
+    }
+
+    [TestMethod]
     public void ExtractLinksFromHeader_NoLinkHeader_ReturnsNothing()
     {
         ClientBase.ExtractLinksFromHeader(Headers(), RequestUri).ShouldBeEmpty();

@@ -76,6 +76,20 @@ public class PageLimitTests
     }
 
     [TestMethod]
+    public async Task ExecuteRequestAndFollowLinksAsync_NextLinkAnchoredToAnotherList_IsNotFollowed()
+    {
+        // Arrange: the only next link describes the contacts list, not the users page that was requested.
+        this.handler.NextLink = page => "<?page=2>; anchor=\"/v2/contacts\"; rel=\"next\"";
+
+        // Act
+        List<UsersRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri("https://api.freeagent.com/v2/users?page=1")).ConfigureAwait(false);
+
+        // Assert
+        pages.Count.ShouldBe(1);
+        this.handler.Requests.ShouldBe(1);
+    }
+
+    [TestMethod]
     public async Task ExecuteRequestAndFollowLinksAsync_FirstUriHasAFragmentAndTheNextLinkDoesNot_Throws()
     {
         // Arrange

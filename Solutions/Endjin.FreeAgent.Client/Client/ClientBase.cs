@@ -1064,6 +1064,12 @@ public abstract class ClientBase
     /// not <c>http</c> or <c>https</c>, is left out.
     /// </para>
     /// <para>
+    /// A link with an <c>anchor</c> parameter describes the resource that the anchor names, not the requested
+    /// page. It is left out unless the anchor is empty or resolves against <paramref name="baseUri"/> to the
+    /// requested page, ignoring any fragment. With no <paramref name="baseUri"/>, a link with a non-empty
+    /// anchor is left out.
+    /// </para>
+    /// <para>
     /// This method does not check where a link points. The request pipeline refuses to send a request to
     /// any origin other than the API's.
     /// </para>
@@ -1090,9 +1096,9 @@ public abstract class ClientBase
 
         foreach (string value in values)
         {
-            foreach ((string target, string? rel) in LinkHeaderParser.Parse(value))
+            foreach ((string target, string? rel, string? anchor) in LinkHeaderParser.Parse(value))
             {
-                if (rel is null || !TryResolve(target, baseUri, out Uri? linkUri))
+                if (rel is null || !IsAboutTheRequestedPage(anchor, baseUri) || !TryResolve(target, baseUri, out Uri? linkUri))
                 {
                     continue;
                 }
@@ -1105,6 +1111,32 @@ public abstract class ClientBase
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Gets whether a link describes the page that was requested, judged by its <c>anchor</c> parameter.
+    /// </summary>
+    /// <param name="anchor">The link's <c>anchor</c> parameter, or <see langword="null"/> if it has none.</param>
+    /// <param name="baseUri">The URI of the request the response answers, or <see langword="null"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> if the link has no anchor, an empty one, or one that resolves against
+    /// <paramref name="baseUri"/> to the same page, ignoring any fragment; otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    /// A link's context is the requested page unless its <c>anchor</c> names another. RFC 8288 requires a
+    /// link whose anchor cannot be applied to be ignored as a whole, so a <c>next</c> link about another list,
+    /// or another page of this one, is never followed as the next page of this one.
+    /// </remarks>
+    private static bool IsAboutTheRequestedPage(string? anchor, Uri? baseUri)
+    {
+        if (string.IsNullOrEmpty(anchor))
+        {
+            return true;
+        }
+
+        return baseUri is { IsAbsoluteUri: true }
+            && Uri.TryCreate(baseUri, anchor, out Uri? context)
+            && string.Equals(PageKey(context), PageKey(baseUri), StringComparison.Ordinal);
     }
 
     private static bool TryResolve(string target, Uri? baseUri, [NotNullWhen(true)] out Uri? uri)
