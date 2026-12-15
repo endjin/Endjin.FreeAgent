@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
+using Corvus.Retry;
 using Corvus.Retry.Policies;
 using Corvus.Retry.Strategies;
 
@@ -474,6 +475,74 @@ public class ClientBaseRetryTests
     }
 
     [TestMethod]
+    public async Task GetAsync_TimeoutThenCancelledBeforeTheRetryDecision_ThrowsOperationCanceledWithTheTimeout()
+    {
+        // Arrange: the request times out, which HttpClient reports as a TaskCanceledException wrapping a
+        // TimeoutException, and which is retried for a GET. The strategy cancels the caller's token when it
+        // is asked to prepare the retry, which Corvus.Retry does before it checks the token, so only the
+        // cancellation stops a retry of the timeout.
+        using CancellationTokenSource cts = new();
+        this.freeAgentClient.RetryStrategyFactory = () => new CancelOnPrepareStrategy(new Count(3), cts);
+        this.messageHandler.OnRequest = _ => throw HttpClientTimeout();
+        this.messageHandler.Response = UsersResponse("Never reached");
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert: the cancellation is reported, with the timeout it stopped the retry of.
+        exception.Message.ShouldStartWith("The request was cancelled before a retry");
+        exception.CancellationToken.ShouldBe(cts.Token);
+        TaskCanceledException timeout = exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+        timeout.InnerException.ShouldBeOfType<TimeoutException>();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_TimeoutThenCancelledDuringTheRetryDelay_ThrowsOperationCanceledWithTheTimeout()
+    {
+        // Arrange: a 503 is retried, then the retry times out and is retried in turn. The token is cancelled
+        // once the second retry has been decided, so the cancellation lands during its wait. The failure the
+        // wait was for is the timeout, not the earlier 503.
+        using CancellationTokenSource cts = new();
+        int retries = 0;
+        this.freeAgentClient.RetryStrategyFactory = () =>
+        {
+            Count strategy = new(5);
+            strategy.Retrying += (_, _) =>
+            {
+                if (++retries == 2)
+                {
+                    cts.Cancel();
+                }
+            };
+            return strategy;
+        };
+        int calls = 0;
+        this.messageHandler.OnRequest = _ =>
+        {
+            if (++calls == 2)
+            {
+                throw HttpClientTimeout();
+            }
+        };
+        this.messageHandler.SetupResponseSequence(
+            UsersPath,
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            UsersResponse("Never reached"));
+
+        // Act
+        OperationCanceledException exception = await CatchCancellationAsync(
+            () => this.freeAgentClient.GetAsync(this.UsersUri, cts.Token));
+
+        // Assert
+        exception.CancellationToken.ShouldBe(cts.Token);
+        TaskCanceledException timeout = exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+        timeout.InnerException.ShouldBeOfType<TimeoutException>();
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
     public async Task TransientFailure_IsRetriedUntilTheRequestSucceeds()
     {
         // Arrange
@@ -605,6 +674,37 @@ public class ClientBaseRetryTests
 
         throw new ShouldAssertException("Expected an OperationCanceledException, but none was thrown.");
     }
+
+    /// <summary>
+    /// A strategy that cancels a token when it is asked to prepare a retry, which Corvus.Retry does after a
+    /// failure and before it checks the token.
+    /// </summary>
+    private sealed class CancelOnPrepareStrategy(IRetryStrategy inner, CancellationTokenSource cancellation) : IRetryStrategy
+    {
+        public event EventHandler<RetryEventArgs> Retrying
+        {
+            add => inner.Retrying += value;
+            remove => inner.Retrying -= value;
+        }
+
+        public AggregateException Exception => inner.Exception;
+
+        public bool CanRetry => inner.CanRetry;
+
+        public TimeSpan PrepareToRetry(Exception lastException)
+        {
+            cancellation.Cancel();
+            return inner.PrepareToRetry(lastException);
+        }
+
+        public void OnRetrying(RetryEventArgs eventArgs) => inner.OnRetrying(eventArgs);
+    }
+
+    /// <summary>
+    /// Creates the exception that <see cref="HttpClient"/> throws when <see cref="HttpClient.Timeout"/> elapses.
+    /// </summary>
+    private static TaskCanceledException HttpClientTimeout() =>
+        new("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.", new TimeoutException("The operation was canceled."));
 
     private static HttpResponseMessage TooManyRequests(TimeSpan retryAfter)
     {
