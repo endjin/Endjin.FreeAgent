@@ -64,7 +64,9 @@ public partial class CacheGenerationTests
         }),
         ["Tasks.CreateAsync(TaskItem, CancellationToken)"] = c => c.Tasks.CreateAsync(new TaskItem { Name = "T", IsBillable = false, Status = "Active", Project = new Uri(c.ApiBaseUrl, "v2/projects/1") }),
         ["Tasks.UpdateTaskAsync(TaskItem, CancellationToken)"] = c => c.Tasks.UpdateTaskAsync(new TaskItem { Name = "T", IsBillable = false, Status = "Active", Url = new Uri(c.ApiBaseUrl, "v2/tasks/1") }),
+#pragma warning disable CS0618 // The obsolete overload is still a write that must expire the cache.
         ["Timeslips.UpdateAsync(Timeslip, CancellationToken)"] = c => c.Timeslips.UpdateAsync(new Timeslip { Url = new Uri(c.ApiBaseUrl, "v2/timeslips/1") }),
+#pragma warning restore CS0618
     };
 
     private static Uri BankAccount => new("https://api.freeagent.com/v2/bank_accounts/1");

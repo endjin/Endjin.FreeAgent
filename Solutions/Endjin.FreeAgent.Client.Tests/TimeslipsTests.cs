@@ -421,6 +421,7 @@ public class TimeslipsTests
         result.Sum(t => t.Hours ?? 0).ShouldBe(15.5m);
     }
 
+#pragma warning disable CS0618 // These tests cover the obsolete overload, which callers may still use.
     [TestMethod]
     public async Task UpdateAsync_SendsPutRequest()
     {
@@ -454,6 +455,86 @@ public class TimeslipsTests
 
         // Act & Assert
         await Should.ThrowAsync<ArgumentException>(() => this.timeslips.UpdateAsync(timeslipToUpdate));
+    }
+#pragma warning restore CS0618
+
+    [TestMethod]
+    public async Task UpdateAsync_ById_PutsOnlyTheGivenFieldsAndReturnsTheUpdatedTimeslip()
+    {
+        // Arrange
+        string? body = null;
+        this.messageHandler.OnRequest = r => body = r.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+        this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"url\":\"https://api.freeagent.com/v2/timeslips/1001\",\"hours\":\"8.0\",\"comment\":\"Updated comment\"}}");
+
+        // Act
+        Timeslip result = await this.timeslips.UpdateAsync("1001", new Timeslip { Hours = 8m, Comment = "Updated comment" });
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Count.ShouldBe(1);
+        this.messageHandler.LastRequest.ShouldNotBeNull().Method.ShouldBe(HttpMethod.Put);
+        this.messageHandler.LastRequest.RequestUri.ShouldBe(new Uri("https://api.freeagent.com/v2/timeslips/1001"));
+
+        using JsonDocument sent = JsonDocument.Parse(body.ShouldNotBeNull());
+        JsonElement timeslip = sent.RootElement.GetProperty("timeslip");
+        timeslip.EnumerateObject().Select(p => p.Name).ShouldBe(["hours", "comment"], ignoreOrder: true);
+
+        result.Url.ShouldBe(new Uri("https://api.freeagent.com/v2/timeslips/1001"));
+        result.Hours.ShouldBe(8m);
+        result.Comment.ShouldBe("Updated comment");
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_ById_EscapesTheId()
+    {
+        this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"1.0\"}}");
+
+        await this.timeslips.UpdateAsync("a/b", new Timeslip { Hours = 1m });
+
+        this.messageHandler.LastRequest.ShouldNotBeNull().RequestUri.ShouldNotBeNull().AbsolutePath.ShouldBe("/v2/timeslips/a%2Fb");
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_ById_ResponseWithoutBody_ReadsTheTimeslipAgain()
+    {
+        // Arrange: FreeAgent's documentation shows no body for this response.
+        this.messageHandler.SetupResponseSequence(
+            "v2/timeslips/1001",
+            new HttpResponseMessage(HttpStatusCode.OK),
+            TimeslipJson("{\"timeslip\":{\"hours\":\"3.5\"}}"));
+
+        // Act
+        Timeslip result = await this.timeslips.UpdateAsync("1001", new Timeslip { Hours = 3.5m });
+
+        // Assert
+        this.messageHandler.ReceivedRequests.Select(r => r.Method).ShouldBe([HttpMethod.Put, HttpMethod.Get]);
+        result.Hours.ShouldBe(3.5m);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_ById_ResponseWithUnexpectedBody_Throws()
+    {
+        this.messageHandler.Response = TimeslipJson("{\"other\":{}}");
+
+        await Should.ThrowAsync<InvalidOperationException>(() => this.timeslips.UpdateAsync("1001", new Timeslip { Hours = 1m }));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("  ")]
+    public async Task UpdateAsync_ById_MissingId_ThrowsWithoutSendingARequest(string? id)
+    {
+        await Should.ThrowAsync<ArgumentException>(() => this.timeslips.UpdateAsync(id!, new Timeslip { Hours = 1m }));
+
+        this.messageHandler.ReceivedRequests.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_ById_NullTimeslip_ThrowsWithoutSendingARequest()
+    {
+        await Should.ThrowAsync<ArgumentNullException>(() => this.timeslips.UpdateAsync("1001", null!));
+
+        this.messageHandler.ReceivedRequests.ShouldBeEmpty();
     }
 
     [TestMethod]
@@ -748,12 +829,14 @@ public class TimeslipsTests
         this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
     }
 
+#pragma warning disable CS0618 // The obsolete overload must still expire the cache.
     [TestMethod]
     public async Task UpdateAsync_AfterListWasCached_NextListIsFetchedAgain()
     {
         await this.ListWriteListAsync(() => this.timeslips.UpdateAsync(
             new Timeslip { Url = new Uri("https://api.freeagent.com/v2/timeslips/1"), Hours = 2m }));
     }
+#pragma warning restore CS0618
 
     [TestMethod]
     public async Task DeleteAsync_AfterListWasCached_NextListIsFetchedAgain()
@@ -779,7 +862,7 @@ public class TimeslipsTests
         this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"1.0\"}}");
         await this.timeslips.GetByIdAsync("1");
 
-        await this.timeslips.UpdateAsync(new Timeslip { Url = new Uri("https://api.freeagent.com/v2/timeslips/1"), Hours = 2m });
+        await this.timeslips.UpdateAsync("1", new Timeslip { Hours = 2m });
 
         this.messageHandler.Response = TimeslipJson("{\"timeslip\":{\"hours\":\"2.0\"}}");
         Timeslip result = await this.timeslips.GetByIdAsync("1");
