@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections;
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -483,7 +484,7 @@ public class CacheGenerationTests
             {
                 int floor = Volatile.Read(ref completedVersion);
                 IEnumerable<NoteItem> list = await notes.GetAllByProjectUrlAsync(project);
-                if (int.Parse(list.Single().Note!) < floor)
+                if (int.Parse(list.Single().Note!, CultureInfo.InvariantCulture) < floor)
                 {
                     Interlocked.Increment(ref violations);
                 }
@@ -494,7 +495,7 @@ public class CacheGenerationTests
 
         // Act
         await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 100 && Volatile.Read(ref serverVersion) > 10, [writer, .. readers]);
-        int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!);
+        int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!, CultureInfo.InvariantCulture);
 
         // Assert
         Console.WriteLine($"reads={reads} writes={serverVersion} violations={violations}");
@@ -789,7 +790,7 @@ public class CacheGenerationTests
     }
 
     private static TimeSpan StressDuration => TimeSpan.FromMilliseconds(
-        int.TryParse(Environment.GetEnvironmentVariable("FREEAGENT_CACHE_STRESS_MS"), out int milliseconds) ? milliseconds : 1500);
+        int.TryParse(Environment.GetEnvironmentVariable("FREEAGENT_CACHE_STRESS_MS"), CultureInfo.InvariantCulture, out int milliseconds) ? milliseconds : 1500);
 
     private static void PublishCompleted(ref int completedVersion, int version)
     {
