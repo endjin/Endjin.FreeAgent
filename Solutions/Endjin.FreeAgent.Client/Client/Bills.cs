@@ -57,8 +57,8 @@ public class Bills
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/bills to create a new bill. The cache is not updated as
-    /// only aggregate queries are cached.
+    /// This method calls POST /v2/bills to create a new bill.
+    /// Whether it succeeds or fails, the write expires all cached resource data that writes can change.
     /// </remarks>
     public async Task<Bill> CreateAsync(Bill bill, CancellationToken cancellationToken = default)
     {

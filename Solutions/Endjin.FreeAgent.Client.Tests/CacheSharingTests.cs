@@ -124,7 +124,7 @@ public class CacheSharingTests
     }
 
     [TestMethod]
-    public async Task WriterWithoutACache_GivenTheDependentsCache_ExpiresItsEntries()
+    public async Task WriterThatCachesNothing_GivenAnotherCache_ExpiresWhatIsCachedThere()
     {
         // Arrange: Estimates is created with a cache other than the client's own.
         using MemoryCache clientCache = new(new MemoryCacheOptions());

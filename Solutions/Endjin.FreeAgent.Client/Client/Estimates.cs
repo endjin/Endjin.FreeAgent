@@ -221,8 +221,8 @@ public partial class Estimates
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/estimates to create a new estimate. The cache is not updated as
-    /// only aggregate queries are cached.
+    /// This method calls POST /v2/estimates to create a new estimate.
+    /// Whether it succeeds or fails, the write expires all cached resource data that writes can change.
     /// </remarks>
     public async Task<Estimate> CreateAsync(Estimate estimate, CancellationToken cancellationToken = default)
     {

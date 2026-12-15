@@ -31,9 +31,9 @@ namespace Endjin.FreeAgent.Client;
 /// </list>
 /// </para>
 /// <para>
-/// Uploading a statement, whether it succeeds or fails, invalidates the cached bank transactions (and,
-/// through them, bank accounts, explanations and the ledger-derived reports), so later queries fetch the
-/// imported transactions.
+/// Uploading a statement, whether it succeeds or fails, expires everything cached for the resources that
+/// writes can change, bank transactions, bank accounts, explanations and reports included, so later
+/// queries fetch the imported transactions.
 /// </para>
 /// </remarks>
 /// <seealso cref="BankTransactions"/>
@@ -69,8 +69,9 @@ public class BankStatementUploads
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
     /// This method posts the statement to the FreeAgent API endpoint /v2/bank_transactions/statement.
-    /// The statement data should be base64-encoded before passing it to this method. After a successful
-    /// upload attempt, the cached bank transactions are invalidated so later queries fetch fresh data.
+    /// The statement data should be base64-encoded before passing it to this method. Once the upload
+    /// completes, whether it succeeds or fails, all cached resource data that writes can change is expired,
+    /// so later queries fetch fresh data.
     /// The API will parse the statement and create bank transaction records that can then be explained using
     /// the <see cref="BankTransactionExplanations"/> API.
     /// </remarks>
