@@ -83,6 +83,7 @@ public class PagingConventionTests
         new("PayrollProfiles.GetAllAsync", "profiles", marker => $$"""{"title":"{{marker}}"}""", true, (c, m) => Items(new PayrollProfiles(c, m).GetAllAsync(2026))),
         new("PayrollProfiles.GetByUserAsync", "profiles", marker => $$"""{"title":"{{marker}}"}""", false, (c, m) => Items(new PayrollProfiles(c, m).GetByUserAsync(2026, new Uri("https://api.freeagent.com/v2/users/1")))),
         new("DepreciationProfiles.GetAllAsync", "depreciation_profiles", Named, true, (c, m) => Items(new DepreciationProfiles(c, m).GetAllAsync())),
+        new("Categories.GetAllAsync", "income_categories", Described, true, (c, m) => Items(c.Categories.GetAllAsync())),
         new("Company.GetBusinessCategoriesAsync", "business_categories", marker => $"\"{marker}\"", true, (c, m) => Items(new Company(c, m).GetBusinessCategoriesAsync())),
         new("Company.GetTaxTimelineAsync", "timeline_items", Described, false, (c, m) => Items(new Company(c, m).GetTaxTimelineAsync())),
         new("EmailAddresses.GetAllAsync", "email_addresses", marker => $"\"{marker}@example.com\"", true, (c, m) => Items(new EmailAddresses(c, m).GetAllAsync())),
