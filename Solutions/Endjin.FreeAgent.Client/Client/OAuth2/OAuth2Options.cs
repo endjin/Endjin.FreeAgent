@@ -120,15 +120,18 @@ public record OAuth2Options
     /// <para>
     /// The callback is invoked by <see cref="OAuth2Service.RefreshAccessTokenAsync"/> after the new
     /// tokens have been cached, and only when the refresh token in the response differs from the one
-    /// that was sent. It is not invoked while the service holds its internal refresh lock, so it can
-    /// safely request another token: <see cref="OAuth2Service.GetAccessTokenAsync"/> returns the access
-    /// token that has just been cached, straight away.
+    /// that was sent. It is invoked while the service holds its internal refresh lock, so no other
+    /// refresh starts until it returns, and callbacks report rotated refresh tokens one at a time, in the
+    /// order they were issued: a callback that stores the token never overwrites a newer one with an older
+    /// one. It can still request another token: a request from inside the callback, even a forced one,
+    /// returns the access token that has just been cached, straight away, and one that passes its own
+    /// refresh token refreshes under the lock the callback's refresh already holds.
     /// </para>
     /// <para>
-    /// The refresh does not complete until the callback does, so a slow or hanging callback delays the
-    /// caller that is waiting for the new token. A caller that holds its own lock around the refresh,
-    /// as the client created by <c>FreeAgentClient.CreateInteractive</c> does, delays every caller that
-    /// needs a token. Keep the callback quick, and apply your own timeout to any work it does.
+    /// The refresh does not complete until the callback does, and no other refresh can start, so a slow or
+    /// hanging callback delays every caller that needs a new token. A callback must not wait for work in
+    /// another execution flow that needs a refresh, because that refresh cannot start until the callback
+    /// returns. Keep the callback quick, and apply your own timeout to any work it does.
     /// </para>
     /// <para>
     /// Exceptions thrown by the callback propagate to the caller of the refresh.

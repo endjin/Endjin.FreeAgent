@@ -124,9 +124,14 @@ public class FreeAgentOptions
     /// This value is not read from configuration.
     /// </para>
     /// <para>
-    /// The refresh does not complete until the callback does, so a slow or hanging callback delays the
-    /// operation that is waiting for the new token. Keep the callback quick, and apply your own timeout to
-    /// any work it does, such as writing to a secret store.
+    /// The callback runs before any other refresh can start, so callbacks report rotated refresh tokens one
+    /// at a time, in the order they were issued, and a callback that stores the token never overwrites a
+    /// newer one with an older one.
+    /// </para>
+    /// <para>
+    /// The refresh does not complete until the callback does, and no other refresh can start meanwhile, so
+    /// a slow or hanging callback delays every operation that needs a new token. Keep the callback quick, and
+    /// apply your own timeout to any work it does, such as writing to a secret store.
     /// </para>
     /// <para>
     /// The new access token is cached before the callback runs, so a token request made from inside the

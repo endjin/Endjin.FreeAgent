@@ -156,9 +156,65 @@ public class OAuth2ServiceTests
         Task completed = await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(10)));
 
         // Assert
-        completed.ShouldBeSameAs(refresh, "The refresh did not complete; the callback was probably invoked while the refresh lock was held");
+        completed.ShouldBeSameAs(refresh, "The refresh did not complete; the refresh from the callback probably waited for the lock that the callback's refresh holds");
         (await refresh).ShouldBe("access-1");
         tokenFromCallback.ShouldBe("access-2");
+    }
+
+    [TestMethod]
+    public async Task OAuth2AuthenticationProvider_ForcedRefreshWhileACallbackIsStoringTheLastRotation_ReportsTheTokensInOrder()
+    {
+        // Arrange: the first refresh rotates to refresh-2, and its callback is slow to store it. A second forced
+        // refresh starts meanwhile. If it rotated to refresh-3 and its callback stored that first, the first callback
+        // would then overwrite storage with refresh-2, which the server no longer accepts.
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-3"));
+        TaskCompletionSource firstCallbackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondCallbackFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondRefreshWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? stored = null;
+        OAuth2AuthenticationProvider provider = new(this.CreateService(
+            "refresh-1",
+            async (newRefreshToken, cancellationToken) =>
+            {
+                if (newRefreshToken == "refresh-2")
+                {
+                    firstCallbackStarted.SetResult();
+
+                    // Finish storing only once the second refresh has either finished storing its own token, or is
+                    // waiting without having asked the token endpoint for one.
+                    await Task.WhenAny(secondCallbackFinished.Task, secondRefreshWaiting.Task).WaitAsync(cancellationToken);
+                }
+
+                await this.RecordRotation(newRefreshToken, cancellationToken);
+                stored = newRefreshToken;
+
+                if (newRefreshToken == "refresh-3")
+                {
+                    secondCallbackFinished.SetResult();
+                }
+            }));
+        using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+
+        // Act
+        Task<string> first = provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        await firstCallbackStarted.Task.WaitAsync(cancellation.Token);
+        Task<string> second = provider.GetAccessTokenAsync(forceRefresh: true, cancellation.Token);
+        if (this.handler.CallCount == 1 && !second.IsCompleted)
+        {
+            secondRefreshWaiting.SetResult();
+        }
+
+        string[] accessTokens = await Task.WhenAll(first, second);
+
+        // Assert
+        accessTokens.ShouldBe(["access-1", "access-2"]);
+        this.rotatedTokens.ShouldBe(["refresh-2", "refresh-3"]);
+        stored.ShouldBe("refresh-3");
+        this.handler.ShouldHaveBeenCalledTimes(2);
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-2");
     }
 
     [TestMethod]
