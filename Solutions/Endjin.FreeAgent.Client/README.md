@@ -135,8 +135,8 @@ var loginHelper = new InteractiveLoginHelper(options, httpClient, logger)
 };
 InteractiveLoginResult result = await loginHelper.LoginAsync(redirectPort: 5000);
 
-// Save the refresh token for future use
-Console.WriteLine($"Refresh Token: {result.RefreshToken}");
+// Persist the token in your application's secure store, not in logs or console output.
+await SaveRefreshTokenAsync(result.RefreshToken, CancellationToken.None);
 ```
 
 The `LoginAsync` method will:

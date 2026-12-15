@@ -135,20 +135,27 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
-    public async Task RefreshAccessTokenAsync_CallbackRequestsAnotherRefresh_DoesNotDeadlock()
+    public async Task RefreshAccessTokenAsync_CallbackSuppliesRotatedToken_DoesNotRotateAgain()
     {
         // Arrange
         this.handler.SetupResponseSequence(
             TokenEndpointPath,
             CreateTokenResponse("access-1", "refresh-2"),
-            CreateTokenResponse("access-2", "refresh-2"));
+            CreateTokenResponse("access-2", "refresh-3"));
         OAuth2Service service = null!;
         string? tokenFromCallback = null;
         service = this.CreateService(
             "refresh-1",
             async (newRefreshToken, cancellationToken) =>
             {
-                tokenFromCallback = await service.RefreshAccessTokenAsync(newRefreshToken, cancellationToken);
+                if (newRefreshToken == "refresh-2")
+                {
+                    tokenFromCallback = await service.RefreshAccessTokenAsync(newRefreshToken, cancellationToken);
+                    await Should.ThrowAsync<InvalidOperationException>(
+                        () => service.RefreshAccessTokenAsync("different-token", cancellationToken));
+                }
+
+                await this.RecordRotation(newRefreshToken, cancellationToken);
             });
 
         // Act
@@ -158,7 +165,9 @@ public class OAuth2ServiceTests
         // Assert
         completed.ShouldBeSameAs(refresh, "The refresh did not complete; the refresh from the callback probably waited for the lock that the callback's refresh holds");
         (await refresh).ShouldBe("access-1");
-        tokenFromCallback.ShouldBe("access-2");
+        tokenFromCallback.ShouldBe("access-1");
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+        this.handler.ShouldHaveBeenCalledOnce();
     }
 
     [TestMethod]
@@ -593,6 +602,30 @@ public class OAuth2ServiceTests
         // Assert
         this.rotatedTokens.ShouldBe(["refresh-2"]);
         (await this.GetRequestBodyAsync(0)).ShouldContain("refresh_token=refresh-1");
+    }
+
+    [TestMethod]
+    public async Task FreeAgentClient_GetAfter401_RotationSaveFailureIsNotRetried()
+    {
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-1"),
+            CreateTokenResponse("access-2", "refresh-2"));
+        this.handler.SetupResponseSequence("/v2/users", new HttpResponseMessage(HttpStatusCode.Unauthorized), new HttpResponseMessage(HttpStatusCode.OK));
+        HttpRequestException failure = new("Could not save the rotated token");
+        FreeAgentOptions options = new FreeAgentOptionsBuilder().Build();
+        options.RefreshToken = "refresh-1";
+        options.OnRefreshTokenRotated = (_, _) => throw failure;
+        FreeAgentClient client = new(options, this.cache, this.CreateHttpClientFactory(), Substitute.For<ILoggerFactory>())
+        {
+            RetryStrategyFactory = () => new Corvus.Retry.Strategies.Count(3),
+        };
+
+        HttpRequestException thrown = await Should.ThrowAsync<HttpRequestException>(
+            () => client.GetAsync(new Uri(options.ApiBaseUrl, "/v2/users"), CancellationToken.None));
+
+        thrown.ShouldBeSameAs(failure);
+        this.handler.ReceivedRequests.Count(request => request.Method == HttpMethod.Get).ShouldBe(1);
     }
 
     [TestMethod]

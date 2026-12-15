@@ -42,10 +42,7 @@ public class OAuth2Service : IOAuth2Service
     private const string TokenCacheKey = "FreeAgent:OAuth2:Token";
 
     // The refresh whose OnRefreshTokenRotated callback this execution flow is part of, if any. That refresh holds the
-    // refresh lock until the callback returns. While the callback is running, a token request from it that does not
-    // pass its own refresh token gets the access token that the refresh obtained, without refreshing again, and one
-    // that does refreshes under the lock the callback's refresh already holds. Work that outlives the callback waits
-    // for the lock as usual.
+    // refresh lock until the callback returns. Work that outlives the callback waits for the lock as usual.
     private readonly AsyncLocal<RotationCallbackScope?> rotationCallbackInFlow = new();
 
     /// <summary>
@@ -118,8 +115,8 @@ public class OAuth2Service : IOAuth2Service
     /// </para>
     /// <para>
     /// While the callback is running, a token request made from it, even a forced one, returns the access token
-    /// that the refresh obtained, without refreshing again. A call from it that passes its own
-    /// <paramref name="refreshToken"/> refreshes, under the lock that the callback's refresh already holds. Work
+    /// that the refresh obtained, without refreshing again. Passing the reported <paramref name="refreshToken"/>
+    /// has the same effect; passing a different one throws <see cref="InvalidOperationException"/>. Work
     /// that the callback starts and that asks for a token after the callback has returned waits for the lock like
     /// any other caller. A callback must not wait for work in another execution flow that needs a token refresh
     /// from this service, because that refresh cannot start until the callback returns.
@@ -180,24 +177,18 @@ public class OAuth2Service : IOAuth2Service
         string? rotatedRefreshToken = null;
         Func<string, CancellationToken, Task>? onRefreshTokenRotated = null;
 
-        RotationCallbackScope? runningCallback = this.rotationCallbackInFlow.Value is { IsRunning: true } scopeInFlow ? scopeInFlow : null;
-
-        // A request from inside a running OnRefreshTokenRotated callback, even a forced one, gets the access token
-        // that the callback is reporting. Refreshing again would rotate the refresh token being reported, and a
-        // forced request would otherwise always refresh, because it rejects the token just cached.
-        if (refreshToken == null && runningCallback != null)
+        // A nested rotation could persist a newer token before the outer callback stores the older one.
+        if (this.rotationCallbackInFlow.Value is { IsRunning: true } runningCallback)
         {
+            if (refreshToken != null && !string.Equals(refreshToken, options.RefreshToken, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Cannot use a different refresh token inside OnRefreshTokenRotated.");
+            }
+
             return runningCallback.AccessToken;
         }
 
-        // The refresh that invoked a running callback holds the lock until the callback returns, so a refresh from
-        // inside the callback, with its own refresh token, runs under that lock rather than wait for it for ever.
-        bool takeLock = runningCallback == null;
-        if (takeLock)
-        {
-            await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-
+        await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Double-check after acquiring lock. A token the server rejected is never reused, even if it has not expired.
@@ -324,10 +315,7 @@ public class OAuth2Service : IOAuth2Service
         }
         finally
         {
-            if (takeLock)
-            {
-                tokenRefreshSemaphore.Release();
-            }
+            tokenRefreshSemaphore.Release();
         }
 
         return accessToken;

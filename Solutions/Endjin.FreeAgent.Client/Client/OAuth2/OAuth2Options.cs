@@ -124,8 +124,8 @@ public record OAuth2Options
     /// refresh starts until it returns, and callbacks report rotated refresh tokens one at a time, in the
     /// order they were issued: a callback that stores the token never overwrites a newer one with an older
     /// one. It can still request another token: a request from inside the callback, even a forced one,
-    /// returns the access token that has just been cached, straight away, and one that passes its own
-    /// refresh token refreshes under the lock the callback's refresh already holds.
+    /// returns the access token that has just been cached, even if it supplies the reported refresh token.
+    /// Supplying a different refresh token inside the callback throws <see cref="InvalidOperationException"/>.
     /// </para>
     /// <para>
     /// The refresh does not complete until the callback does, and no other refresh can start, so a slow or
