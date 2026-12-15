@@ -271,7 +271,9 @@ public abstract class ClientBase
     /// retry), the failure is its <see cref="Exception.InnerException"/>. A cancellation while a request
     /// is in flight stops that request, so no failure is received and the exception may have no inner
     /// exception. A failure that would not have been retried, such as a 404, or one received after the
-    /// retries are used up, is thrown as itself even if the token has been cancelled.
+    /// retries are used up, is thrown as itself even if the token has been cancelled. A timeout of
+    /// <see cref="HttpClient.Timeout"/> is a failure here, not a cancellation, although HttpClient reports
+    /// it as a <see cref="TaskCanceledException"/>.
     /// </para>
     /// </remarks>
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, Func<HttpContent?>? contentFactory, CancellationToken cancellationToken)
@@ -300,7 +302,7 @@ public abstract class ClientBase
         {
             return await this.SendWithRetriesAsync(method, uri, contentFactory, authenticationProvider, httpClient, strategy, policy, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException
+        catch (Exception ex) when (IsFailure(ex)
             && cancellationToken.IsCancellationRequested
             && strategy.CanRetry
             && policy.CanRetry(ex))
@@ -316,6 +318,18 @@ public abstract class ClientBase
                 cancellationToken);
         }
     }
+
+    /// <summary>
+    /// Gets whether an exception is a failure of the request, as opposed to a cancellation.
+    /// </summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>
+    /// <see langword="false"/> for an <see cref="OperationCanceledException"/>, except one that reports
+    /// <see cref="HttpClient.Timeout"/> elapsing: a <see cref="TaskCanceledException"/> caused by a
+    /// <see cref="TimeoutException"/>. That is a failure, and one that a GET retries.
+    /// </returns>
+    private static bool IsFailure(Exception exception)
+        => exception is not OperationCanceledException or TaskCanceledException { InnerException: TimeoutException };
 
     private async Task<HttpResponseMessage> SendWithRetriesAsync(
         HttpMethod method,
@@ -715,7 +729,7 @@ public abstract class ClientBase
         {
             // Keep the failure that led to the retry, so a cancellation during the wait can report it.
             // Corvus.Retry also calls this with the cancellation itself; that is not a failure to keep.
-            if (lastException is not OperationCanceledException)
+            if (IsFailure(lastException))
             {
                 this.lastFailure = lastException;
             }
