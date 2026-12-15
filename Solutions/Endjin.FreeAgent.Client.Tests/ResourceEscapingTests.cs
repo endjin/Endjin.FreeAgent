@@ -65,7 +65,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Contacts.GetAllAsync(view: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -74,7 +74,7 @@ public class ResourceEscapingTests
         await this.freeAgentClient.Contacts.GetAllAsync(view: "all", sort: HostileQueryValue);
 
         this.ShouldHaveSingleQueryParameter("sort", HostileQueryValue);
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -82,7 +82,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Contacts.GetAllAsync(view: "all", sort: "-updated_at");
 
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&sort=-updated_at");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&sort=-updated_at&per_page=100");
     }
 
     [TestMethod]
@@ -92,7 +92,7 @@ public class ResourceEscapingTests
 
         this.ShouldHaveSingleQueryParameter("view", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("sort", HostileQueryValue);
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -100,7 +100,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Tasks.GetAllAsync(sort: "-updated_at");
 
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?sort=-updated_at");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?sort=-updated_at&per_page=100");
     }
 
     [TestMethod]
@@ -110,7 +110,7 @@ public class ResourceEscapingTests
 
         await this.freeAgentClient.Tasks.GetAllByProjectUrlAsync(project);
 
-        this.ShouldHaveOnlyQueryParameter("project", project.ToString());
+        this.ShouldHaveOnlyListQueryParameter("project", project.ToString());
     }
 
     [TestMethod]
@@ -143,7 +143,7 @@ public class ResourceEscapingTests
         this.ShouldHaveSingleQueryParameter("from_date", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("to_date", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("view", HostileQueryValue);
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -153,7 +153,7 @@ public class ResourceEscapingTests
 
         await this.freeAgentClient.Timeslips.GetAllAsync(updatedSince: updatedSince);
 
-        this.ShouldHaveOnlyQueryParameter("updated_since", "2024-01-15T09:30:00.000Z");
+        this.ShouldHaveOnlyListQueryParameter("updated_since", "2024-01-15T09:30:00.000Z");
     }
 
     [TestMethod]
@@ -161,7 +161,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Users.GetAllUsersAsync(view: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -171,7 +171,7 @@ public class ResourceEscapingTests
 
         this.ShouldHaveSingleQueryParameter("view", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("sort", HostileQueryValue);
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -179,7 +179,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.RecurringInvoices.GetAllAsync(view: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -187,7 +187,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Estimates.GetAllByStatusAsync(HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -197,7 +197,7 @@ public class ResourceEscapingTests
 
         this.ShouldHaveSingleQueryParameter("view", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("sort", HostileQueryValue);
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -207,7 +207,7 @@ public class ResourceEscapingTests
 
         await this.freeAgentClient.Notes.GetAllByProjectUrlAsync(project);
 
-        this.ShouldHaveOnlyQueryParameter("project", project.ToString());
+        this.ShouldHaveOnlyListQueryParameter("project", project.ToString());
     }
 
     [TestMethod]
@@ -217,7 +217,7 @@ public class ResourceEscapingTests
 
         await this.freeAgentClient.Notes.GetAllByContactUrlAsync(contact);
 
-        this.ShouldHaveOnlyQueryParameter("contact", contact.ToString());
+        this.ShouldHaveOnlyListQueryParameter("contact", contact.ToString());
     }
 
     [TestMethod]
@@ -247,7 +247,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.BankAccounts.GetAllAsync(view: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -259,7 +259,7 @@ public class ResourceEscapingTests
 
         this.ShouldHaveSingleQueryParameter("view", HostileQueryValue);
         this.ShouldHaveSingleQueryParameter("bank_account", bankAccount.ToString());
-        this.ShouldNotHaveQueryParameter("per_page");
+        this.ShouldHaveSingleQueryParameter("per_page", "100");
     }
 
     [TestMethod]
@@ -267,7 +267,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Bills.GetAllAsync(view: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("view", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
     [TestMethod]
@@ -275,7 +275,7 @@ public class ResourceEscapingTests
     {
         await this.freeAgentClient.Mileages.GetAllAsync(userId: HostileQueryValue);
 
-        this.ShouldHaveOnlyQueryParameter("user", HostileQueryValue);
+        this.ShouldHaveOnlyListQueryParameter("user", HostileQueryValue);
     }
 
     [TestMethod]
@@ -285,8 +285,8 @@ public class ResourceEscapingTests
 
         await this.freeAgentClient.Mileages.GetAllAsync(userId: user);
 
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1");
-        this.ShouldHaveOnlyQueryParameter("user", user);
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1&per_page=100");
+        this.ShouldHaveOnlyListQueryParameter("user", user);
     }
 
     public static IEnumerable<object[]> UrlFilterCalls =>
@@ -388,7 +388,9 @@ public class ResourceEscapingTests
         // Assert
         Uri requestUri = this.messageHandler.LastRequest.ShouldNotBeNull($"{resource} sent no request.").RequestUri.ShouldNotBeNull();
         requestUri.AbsolutePath.ShouldBe(string.Format(expectedPathFormat, EscapedPathSegment), resource);
-        requestUri.Query.ShouldBeEmpty(resource);
+        // A method that reads through ClientBase.ExecuteRequestAndFollowLinksAsync asks for 100 items per page;
+        // nothing else may reach the query string.
+        requestUri.Query.ShouldBeOneOf([string.Empty, "?per_page=100"], resource);
         requestUri.Fragment.ShouldBeEmpty(resource);
     }
 
@@ -429,15 +431,23 @@ public class ResourceEscapingTests
         values.ShouldBe([expectedValue]);
     }
 
-    private void ShouldNotHaveQueryParameter(string name)
-    {
-        this.LastQuery().GetValues(name).ShouldBeNull();
-    }
-
     private void ShouldHaveOnlyQueryParameter(string name, string expectedValue)
     {
         NameValueCollection query = this.LastQuery();
         query.AllKeys.ShouldBe([name]);
         query.GetValues(name).ShouldBe([expectedValue]);
+    }
+
+    /// <summary>
+    /// Checks the first request of a list: it has the given parameter, once, and the <c>per_page=100</c> that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsync{T}"/> adds, once, and nothing else. A value that
+    /// escaped its parameter could add a second <c>per_page</c>.
+    /// </summary>
+    private void ShouldHaveOnlyListQueryParameter(string name, string expectedValue)
+    {
+        NameValueCollection query = this.LastQuery();
+        query.AllKeys.ShouldBe([name, "per_page"]);
+        query.GetValues(name).ShouldBe([expectedValue]);
+        query.GetValues("per_page").ShouldBe(["100"]);
     }
 }

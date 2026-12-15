@@ -747,7 +747,7 @@ public class TasksTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-05");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?updated_since=2025-03-05&per_page=100");
     }
 
     [TestMethod]

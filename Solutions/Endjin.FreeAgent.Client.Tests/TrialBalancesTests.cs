@@ -396,6 +396,6 @@ public class TrialBalancesTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/accounting/trial_balance/summary?from_date=2024-01-01&to_date=2024-12-31");
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/accounting/trial_balance/summary?from_date=2024-01-01&to_date=2024-12-31&per_page=100");
     }
 }

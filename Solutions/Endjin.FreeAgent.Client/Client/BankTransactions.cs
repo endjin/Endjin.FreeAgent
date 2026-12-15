@@ -75,6 +75,87 @@ public class BankTransactions
         bool lastUploadedOnly = false,
         CancellationToken cancellationToken = default)
     {
+        string queryString = ListQuery(bankAccountUri, view, fromDate, toDate, updatedSince, lastUploadedOnly);
+
+        string cacheKey = $"{BankTransactionsEndPoint}{queryString}";
+
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<BankTransaction>? results))
+        {
+            List<BankTransactionsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankTransactionsRoot>(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"), cancellationToken)
+                .ConfigureAwait(false);
+
+            results = [.. response.SelectMany(x => x.BankTransactions)];
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+        }
+
+        return results ?? [];
+    }
+
+    /// <summary>
+    /// Retrieves one page of bank transactions from FreeAgent for a bank account, without following pagination links.
+    /// </summary>
+    /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of transactions per page, from 1 to <see cref="ClientBase.MaximumPerPage"/>.</param>
+    /// <param name="view">The view filter to apply (e.g., "all", "explained", "unexplained"). Defaults to "all".</param>
+    /// <param name="fromDate">Optional start date to filter transactions from (inclusive). Format: YYYY-MM-DD.</param>
+    /// <param name="toDate">Optional end date to filter transactions to (inclusive). Format: YYYY-MM-DD.</param>
+    /// <param name="updatedSince">Optional timestamp to filter transactions updated since this date/time (ISO 8601 format).</param>
+    /// <param name="lastUploadedOnly">If true, returns only transactions from the most recent statement upload.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the page of
+    /// <see cref="BankTransaction"/> objects, the total number of matching transactions if FreeAgent sends it,
+    /// and whether a later page exists.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="bankAccountUri"/> or <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="bankAccountUri"/> is relative or has a query string or fragment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more
+    /// than <see cref="ClientBase.MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// This method sends exactly one request, GET /v2/bank_transactions with the same filter parameters as
+    /// <see cref="GetAllAsync"/> plus <c>page</c> and <c>per_page</c>. The result is not cached, so every call
+    /// sends a request.
+    /// </remarks>
+    public async Task<FreeAgentPage<BankTransaction>> GetPageAsync(
+        Uri bankAccountUri,
+        int page,
+        int perPage,
+        string view = "all",
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        bool lastUploadedOnly = false,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(bankAccountUri, view, fromDate, toDate, updatedSince, lastUploadedOnly);
+
+        return await this.freeAgentClient.ExecutePageRequestAsync<BankTransactionsRoot, BankTransaction>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"),
+            page,
+            perPage,
+            root => root.BankTransactions,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the query string, with its leading <c>?</c>, of a request for the bank transactions list, shared
+    /// by <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// </summary>
+    private static string ListQuery(
+        Uri bankAccountUri,
+        string view,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        DateTimeOffset? updatedSince,
+        bool lastUploadedOnly)
+    {
         ArgumentNullException.ThrowIfNull(view);
 
         string queryString = $"?view={Uri.EscapeDataString(view)}&bank_account={QueryValue.AbsoluteUri(bankAccountUri)}";
@@ -99,21 +180,7 @@ public class BankTransactions
             queryString += "&last_uploaded=true";
         }
 
-        string cacheKey = $"{BankTransactionsEndPoint}{queryString}";
-
-        CancellationToken generation = this.cacheGeneration.Capture();
-
-        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<BankTransaction>? results))
-        {
-            List<BankTransactionsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BankTransactionsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"), cancellationToken)
-                .ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.BankTransactions)];
-            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
-        }
-
-        return results ?? [];
+        return queryString;
     }
 
     /// <summary>

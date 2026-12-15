@@ -367,7 +367,7 @@ public class CreditNotesTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z&per_page=100");
     }
 
     [TestMethod]

@@ -210,6 +210,101 @@ public class Timeslips
         Uri? project = null,
         CancellationToken cancellationToken = default)
     {
+        string queryString = ListQuery(fromDate, toDate, updatedSince, view, nested, user, task, project);
+        string cacheKey = $"{TimeslipsEndPoint}{queryString}";
+
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Timeslip>? results))
+        {
+            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
+                cancellationToken)
+                .ConfigureAwait(false);
+
+            results = [.. response.SelectMany(x => x.Timeslips)];
+            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+        }
+
+        return results ?? [];
+    }
+
+    /// <summary>
+    /// Retrieves one page of timeslips from FreeAgent with optional filtering, without following pagination links.
+    /// </summary>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of timeslips per page, from 1 to <see cref="ClientBase.MaximumPerPage"/>.</param>
+    /// <param name="fromDate">Optional start date filter (format: yyyy-MM-dd).</param>
+    /// <param name="toDate">Optional end date filter (format: yyyy-MM-dd).</param>
+    /// <param name="updatedSince">Optional filter to retrieve only timeslips updated after this timestamp.</param>
+    /// <param name="view">
+    /// Optional view filter. Valid values are:
+    /// "all" (default - all timeslips), "unbilled" (unbilled timeslips only), "running" (timeslips with running timers).
+    /// </param>
+    /// <param name="nested">Optional flag to return associated resources as nested objects instead of URL references.</param>
+    /// <param name="user">Optional filter to retrieve only timeslips for a specific user.</param>
+    /// <param name="task">Optional filter to retrieve only timeslips for a specific task.</param>
+    /// <param name="project">Optional filter to retrieve only timeslips for a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the page of
+    /// <see cref="Timeslip"/> objects, the total number of matching timeslips if FreeAgent sends it, and whether a
+    /// later page exists.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown when a URI filter is relative or has a query string or fragment.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more
+    /// than <see cref="ClientBase.MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// <para>
+    /// This method sends exactly one request, GET /v2/timeslips with the same filter parameters as
+    /// <see cref="GetAllAsync"/> plus <c>page</c> and <c>per_page</c>. The result is not cached, so every call
+    /// sends a request.
+    /// </para>
+    /// <para>
+    /// Minimum Access Level: Time
+    /// </para>
+    /// </remarks>
+    public async Task<FreeAgentPage<Timeslip>> GetPageAsync(
+        int page,
+        int perPage,
+        string? fromDate = null,
+        string? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        string? view = null,
+        bool? nested = null,
+        Uri? user = null,
+        Uri? task = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(fromDate, toDate, updatedSince, view, nested, user, task, project);
+
+        return await this.freeAgentClient.ExecutePageRequestAsync<TimeslipsRoot, Timeslip>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
+            page,
+            perPage,
+            root => root.Timeslips,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the query string, with its leading <c>?</c> when it has any parameters, of a request for the
+    /// timeslips list, shared by <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the
+    /// same filters.
+    /// </summary>
+    private static string ListQuery(
+        string? fromDate,
+        string? toDate,
+        DateTimeOffset? updatedSince,
+        string? view,
+        bool? nested,
+        Uri? user,
+        Uri? task,
+        Uri? project)
+    {
         List<string> queryParams = [];
 
         if (!string.IsNullOrEmpty(fromDate))
@@ -252,23 +347,7 @@ public class Timeslips
             queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
         }
 
-        string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
-        string cacheKey = $"{TimeslipsEndPoint}{queryString}";
-
-        CancellationToken generation = this.cacheGeneration.Capture();
-
-        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Timeslip>? results))
-        {
-            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
-                cancellationToken)
-                .ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Timeslips)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
-        }
-
-        return results ?? [];
+        return queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
     }
 
     /// <summary>

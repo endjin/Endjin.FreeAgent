@@ -201,8 +201,8 @@ public class PageLimitTests
             Interlocked.Increment(ref this.requests);
             this.LastUri = request.RequestUri;
 
-            string query = request.RequestUri!.Query;
-            int page = int.Parse(query[(query.IndexOf("page=", StringComparison.Ordinal) + 5)..], System.Globalization.CultureInfo.InvariantCulture);
+            // The first request also carries per_page=100, so read the page parameter by name.
+            int page = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["page"]!, System.Globalization.CultureInfo.InvariantCulture);
 
             HttpResponseMessage response = new(HttpStatusCode.OK)
             {

@@ -595,6 +595,6 @@ public class TransactionsTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31&per_page=100");
     }
 }

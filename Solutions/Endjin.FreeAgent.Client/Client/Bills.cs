@@ -102,7 +102,115 @@ public class Bills
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
+        string queryString = ListQuery(view, nestedBillItems, updatedSince, fromDate, toDate, contact: null, project: null);
+        string cacheKey = $"{BillsEndPoint}?{queryString}";
+
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
+        {
+            List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"), cancellationToken)
+                .ConfigureAwait(false);
+
+            results = [.. response.SelectMany(x => x.Bills)];
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+        }
+
+        return results ?? [];
+    }
+
+    /// <summary>
+    /// Retrieves one page of bills from FreeAgent with optional filtering, without following pagination links.
+    /// </summary>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of bills per page, from 1 to <see cref="ClientBase.MaximumPerPage"/>.</param>
+    /// <param name="view">
+    /// The view filter to apply. Valid values: "all" (default), "open", "overdue", "open_or_overdue",
+    /// "open_or_overdue_payments", "open_or_overdue_refunds", "paid", "recurring", "hire_purchase", "cis".
+    /// </param>
+    /// <param name="nestedBillItems">If true, includes bill line items in the response. Defaults to false.</param>
+    /// <param name="updatedSince">Optional filter to retrieve only bills updated after this timestamp (ISO 8601 format).</param>
+    /// <param name="fromDate">Optional start date to filter bills dated on or after this date.</param>
+    /// <param name="toDate">Optional end date to filter bills dated on or before this date.</param>
+    /// <param name="contact">
+    /// Optional URI of a contact, to get only the bills from that contact: the <c>contact</c> parameter that
+    /// <see cref="GetAllByContactAsync"/> sends. It cannot be combined with <paramref name="project"/>.
+    /// </param>
+    /// <param name="project">
+    /// Optional URI of a project, to get only the bills related to that project: the <c>project</c> parameter
+    /// that <see cref="GetAllByProjectAsync"/> sends. It cannot be combined with <paramref name="contact"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the page of
+    /// <see cref="Bill"/> objects, the total number of matching bills if FreeAgent sends it, and whether a later
+    /// page exists.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when both <paramref name="contact"/> and <paramref name="project"/> are given, or when either is
+    /// relative or has a query string or fragment.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more
+    /// than <see cref="ClientBase.MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// <para>
+    /// This method sends exactly one request, GET /v2/bills with the same filter parameters as
+    /// <see cref="GetAllAsync"/>, then <c>contact</c> or <c>project</c> if given, plus <c>page</c> and
+    /// <c>per_page</c>. The result is not cached, so every call sends a request.
+    /// </para>
+    /// <para>
+    /// FreeAgent documents listing the bills of a contact and of a project as separate requests, each with only
+    /// that parameter, so this method refuses to send both. It does send <c>contact</c> or <c>project</c> with
+    /// the other filters, including <c>view=all</c>, which is FreeAgent's default view; FreeAgent does not
+    /// document how it combines them with the other filters.
+    /// </para>
+    /// </remarks>
+    public async Task<FreeAgentPage<Bill>> GetPageAsync(
+        int page,
+        int perPage,
+        string view = "all",
+        bool nestedBillItems = false,
+        DateTimeOffset? updatedSince = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        Uri? contact = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(view, nestedBillItems, updatedSince, fromDate, toDate, contact, project);
+
+        return await this.freeAgentClient.ExecutePageRequestAsync<BillsRoot, Bill>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"),
+            page,
+            perPage,
+            root => root.Bills,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the query string, without its leading <c>?</c>, of a request for the bills list, shared by
+    /// <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// </summary>
+    private static string ListQuery(
+        string view,
+        bool nestedBillItems,
+        DateTimeOffset? updatedSince,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        Uri? contact,
+        Uri? project)
+    {
         ArgumentNullException.ThrowIfNull(view);
+
+        if (contact is not null && project is not null)
+        {
+            throw new ArgumentException("Give a contact or a project, not both: FreeAgent lists the bills of a contact and of a project separately.", nameof(project));
+        }
 
         List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
@@ -126,22 +234,17 @@ public class Bills
             queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
-        string queryString = string.Join("&", queryParams);
-        string cacheKey = $"{BillsEndPoint}?{queryString}";
-
-        CancellationToken generation = this.cacheGeneration.Capture();
-
-        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
+        if (contact is not null)
         {
-            List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"), cancellationToken)
-                .ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Bills)];
-            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+            queryParams.Add($"contact={QueryValue.AbsoluteUri(contact)}");
         }
 
-        return results ?? [];
+        if (project is not null)
+        {
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
+        }
+
+        return string.Join("&", queryParams);
     }
 
     /// <summary>

@@ -114,7 +114,109 @@ public class Invoices
         bool nestedInvoiceItems = false,
         CancellationToken cancellationToken = default)
     {
+        string queryString = ListQuery(view, updatedSince, sort, nestedInvoiceItems, contact: null, project: null);
+        string cacheKey = $"{InvoicesEndPoint}?{queryString}";
+
+        CancellationToken generation = this.cacheGeneration.Capture();
+
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
+        {
+            List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?{queryString}"), cancellationToken)
+                .ConfigureAwait(false);
+
+            results = [.. response.SelectMany(x => x.Invoices)];
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+        }
+
+        return results ?? [];
+    }
+
+    /// <summary>
+    /// Retrieves one page of invoices from FreeAgent with optional filtering, without following pagination links.
+    /// </summary>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of invoices per page, from 1 to <see cref="ClientBase.MaximumPerPage"/>.</param>
+    /// <param name="view">The view filter to apply, as for <see cref="GetAllAsync"/>. Defaults to "all".</param>
+    /// <param name="updatedSince">Optional filter to retrieve only invoices updated after this timestamp (ISO 8601 format).</param>
+    /// <param name="sort">Optional sort parameter. Use "created_at", "-created_at", "updated_at", or "-updated_at" (prefix with '-' for descending).</param>
+    /// <param name="nestedInvoiceItems">If true, includes invoice line items in the response. Defaults to false.</param>
+    /// <param name="contact">
+    /// Optional URI of a contact, to get only the invoices for that contact: the <c>contact</c> parameter that
+    /// <see cref="GetAllByContactAsync"/> sends. It cannot be combined with <paramref name="project"/>.
+    /// </param>
+    /// <param name="project">
+    /// Optional URI of a project, to get only the invoices related to that project: the <c>project</c>
+    /// parameter that <see cref="GetAllByProjectAsync"/> sends. It cannot be combined with <paramref name="contact"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the page of
+    /// <see cref="Invoice"/> objects, the total number of matching invoices if FreeAgent sends it, and whether a
+    /// later page exists.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when both <paramref name="contact"/> and <paramref name="project"/> are given, or when either is
+    /// relative or has a query string or fragment.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more
+    /// than <see cref="ClientBase.MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// <para>
+    /// This method sends exactly one request, GET /v2/invoices with the same filter parameters as
+    /// <see cref="GetAllAsync"/>, then <c>contact</c> or <c>project</c> if given, plus <c>page</c> and
+    /// <c>per_page</c>. The result is not cached, so every call sends a request.
+    /// </para>
+    /// <para>
+    /// FreeAgent documents listing the invoices of a contact and of a project as separate requests, each with
+    /// only that parameter, so this method refuses to send both. It does send <c>contact</c> or <c>project</c>
+    /// with the other filters, including <c>view=all</c>, which is FreeAgent's default view; FreeAgent does not
+    /// document how it combines them with the other filters.
+    /// </para>
+    /// </remarks>
+    public async Task<FreeAgentPage<Invoice>> GetPageAsync(
+        int page,
+        int perPage,
+        string view = "all",
+        DateTimeOffset? updatedSince = null,
+        string? sort = null,
+        bool nestedInvoiceItems = false,
+        Uri? contact = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(view, updatedSince, sort, nestedInvoiceItems, contact, project);
+
+        return await this.freeAgentClient.ExecutePageRequestAsync<InvoicesRoot, Invoice>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?{queryString}"),
+            page,
+            perPage,
+            root => root.Invoices,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Builds the query string, without its leading <c>?</c>, of a request for the invoices list, shared by
+    /// <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// </summary>
+    private static string ListQuery(
+        string view,
+        DateTimeOffset? updatedSince,
+        string? sort,
+        bool nestedInvoiceItems,
+        Uri? contact,
+        Uri? project)
+    {
         ArgumentNullException.ThrowIfNull(view);
+
+        if (contact is not null && project is not null)
+        {
+            throw new ArgumentException("Give a contact or a project, not both: FreeAgent lists the invoices of a contact and of a project separately.", nameof(project));
+        }
 
         List<string> queryParams = [$"view={Uri.EscapeDataString(view)}"];
 
@@ -133,22 +235,17 @@ public class Invoices
             queryParams.Add("nested_invoice_items=true");
         }
 
-        string queryString = string.Join("&", queryParams);
-        string cacheKey = $"{InvoicesEndPoint}?{queryString}";
-
-        CancellationToken generation = this.cacheGeneration.Capture();
-
-        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
+        if (contact is not null)
         {
-            List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?{queryString}"), cancellationToken)
-                .ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Invoices)];
-            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+            queryParams.Add($"contact={QueryValue.AbsoluteUri(contact)}");
         }
 
-        return results ?? [];
+        if (project is not null)
+        {
+            queryParams.Add($"project={QueryValue.AbsoluteUri(project)}");
+        }
+
+        return string.Join("&", queryParams);
     }
 
     /// <summary>

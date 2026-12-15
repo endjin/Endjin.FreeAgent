@@ -650,6 +650,6 @@ public class ContactsTests
         }
 
         // Assert
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=active&updated_since=2025-03-15T09%3A30%3A00.000Z");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=active&updated_since=2025-03-15T09%3A30%3A00.000Z&per_page=100");
     }
 }

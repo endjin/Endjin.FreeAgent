@@ -81,6 +81,22 @@ public abstract class ClientBase
     /// </remarks>
     public static int MaximumPageCount { get; } = 10_000;
 
+    /// <summary>
+    /// The most items that FreeAgent returns on one page of a list: the largest <c>per_page</c> value it accepts.
+    /// </summary>
+    /// <remarks>
+    /// FreeAgent returns 25 items per page unless a request sends <c>per_page</c>.
+    /// <see cref="ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> asks for this many on the first page of a
+    /// list, so a list needs a quarter of the requests, and
+    /// <see cref="ExecutePageRequestAsync{TRoot, T}(Uri, int, int, Func{TRoot, IEnumerable{T}?}, CancellationToken)"/>
+    /// accepts no more than this.
+    /// </remarks>
+    public const int MaximumPerPage = 100;
+
+    private const string PageParameter = "page";
+    private const string PerPageParameter = "per_page";
+    private const string TotalCountHeader = "X-Total-Count";
+
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
@@ -932,15 +948,30 @@ public abstract class ClientBase
     /// against the URI of the page it came from.
     /// </para>
     /// <para>
+    /// The first request asks for <see cref="MaximumPerPage"/> items per page by adding
+    /// <c>per_page=100</c> to the query string of <paramref name="uri"/>, unless that query string already
+    /// has a <c>per_page</c> parameter, which is then sent unchanged. FreeAgent's next links keep the
+    /// <c>per_page</c> value of the request, and are followed exactly as FreeAgent sends them. Without
+    /// <c>per_page</c>, FreeAgent returns 25 items per page, so a long list would need four times as many
+    /// requests and could reach FreeAgent's rate limit.
+    /// </para>
+    /// <para>
     /// The pages already yielded stay yielded when a later page throws.
+    /// </para>
+    /// <para>
+    /// Changed in 2.1.0: the first request now sends <c>per_page=100</c> when <paramref name="uri"/> has no
+    /// <c>per_page</c> parameter. Before, it was sent as given, and FreeAgent returned 25 items per page.
     /// </para>
     /// </remarks>
     public async IAsyncEnumerable<T> ExecuteRequestAndFollowLinksAsyncEnumerable<T>(Uri uri, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(uri);
 
-        Uri? currentUri = uri;
-        HashSet<string> requested = new(StringComparer.Ordinal) { PageKey(uri) };
+        Uri? currentUri = HasQueryParameter(uri, PerPageParameter)
+            ? uri
+            : WithQueryParameters(uri, (PerPageParameter, MaximumPerPage));
+        // Both the URI as given and as sent count as requested, so a next link back to either is a loop.
+        HashSet<string> requested = new(StringComparer.Ordinal) { PageKey(uri), PageKey(currentUri) };
         int pageCount = 0;
 
         while (currentUri != null)
@@ -1009,7 +1040,7 @@ public abstract class ClientBase
     /// <para>
     /// This method handles FreeAgent's pagination by:
     /// <list type="number">
-    /// <item><description>Making the initial request to the provided URI</description></item>
+    /// <item><description>Making the initial request to the provided URI, with <c>per_page=100</c> added unless it already has a <c>per_page</c> parameter</description></item>
     /// <item><description>Parsing the Link header to find the "next" page URI</description></item>
     /// <item><description>Recursively fetching all subsequent pages</description></item>
     /// <item><description>Combining all results into a single list</description></item>
@@ -1030,6 +1061,137 @@ public abstract class ClientBase
             results.Add(item);
         }
         return results;
+    }
+
+    /// <summary>
+    /// Executes one HTTP GET request for a single page of a list, without following pagination links.
+    /// </summary>
+    /// <typeparam name="TRoot">The type of the response body, such as <c>ExpensesRoot</c>.</typeparam>
+    /// <typeparam name="T">The type of the items in the list.</typeparam>
+    /// <param name="uri">
+    /// The absolute URI of the list, with any filter parameters in its query string. Any <c>page</c> or
+    /// <c>per_page</c> parameter it has is replaced.
+    /// </param>
+    /// <param name="page">The one-based number of the page to get.</param>
+    /// <param name="perPage">The number of items per page, from 1 to <see cref="MaximumPerPage"/>.</param>
+    /// <param name="selectItems">
+    /// Gets the items from the response body, such as <c>root =&gt; root.Expenses</c>. If it returns
+    /// <see langword="null"/>, the page has no items.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>
+    /// The page: its items, the page number and page size requested, the total number of items in the list
+    /// if the response says, and whether a later page exists.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="uri"/> or <paramref name="selectItems"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="page"/> is less than 1, or <paramref name="perPage"/> is less than 1 or more than
+    /// <see cref="MaximumPerPage"/>.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
+    /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the response cannot be deserialized, or when <paramref name="uri"/> is relative or has a
+    /// different scheme, host or port than the API base URL.
+    /// </exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
+    /// <remarks>
+    /// <para>
+    /// The request sets the <c>page</c> and <c>per_page</c> query parameters, replacing any that
+    /// <paramref name="uri"/> has, and goes through the same pipeline as every other request:
+    /// authorization, a single token refresh after a 401, retries of transient failures, and
+    /// <see cref="FreeAgentApiException"/> on failure. Exactly one page is requested: a <c>rel="next"</c>
+    /// link in the response only sets <see cref="FreeAgentPage{T}.HasNextPage"/>, and is never followed.
+    /// </para>
+    /// <para>
+    /// <see cref="FreeAgentPage{T}.TotalCount"/> comes from the response's <c>X-Total-Count</c> header, and is
+    /// <see langword="null"/> when the header is missing or is not a non-negative whole number.
+    /// </para>
+    /// <para>
+    /// Use this method to read a long list a page at a time, for example to show it to a user, or to stay
+    /// within FreeAgent's limit of 120 requests a minute, instead of reading every page at once with
+    /// <see cref="ExecuteRequestAndFollowLinksAsync{T}"/>.
+    /// </para>
+    /// </remarks>
+    public async Task<FreeAgentPage<T>> ExecutePageRequestAsync<TRoot, T>(
+        Uri uri,
+        int page,
+        int perPage,
+        Func<TRoot, IEnumerable<T>?> selectItems,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+        ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(perPage, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(perPage, MaximumPerPage);
+        ArgumentNullException.ThrowIfNull(selectItems);
+
+        Uri pageUri = WithQueryParameters(uri, (PageParameter, page), (PerPageParameter, perPage));
+
+        using HttpResponseMessage response = await this.GetAsync(pageUri, cancellationToken).ConfigureAwait(false);
+
+        string jsonContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        TRoot root = JsonSerializer.Deserialize<TRoot>(jsonContent, SharedJsonOptions.Instance) ?? throw new InvalidOperationException("Failed to deserialize response content.");
+
+        List<T> items = [.. selectItems(root) ?? []];
+        bool hasNextPage = ExtractLinksFromHeader(response.Headers, pageUri)
+            .Any(link => string.Equals(link.Rel, "next", StringComparison.OrdinalIgnoreCase));
+
+        return new FreeAgentPage<T>(items.AsReadOnly(), page, perPage, ReadTotalCount(response), hasNextPage);
+    }
+
+    /// <summary>
+    /// Reads the <c>X-Total-Count</c> header of a response.
+    /// </summary>
+    /// <param name="response">The response.</param>
+    /// <returns>The header's value, or <see langword="null"/> if it is missing or not a non-negative whole number.</returns>
+    private static int? ReadTotalCount(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues(TotalCountHeader, out IEnumerable<string>? values)
+            && values.FirstOrDefault() is string value
+            && int.TryParse(value.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int totalCount))
+        {
+            return totalCount;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gets whether a URI's query string has a parameter with the given name.
+    /// </summary>
+    /// <param name="uri">An absolute URI.</param>
+    /// <param name="name">The parameter name, compared ordinally.</param>
+    /// <returns><see langword="true"/> if the query string has the parameter, with or without a value.</returns>
+    private static bool HasQueryParameter(Uri uri, string name) =>
+        QueryParameters(uri).Any(parameter => IsParameter(parameter, name));
+
+    /// <summary>
+    /// Gets a URI whose query string has the given parameters, each replacing every parameter of the same
+    /// name that the URI has. The other parameters, their order, and the fragment are kept; the new
+    /// parameters are added at the end in the order given.
+    /// </summary>
+    /// <param name="uri">An absolute URI.</param>
+    /// <param name="parameters">The parameters to set.</param>
+    /// <returns>The new URI.</returns>
+    private static Uri WithQueryParameters(Uri uri, params (string Name, int Value)[] parameters)
+    {
+        IEnumerable<string> kept = QueryParameters(uri)
+            .Where(parameter => !parameters.Any(p => IsParameter(parameter, p.Name)));
+        IEnumerable<string> added = parameters
+            .Select(p => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{p.Name}={p.Value}"));
+
+        return new Uri(uri.GetLeftPart(UriPartial.Path) + "?" + string.Join("&", kept.Concat(added)) + uri.Fragment);
+    }
+
+    private static IEnumerable<string> QueryParameters(Uri uri) =>
+        uri.GetComponents(UriComponents.Query, UriFormat.UriEscaped).Split('&', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool IsParameter(string parameter, string name)
+    {
+        int equals = parameter.IndexOf('=', StringComparison.Ordinal);
+        ReadOnlySpan<char> parameterName = equals < 0 ? parameter : parameter.AsSpan(0, equals);
+        return parameterName.Equals(name, StringComparison.Ordinal);
     }
 
     /// <summary>
