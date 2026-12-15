@@ -239,7 +239,8 @@ public class Contacts
     /// </remarks>
     public async Task<Contact> GetByOrganisationNameAsync(string organisationName, CancellationToken cancellationToken = default)
     {
-        string cacheKey = $"{ContactsEndPoint}/{organisationName}";
+        // Not "contacts/{name}", which is the key GetByIdAsync uses for a contact whose id is that name.
+        string cacheKey = $"{ContactsEndPoint}:organisation-name:{organisationName}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
