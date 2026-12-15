@@ -267,7 +267,6 @@ namespace Endjin.FreeAgent.Client;
 [JsonSerializable(typeof(StockItem))]
 [JsonSerializable(typeof(List<StockItem>))]
 [JsonSerializable(typeof(TaskItem))]
-[JsonSerializable(typeof(Task))]
 [JsonSerializable(typeof(TaxTimelineItem))]
 [JsonSerializable(typeof(Timeslip))]
 [JsonSerializable(typeof(Domain.Timer))]

@@ -31,12 +31,6 @@ public class JsonDefaultsConventionTests
 
     private static readonly NullabilityInfoContext Nullability = new();
 
-    /// <summary>
-    /// Registered types that are not FreeAgent API types and cannot be deserialised. The context registers
-    /// <see cref="System.Threading.Tasks.Task"/>, apparently in error, as no Domain type is named <c>Task</c>.
-    /// </summary>
-    private static readonly HashSet<Type> NotApiTypes = [typeof(Task)];
-
     [TestMethod]
     [DataRow(SourceGen)]
     [DataRow(Reflection)]
@@ -46,7 +40,7 @@ public class JsonDefaultsConventionTests
         // a type with required properties is checked like any other.
         JsonSerializerOptions options = WithoutRequiredProperties(OptionsNamed(optionsName));
         List<Type> registered = RegisteredTypes();
-        List<Type> objectTypes = [.. registered.Where(t => !NotApiTypes.Contains(t) && SharedJsonOptions.SourceGenOptions.GetTypeInfo(t).Kind == JsonTypeInfoKind.Object)];
+        List<Type> objectTypes = [.. registered.Where(t => SharedJsonOptions.SourceGenOptions.GetTypeInfo(t).Kind == JsonTypeInfoKind.Object)];
         List<string> failures = [];
 
         // Act
@@ -78,9 +72,9 @@ public class JsonDefaultsConventionTests
         objectTypes.ShouldContain(typeof(Bill));
         objectTypes.ShouldContain(typeof(Project), "A type with required properties should be checked.");
         registered
-            .Where(t => !objectTypes.Contains(t) && !NotApiTypes.Contains(t))
+            .Where(t => !objectTypes.Contains(t))
             .ShouldAllBe(t => SharedJsonOptions.SourceGenOptions.GetTypeInfo(t).Kind != JsonTypeInfoKind.Object);
-        NotApiTypes.ShouldAllBe(t => registered.Contains(t), "Remove an exclusion once its type is no longer registered.");
+        registered.ShouldNotContain(typeof(Task), "System.Threading.Tasks.Task is not a FreeAgent type; the domain type is TaskItem.");
         failures.ShouldBeEmpty(
             $"With {optionsName}:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
     }
