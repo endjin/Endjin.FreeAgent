@@ -425,7 +425,13 @@ public class Timeslips
     /// <para>
     /// Minimum Access Level: Time
     /// </para>
+    /// <para>
+    /// This overload sends the timeslip's <c>url</c> in the request body and returns nothing. Use
+    /// <see cref="UpdateAsync(string, Timeslip, CancellationToken)"/>, which takes the ID separately and returns the
+    /// updated timeslip, like the <c>UpdateAsync</c> methods of the other resources.
+    /// </para>
     /// </remarks>
+    [Obsolete("Use UpdateAsync(string id, Timeslip timeslip, CancellationToken), which takes the timeslip ID separately and returns the updated timeslip.")]
     public async Task UpdateAsync(Timeslip timeslip, CancellationToken cancellationToken = default)
     {
         string timeslipId = timeslip.Url?.Segments.Last() ?? throw new ArgumentException("Timeslip.Url cannot be null.", nameof(timeslip));
@@ -433,6 +439,52 @@ public class Timeslips
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{timeslipId}"), root, cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Updates an existing timeslip in FreeAgent and returns it as updated.
+    /// </summary>
+    /// <param name="id">The unique identifier of the timeslip to update.</param>
+    /// <param name="timeslip">
+    /// The fields to change. Set only the fields that should change: properties left <see langword="null"/> are not
+    /// sent, so FreeAgent keeps their current values. <see cref="Timeslip.Url"/> is not needed.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated <see cref="Timeslip"/>.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="timeslip"/> is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls PUT /v2/timeslips/{id} to update the timeslip. FreeAgent's documentation shows no body in
+    /// the response, so when the response has none, this method reads the timeslip with
+    /// <see cref="GetByIdAsync(string, CancellationToken)"/>. The update has already expired the cache, so that read
+    /// goes to FreeAgent.
+    /// </para>
+    /// <para>
+    /// Minimum Access Level: Time
+    /// </para>
+    /// </remarks>
+    public async Task<Timeslip> UpdateAsync(string id, Timeslip timeslip, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(timeslip);
+
+        TimeslipRoot root = new() { Timeslip = timeslip };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
+
+        byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+        if (body.Length == 0)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        TimeslipRoot? result = JsonSerializer.Deserialize<TimeslipRoot>(body, SharedJsonOptions.SourceGenOptions);
+
+        return result?.Timeslip ?? throw new InvalidOperationException("Failed to update timeslip");
     }
 
     /// <summary>
