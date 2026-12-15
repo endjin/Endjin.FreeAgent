@@ -36,5 +36,5 @@ public record EmailAddressesRoot
     /// These can be used as the sender address when emailing invoices, estimates, or credit notes.
     /// </value>
     [JsonPropertyName("email_addresses")]
-    public List<string> EmailAddresses { get; init; } = [];
+    public List<string> EmailAddresses { get; init => field = value ?? []; } = [];
 }

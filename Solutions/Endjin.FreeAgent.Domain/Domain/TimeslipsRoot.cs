@@ -20,5 +20,5 @@ public record TimeslipsRoot
     /// An immutable list of <see cref="Timeslip"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("timeslips")]
-    public ImmutableList<Timeslip> Timeslips { get; init; } = [];
+    public ImmutableList<Timeslip> Timeslips { get; init => field = value ?? []; } = [];
 }

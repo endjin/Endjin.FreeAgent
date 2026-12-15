@@ -20,5 +20,5 @@ public record BankAccountsRoot
     /// A list of <see cref="BankAccount"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("bank_accounts")]
-    public List<BankAccount> BankAccounts { get; init; } = [];
+    public List<BankAccount> BankAccounts { get; init => field = value ?? []; } = [];
 }

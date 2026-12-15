@@ -20,5 +20,5 @@ public record BillsRoot
     /// A list of <see cref="Bill"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("bills")]
-    public List<Bill> Bills { get; init; } = [];
+    public List<Bill> Bills { get; init => field = value ?? []; } = [];
 }

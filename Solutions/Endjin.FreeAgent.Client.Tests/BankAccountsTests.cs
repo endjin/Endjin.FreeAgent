@@ -232,6 +232,42 @@ public class BankAccountsTests
     }
 
     [TestMethod]
+    public async Task GetByIdAsync_EmptyBodyThenValidBody_DoesNotCacheTheEmptyResult()
+    {
+        // Arrange: the first response has no bank account.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+
+        // Act 1: the empty body is reported as an error.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.bankAccounts.GetByIdAsync("124"));
+
+        // Act 2: the next call sends a new request, rather than serving the empty result from the cache.
+        BankAccountRoot root = new()
+        {
+            BankAccount = new BankAccount
+            {
+                Url = new Uri("https://api.freeagent.com/v2/bank_accounts/124"),
+                Name = "After Empty",
+            },
+        };
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json")
+        };
+        BankAccount second = await this.bankAccounts.GetByIdAsync("124");
+
+        // Act 3: the valid result is cached.
+        BankAccount third = await this.bankAccounts.GetByIdAsync("124");
+
+        // Assert
+        second.Name.ShouldBe("After Empty");
+        third.Name.ShouldBe("After Empty");
+        this.messageHandler.CallCount.ShouldBe(2);
+    }
+
+    [TestMethod]
     public async Task UpdateAsync_WithValidChanges_ReturnsUpdatedBankAccount()
     {
         // Arrange

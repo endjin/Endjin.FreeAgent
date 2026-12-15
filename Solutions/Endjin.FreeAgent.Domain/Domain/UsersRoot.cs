@@ -20,5 +20,5 @@ public record UsersRoot
     /// An immutable list of <see cref="User"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("users")]
-    public ImmutableList<User> Users { get; init; } = [];
+    public ImmutableList<User> Users { get; init => field = value ?? []; } = [];
 }

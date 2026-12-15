@@ -119,6 +119,42 @@ public class AttachmentsTests
     }
 
     [TestMethod]
+    public async Task GetByIdAsync_EmptyBodyThenValidBody_DoesNotCacheTheEmptyResult()
+    {
+        // Arrange: the first response has no attachment.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+
+        // Act 1: the empty body is reported as an error.
+        await Should.ThrowAsync<InvalidOperationException>(() => this.attachments.GetByIdAsync("80"));
+
+        // Act 2: the next call sends a new request, rather than serving the empty result from the cache.
+        AttachmentRoot root = new()
+        {
+            Attachment = new Attachment
+            {
+                Url = new Uri("https://api.freeagent.com/v2/attachments/80"),
+                Filename = "after-empty.pdf",
+            },
+        };
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json")
+        };
+        Attachment second = await this.attachments.GetByIdAsync("80");
+
+        // Act 3: the valid result is cached.
+        Attachment third = await this.attachments.GetByIdAsync("80");
+
+        // Assert
+        second.Filename.ShouldBe("after-empty.pdf");
+        third.Filename.ShouldBe("after-empty.pdf");
+        this.messageHandler.CallCount.ShouldBe(2);
+    }
+
+    [TestMethod]
     public async Task DeleteAsync_WithValidId_DeletesAttachment()
     {
         // Arrange

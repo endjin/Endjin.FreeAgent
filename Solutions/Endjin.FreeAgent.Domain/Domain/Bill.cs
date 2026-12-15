@@ -429,7 +429,7 @@ public record Bill
     /// </value>
     [JsonPropertyName("bill_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableArray<BillItem> BillItems { get; init; } = [];
+    public ImmutableArray<BillItem> BillItems { get; init => field = value.IsDefault ? [] : value; } = [];
 
     /// <summary>
     /// Gets the date and time when this bill was created.
