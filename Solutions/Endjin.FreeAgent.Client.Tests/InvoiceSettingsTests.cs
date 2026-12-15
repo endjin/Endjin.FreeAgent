@@ -216,6 +216,42 @@ public class InvoiceSettingsTests
         this.messageHandler.CallCount.ShouldBe(3);
     }
 
+    [TestMethod]
+    public async Task GetDefaultAdditionalTextAsync_ResponseBodyIsNull_ThrowsAndDoesNotCache()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponse("null");
+
+        // Act
+        await Should.ThrowAsync<InvalidOperationException>(() => this.invoiceSettings.GetDefaultAdditionalTextAsync());
+
+        this.messageHandler.Response = JsonResponse("""{"default_additional_text":"Fresh text"}""");
+        InvoiceDefaultAdditionalText result = await this.invoiceSettings.GetDefaultAdditionalTextAsync();
+
+        // Assert
+        result.Text.ShouldBe("Fresh text");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetDefaultAdditionalTextAsync_RootHasNoText_ReturnsNullTextAndCachesIt()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponse("""{}""");
+
+        // Act
+        InvoiceDefaultAdditionalText first = await this.invoiceSettings.GetDefaultAdditionalTextAsync();
+        InvoiceDefaultAdditionalText second = await this.invoiceSettings.GetDefaultAdditionalTextAsync();
+
+        // Assert
+        first.Text.ShouldBeNull();
+        second.Text.ShouldBeNull();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    private static HttpResponseMessage JsonResponse(string json) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
     [TestCleanup]
     public void Cleanup()
     {

@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -486,5 +487,33 @@ public class JournalSetsTests
         this.cache?.Dispose();
         this.httpClient?.Dispose();
         this.messageHandler?.Dispose();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_DatesUnderThaiCulture_SendsInvariantGregorianDatesAndUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.journalSets.GetAllAsync(
+                fromDate: new DateOnly(2025, 3, 6),
+                toDate: new DateOnly(2025, 3, 31),
+                updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?from_date=2025-03-06&to_date=2025-03-31&updated_since=2025-03-15T09%3A30%3A00.000Z");
     }
 }

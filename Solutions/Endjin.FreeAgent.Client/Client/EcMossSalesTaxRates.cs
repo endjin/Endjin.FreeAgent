@@ -2,8 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
-
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -70,7 +68,7 @@ public class EcMossSalesTaxRates
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(country);
 
-        string dateString = date.ToString("yyyy-MM-dd");
+        string dateString = QueryValue.Date(date);
         string cacheKey = $"ec_moss_sales_tax_rates_{country}_{dateString}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -81,12 +79,11 @@ public class EcMossSalesTaxRates
         }
 
         string encodedCountry = Uri.EscapeDataString(country);
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"/v2/ec_moss/sales_tax_rates?country={encodedCountry}&date={dateString}"), cancellationToken).ConfigureAwait(false);
+        List<EcMossSalesTaxRatesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<EcMossSalesTaxRatesRoot>(
+            new Uri(this.client.ApiBaseUrl, $"/v2/ec_moss/sales_tax_rates?country={encodedCountry}&date={dateString}"),
+            cancellationToken).ConfigureAwait(false);
 
-        EcMossSalesTaxRatesRoot? root = await response.Content.ReadFromJsonAsync<EcMossSalesTaxRatesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<EcMossSalesTaxRate> rates = root?.SalesTaxRates ?? [];
+        IEnumerable<EcMossSalesTaxRate> rates = [.. pages.SelectMany(page => page.SalesTaxRates ?? [])];
 
         this.cacheGeneration.Set(cacheKey, rates, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 

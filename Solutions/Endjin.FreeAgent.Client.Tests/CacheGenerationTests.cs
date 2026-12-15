@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections;
+using System.Globalization;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -22,7 +23,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// invalidated, and nothing is kept per cache key.
 /// </summary>
 [TestClass]
-public class CacheGenerationTests
+public partial class CacheGenerationTests
 {
     private MemoryCache cache = null!;
     private GatedHandler handler = null!;
@@ -202,6 +203,35 @@ public class CacheGenerationTests
 
         // Act
         generation.Set("key", "value", generation.Capture());
+
+        // Assert
+        generation.TryGet("key", out string? cached).ShouldBeTrue();
+        cached.ShouldBe("value");
+    }
+
+    [TestMethod]
+    public void Set_NullValue_CachesNothing()
+    {
+        // Arrange
+        CacheGeneration generation = new(this.cache);
+
+        // Act
+        generation.Set<string?>("key", null, generation.Capture(), slidingExpiration: TimeSpan.FromMinutes(5));
+
+        // Assert
+        this.cache.TryGetValue("key", out object? _).ShouldBeFalse();
+        generation.TryGet("key", out string? _).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public void Set_NullValueOverACachedValue_LeavesTheCachedValue()
+    {
+        // Arrange
+        CacheGeneration generation = new(this.cache);
+        generation.Set<string?>("key", "value", generation.Capture());
+
+        // Act
+        generation.Set<string?>("key", null, generation.Capture(), new MemoryCacheEntryOptions());
 
         // Assert
         generation.TryGet("key", out string? cached).ShouldBeTrue();
@@ -454,7 +484,7 @@ public class CacheGenerationTests
             {
                 int floor = Volatile.Read(ref completedVersion);
                 IEnumerable<NoteItem> list = await notes.GetAllByProjectUrlAsync(project);
-                if (int.Parse(list.Single().Note!) < floor)
+                if (int.Parse(list.Single().Note!, CultureInfo.InvariantCulture) < floor)
                 {
                     Interlocked.Increment(ref violations);
                 }
@@ -465,7 +495,7 @@ public class CacheGenerationTests
 
         // Act
         await window.RunAsync(StressDuration, () => Interlocked.Read(ref reads) > 100 && Volatile.Read(ref serverVersion) > 10, [writer, .. readers]);
-        int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!);
+        int finalRead = int.Parse((await notes.GetAllByProjectUrlAsync(project)).Single().Note!, CultureInfo.InvariantCulture);
 
         // Assert
         Console.WriteLine($"reads={reads} writes={serverVersion} violations={violations}");
@@ -771,7 +801,7 @@ public class CacheGenerationTests
     }
 
     private static TimeSpan StressDuration => TimeSpan.FromMilliseconds(
-        int.TryParse(Environment.GetEnvironmentVariable("FREEAGENT_CACHE_STRESS_MS"), out int milliseconds) ? milliseconds : 1500);
+        int.TryParse(Environment.GetEnvironmentVariable("FREEAGENT_CACHE_STRESS_MS"), CultureInfo.InvariantCulture, out int milliseconds) ? milliseconds : 1500);
 
     private static void PublishCompleted(ref int completedVersion, int version)
     {

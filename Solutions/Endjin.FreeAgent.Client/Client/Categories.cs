@@ -101,21 +101,16 @@ public class Categories
 
         if (!this.cacheGeneration.TryGet(cacheKey, out CategoriesRoot? results) || results is null)
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false);
+            results = new CategoriesRoot();
+            await foreach (CategoriesRoot page in this.freeAgentClient.ExecuteRequestAndFollowLinksAsyncEnumerable<CategoriesRoot>(
+                new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken).ConfigureAwait(false))
+            {
+                results.AdminExpensesCategories.AddRange(page.AdminExpensesCategories);
+                results.CostOfSalesCategories.AddRange(page.CostOfSalesCategories);
+                results.IncomeCategories.AddRange(page.IncomeCategories);
+                results.GeneralCategories.AddRange(page.GeneralCategories);
+            }
 
-            CategoriesRoot? root = await response.Content.ReadFromJsonAsync<CategoriesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-            // The source-generated serializer sets a group that is missing from the response to null,
-            // so replace any missing group with an empty list.
-            results = root is null
-                ? new CategoriesRoot()
-                : root with
-                {
-                    AdminExpensesCategories = root.AdminExpensesCategories ?? [],
-                    CostOfSalesCategories = root.CostOfSalesCategories ?? [],
-                    IncomeCategories = root.IncomeCategories ?? [],
-                    GeneralCategories = root.GeneralCategories ?? [],
-                };
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 

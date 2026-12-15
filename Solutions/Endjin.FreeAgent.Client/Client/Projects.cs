@@ -140,7 +140,7 @@ public class Projects
     /// </remarks>
     public async Task<IEnumerable<Project>> GetByContactAsync(Uri contactUri, CancellationToken cancellationToken = default)
     {
-        string urlSegment = $"{ProjectEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}";
+        string urlSegment = $"{ProjectEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}";
         string cacheKey = urlSegment;
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -571,7 +571,8 @@ public class Projects
     /// </remarks>
     public async Task<Project> GetByNameAsync(string name, CancellationToken cancellationToken = default)
     {
-        string cacheKey = $"{ProjectEndPoint}/{name}";
+        // Not "projects/{name}", which is the key GetByIdAsync uses for a project whose id is that name.
+        string cacheKey = $"{ProjectEndPoint}:name:{name}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 

@@ -147,13 +147,13 @@ public class ResourceEscapingTests
     }
 
     [TestMethod]
-    public async Task TimeslipsGetAllAsync_UpdatedSinceWithPositiveOffset_KeepsThePlusSign()
+    public async Task TimeslipsGetAllAsync_UpdatedSinceWithPositiveOffset_SendsTheUtcTimestamp()
     {
         DateTimeOffset updatedSince = new(2024, 1, 15, 10, 30, 0, TimeSpan.FromHours(1));
 
         await this.freeAgentClient.Timeslips.GetAllAsync(updatedSince: updatedSince);
 
-        this.ShouldHaveOnlyQueryParameter("updated_since", "2024-01-15T10:30:00.0000000+01:00");
+        this.ShouldHaveOnlyQueryParameter("updated_since", "2024-01-15T09:30:00.000Z");
     }
 
     [TestMethod]

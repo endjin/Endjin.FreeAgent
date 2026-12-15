@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -463,5 +464,30 @@ public class SelfAssessmentReturnsTests
 
         // Assert - should have called API 3 times (initial list, mark as filed, list after invalidation)
         this.messageHandler.CallCount.ShouldBe(3);
+    }
+
+    [TestMethod]
+    public async Task MarkPaymentAsPaidAsync_UnderThaiCulture_SendsGregorianDates()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"self_assessment_return":{"url":"https://api.freeagent.com/v2/users/1/self_assessment_returns/2024-04-05","period_starts_on":"2023-04-06","period_ends_on":"2024-04-05","payments":[],"filing_due_on":"2025-01-31","filing_status":"unfiled"}}""", Encoding.UTF8, "application/json"),
+        };
+        CultureInfo original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        // Act
+        try
+        {
+            await this.selfAssessmentReturns.MarkPaymentAsPaidAsync("1", new DateOnly(2024, 4, 5), new DateOnly(2025, 1, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/users/1/self_assessment_returns/2024-04-05/payments/2025-01-31/mark_as_paid");
     }
 }

@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -371,5 +372,30 @@ public class TrialBalancesTests
 
         // Assert
         json.ShouldContain("\"trial_balance_summary\":");
+    }
+
+    [TestMethod]
+    public async Task GetSummaryAsync_UnderThaiCulture_SendsGregorianDates()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"trial_balance_summary":[]}""", Encoding.UTF8, "application/json"),
+        };
+        CultureInfo original = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+
+        // Act
+        try
+        {
+            await this.trialBalances.GetSummaryAsync(new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/accounting/trial_balance/summary?from_date=2024-01-01&to_date=2024-12-31");
     }
 }

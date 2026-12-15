@@ -20,5 +20,5 @@ public record VatReturnsRoot
     /// A list of <see cref="VatReturn"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("vat_returns")]
-    public List<VatReturn> VatReturns { get; init; } = [];
+    public List<VatReturn> VatReturns { get; init => field = value ?? []; } = [];
 }

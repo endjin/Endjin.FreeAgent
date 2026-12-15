@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -89,11 +88,11 @@ public class CisBands
 
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<CisBand>? results))
         {
-            using HttpResponseMessage response = await this.freeAgentClient.GetAsync(new Uri(freeAgentClient.ApiBaseUrl, CisBandsEndPoint), cancellationToken).ConfigureAwait(false);
+            List<CisBandsResponse> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<CisBandsResponse>(
+                new Uri(freeAgentClient.ApiBaseUrl, CisBandsEndPoint),
+                cancellationToken).ConfigureAwait(false);
 
-            CisBandsResponse? cisBandsResponse = await response.Content.ReadFromJsonAsync<CisBandsResponse>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-            results = cisBandsResponse?.AvailableBands ?? [];
+            results = [.. pages.SelectMany(page => page.AvailableBands ?? [])];
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 

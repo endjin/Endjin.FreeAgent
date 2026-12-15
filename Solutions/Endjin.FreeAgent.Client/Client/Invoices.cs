@@ -120,7 +120,7 @@ public class Invoices
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (!string.IsNullOrEmpty(sort))
@@ -203,7 +203,7 @@ public class Invoices
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
@@ -236,7 +236,7 @@ public class Invoices
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Invoice>? results))
         {
             List<InvoicesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoicesRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?project={QueryValue.AbsoluteUri(projectUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Invoices)];
@@ -616,14 +616,13 @@ public class Invoices
     /// This method calls GET /v2/invoices/timeline to retrieve a chronological log of all invoice-related
     /// activities including creation, updates, emails sent, payments received, and status changes.
     /// The timeline provides a complete audit trail for invoice lifecycle management.
+    /// Pagination links are followed so that the entries from every page are returned.
     /// </remarks>
     public async Task<IEnumerable<InvoiceTimelineEntry>> GetTimelineAsync(CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.freeAgentClient.GetAsync(
+        List<InvoiceTimelineRoot> pages = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<InvoiceTimelineRoot>(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/timeline"), cancellationToken).ConfigureAwait(false);
 
-        InvoiceTimelineRoot? root = await response.Content.ReadFromJsonAsync<InvoiceTimelineRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        return root?.TimelineEntries ?? [];
+        return [.. pages.SelectMany(page => page.TimelineEntries ?? [])];
     }
 }

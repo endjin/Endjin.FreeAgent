@@ -225,6 +225,42 @@ public class EstimateSettingsTests
         this.messageHandler.CallCount.ShouldBe(3);
     }
 
+    [TestMethod]
+    public async Task GetDefaultAdditionalTextAsync_ResponseBodyIsNull_ThrowsAndDoesNotCache()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponse("null");
+
+        // Act
+        await Should.ThrowAsync<InvalidOperationException>(() => this.estimateSettings.GetDefaultAdditionalTextAsync());
+
+        this.messageHandler.Response = JsonResponse("""{"estimate":{"text":"Fresh text"}}""");
+        EstimateDefaultAdditionalText result = await this.estimateSettings.GetDefaultAdditionalTextAsync();
+
+        // Assert
+        result.Text.ShouldBe("Fresh text");
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+    }
+
+    [TestMethod]
+    public async Task GetDefaultAdditionalTextAsync_RootHasNoText_ReturnsNullTextAndCachesIt()
+    {
+        // Arrange
+        this.messageHandler.Response = JsonResponse("""{"estimate":null}""");
+
+        // Act
+        EstimateDefaultAdditionalText first = await this.estimateSettings.GetDefaultAdditionalTextAsync();
+        EstimateDefaultAdditionalText second = await this.estimateSettings.GetDefaultAdditionalTextAsync();
+
+        // Assert
+        first.Text.ShouldBeNull();
+        second.Text.ShouldBeNull();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
+
+    private static HttpResponseMessage JsonResponse(string json) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
     [TestCleanup]
     public void Cleanup()
     {

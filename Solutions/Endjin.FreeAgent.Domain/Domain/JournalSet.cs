@@ -98,9 +98,15 @@ public record JournalSet
     /// An immutable list of <see cref="JournalEntry"/> objects. The total debits must equal total credits,
     /// where positive values represent debits and negative values represent credits.
     /// </value>
+    /// <remarks>
+    /// When this record is sent to FreeAgent, an empty collection is left out of the request body, so an
+    /// update made from a record read without its items does not send an empty array. To remove an item, send
+    /// it with <see cref="JournalEntry.Destroy"/> set to <see langword="true"/> (<c>_destroy</c>); an empty array is not a
+    /// way to remove items.
+    /// </remarks>
     [JsonPropertyName("journal_entries")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableList<JournalEntry> JournalEntries { get; init; } = [];
+    public ImmutableList<JournalEntry> JournalEntries { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the bank account data for opening balances.

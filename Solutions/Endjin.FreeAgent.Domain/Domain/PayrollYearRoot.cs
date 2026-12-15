@@ -22,7 +22,7 @@ public record PayrollYearRoot
     /// A list of <see cref="PayrollPeriod"/> objects representing each pay period in the tax year.
     /// </value>
     [JsonPropertyName("periods")]
-    public List<PayrollPeriod> Periods { get; init; } = [];
+    public List<PayrollPeriod> Periods { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the collection of HMRC payments for the tax year.
@@ -31,5 +31,5 @@ public record PayrollYearRoot
     /// A list of <see cref="PayrollPayment"/> objects representing amounts due to HMRC.
     /// </value>
     [JsonPropertyName("payments")]
-    public List<PayrollPayment> Payments { get; init; } = [];
+    public List<PayrollPayment> Payments { get; init => field = value ?? []; } = [];
 }

@@ -50,6 +50,37 @@ public abstract class ClientBase
     private readonly Lock syncRoot = new();
     private readonly SemaphoreSlim tokenRefreshLock = new(1, 1);
 
+    // Serializes InitializeAndAuthorizeAsync, so that concurrent first calls run one initialization.
+    private readonly SemaphoreSlim initializationLock = new(1, 1);
+
+    // The innermost call to the IAuthenticationProvider that this client is awaiting in the current async flow.
+    // Each scope is ended when its provider call returns, so work that the provider started, and that runs after
+    // it has returned, sees an ended scope and is not treated as a call from inside the provider.
+    private readonly AsyncLocal<ProviderCallScope?> providerCallScope = new();
+
+    private const string ProviderDeadlockMessage =
+        "A call to the FreeAgentClient was made while the client was waiting for its IAuthenticationProvider to return a "
+        + "token, and the call needs the {0} lock, which the client holds until that token request returns. If the "
+        + "provider waited for this call, neither would ever finish, so the call is refused. Make the call after the "
+        + "token request has returned, or get the token without calling this client.";
+
+    private const string ProviderRecursionMessage =
+        "A call to the FreeAgentClient was made from inside a token request that was itself made from inside the "
+        + "client's IAuthenticationProvider. A provider can call the client only one level deep, because a provider "
+        + "that called it again on every token request would never stop, so the call is refused. Get the token "
+        + "without calling this client again.";
+
+    /// <summary>
+    /// The most pages that <see cref="ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> and
+    /// <see cref="ExecuteRequestAndFollowLinksAsync{T}"/> request for one list.
+    /// </summary>
+    /// <remarks>
+    /// FreeAgent pages hold up to 100 items, so this allows up to a million items in one list. A response
+    /// whose next link would make the list longer is treated as a server fault, and the request throws
+    /// <see cref="InvalidOperationException"/> instead of requesting pages for ever.
+    /// </remarks>
+    public static int MaximumPageCount { get; } = 10_000;
+
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
@@ -148,42 +179,72 @@ public abstract class ClientBase
     /// Subsequent calls to this method after initialization complete have no effect.
     /// The initialization state is tracked by the <see cref="IsInitialized"/> property.
     /// </para>
+    /// <para>
+    /// Only one initialization runs at a time. Concurrent callers wait for it, and if it succeeds they
+    /// return without creating a client or fetching a token of their own. An initialization that fails or
+    /// is cancelled leaves the client uninitialized, so the next caller, or one already waiting, tries
+    /// again. Each caller's <paramref name="cancellationToken"/> cancels only that caller's wait or that
+    /// caller's own attempt; it does not fail the other callers.
+    /// </para>
     /// </remarks>
     [MemberNotNull(nameof(HttpClient))]
     public async Task InitializeAndAuthorizeAsync(CancellationToken cancellationToken = default)
     {
-        if (!this.IsInitialized)
+        this.ThrowIfCalledFromAuthenticationProvider();
+
+        if (this.IsInitialized)
         {
-            // Initialize HTTP clients using factory - required for proper resource management
-            lock (syncRoot)
+            return;
+        }
+
+        this.ThrowIfLockHeldByEnclosingProviderCall(HeldLocks.Initialization);
+
+        // The compiler checks [MemberNotNull] at each await, where the caller receives an incomplete task.
+        // HttpClient is set before that task completes successfully, which is all a caller that awaits it
+        // can observe. Assigning it earlier would mean creating a client before the single initialization
+        // holds the lock, or before it has succeeded.
+#pragma warning disable CS8774 // Member must have a non-null value when exiting.
+        await this.initializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+#pragma warning restore CS8774
+        try
+        {
+            // Another caller may have initialized the client while this one waited.
+            if (this.IsInitialized)
             {
-                if (this.httpClientFactory == null)
-                {
-                    throw new InvalidOperationException(
-                        "HttpClientFactory is not configured. Please ensure IHttpClientFactory is registered in the dependency injection container " +
-                        "or provide it when creating the FreeAgentClient instance. This is required for proper HTTP connection management.");
-                }
-
-                this.HttpClient = this.httpClientFactory.CreateClient("FreeAgent");
-
-                InitializeHttpClient(this.HttpClient);
+                return;
             }
 
-            // Initialize AuthenticationProvider if not already set
+            if (this.httpClientFactory == null)
+            {
+                throw new InvalidOperationException(
+                    "HttpClientFactory is not configured. Please ensure IHttpClientFactory is registered in the dependency injection container " +
+                    "or provide it when creating the FreeAgentClient instance. This is required for proper HTTP connection management.");
+            }
+
             if (this.AuthenticationProvider == null)
             {
                 throw new InvalidOperationException("AuthenticationProvider is not initialized.");
             }
 
-            // Use AuthenticationProvider
-            string accessToken = await this.AuthenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+#pragma warning disable CS8774 // Member must have a non-null value when exiting. See above.
+            string accessToken = await this.GetAccessTokenAsync(this.AuthenticationProvider, false, HeldLocks.Initialization, cancellationToken).ConfigureAwait(false);
+#pragma warning restore CS8774
 
-            // Set authorization for HttpClient after async operation completes
-            lock (syncRoot)
+            // Create and configure the client only once the token has arrived, so that a failed or
+            // cancelled attempt leaves nothing behind for the next attempt to replace.
+            HttpClient httpClient = this.httpClientFactory.CreateClient("FreeAgent");
+            InitializeHttpClient(httpClient);
+            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+            lock (this.syncRoot)
             {
-                this.HttpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                this.HttpClient = httpClient;
                 this.IsInitialized = true;
             }
+        }
+        finally
+        {
+            this.initializationLock.Release();
         }
     }
 
@@ -312,6 +373,7 @@ public abstract class ClientBase
 
         // Check the origin before anything else, so a foreign URI causes no work at all.
         this.EnsureSameOriginAsApi(uri);
+        this.ThrowIfCalledFromAuthenticationProvider();
 
         if (!this.IsInitialized)
         {
@@ -375,7 +437,7 @@ public abstract class ClientBase
             {
                 await strategy.WaitForPendingDelayAsync(cancellationToken).ConfigureAwait(false);
 
-                string accessToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+                string accessToken = await this.GetAccessTokenAsync(authenticationProvider, false, HeldLocks.None, cancellationToken).ConfigureAwait(false);
                 HttpResponseMessage response = await SendOnceAsync(httpClient, method, uri, contentFactory, accessToken, cancellationToken).ConfigureAwait(false);
 
                 if (response.StatusCode == HttpStatusCode.Unauthorized && !haveTriedRefreshingToken)
@@ -610,20 +672,87 @@ public abstract class ClientBase
         string rejectedToken,
         CancellationToken cancellationToken)
     {
+        this.ThrowIfLockHeldByEnclosingProviderCall(HeldLocks.TokenRefresh);
+
         await this.tokenRefreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string currentToken = await authenticationProvider.GetAccessTokenAsync(false, cancellationToken).ConfigureAwait(false);
+            string currentToken = await this.GetAccessTokenAsync(authenticationProvider, false, HeldLocks.TokenRefresh, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(currentToken, rejectedToken, StringComparison.Ordinal))
             {
                 return currentToken;
             }
 
-            return await authenticationProvider.GetAccessTokenAsync(forceRefresh: true, cancellationToken).ConfigureAwait(false);
+            return await this.GetAccessTokenAsync(authenticationProvider, forceRefresh: true, HeldLocks.TokenRefresh, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             this.tokenRefreshLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Gets a token from the authentication provider, inside a scope that lets this client recognise a call
+    /// that the provider makes back into it.
+    /// </summary>
+    /// <param name="authenticationProvider">The authentication provider.</param>
+    /// <param name="forceRefresh">Whether to force a token refresh.</param>
+    /// <param name="heldLocks">The locks this client holds while it waits for the provider.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The access token.</returns>
+    private async Task<string> GetAccessTokenAsync(
+        IAuthenticationProvider authenticationProvider,
+        bool forceRefresh,
+        HeldLocks heldLocks,
+        CancellationToken cancellationToken)
+    {
+        // An async method restores its caller's ExecutionContext when it returns, so the scope is seen only by
+        // the provider and whatever it calls. Ending the scope covers what the provider leaves behind: work
+        // it started, or an ExecutionContext it captured, that runs after it has returned.
+        ProviderCallScope scope = new(this.providerCallScope.Value, heldLocks);
+        this.providerCallScope.Value = scope;
+        try
+        {
+            return await authenticationProvider.GetAccessTokenAsync(forceRefresh, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            scope.End();
+        }
+    }
+
+    /// <summary>
+    /// Throws if this client is being called from inside a token request that was itself made from inside one
+    /// of this client's token requests.
+    /// </summary>
+    /// <remarks>
+    /// One level of re-entry is allowed: a provider may call the client, for example from a refresh-token
+    /// rotation callback, provided the token request that call makes returns without calling the client again.
+    /// A provider that always calls the client would otherwise recurse for ever.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">The call would recurse without end.</exception>
+    private void ThrowIfCalledFromAuthenticationProvider()
+    {
+        if (ProviderCallScope.ActiveDepth(this.providerCallScope.Value) >= 2)
+        {
+            throw new InvalidOperationException(ProviderRecursionMessage);
+        }
+    }
+
+    /// <summary>
+    /// Throws if a provider call that this client is awaiting in the current async flow was made while the
+    /// client held a lock that the current call now needs.
+    /// </summary>
+    /// <param name="lockNeeded">The lock that the current call is about to wait for.</param>
+    /// <exception cref="InvalidOperationException">An enclosing provider call holds the lock.</exception>
+    private void ThrowIfLockHeldByEnclosingProviderCall(HeldLocks lockNeeded)
+    {
+        if ((ProviderCallScope.ActiveLocks(this.providerCallScope.Value) & lockNeeded) != 0)
+        {
+            throw new InvalidOperationException(string.Format(
+                System.Globalization.CultureInfo.InvariantCulture,
+                ProviderDeadlockMessage,
+                lockNeeded == HeldLocks.Initialization ? "initialization" : "token-refresh"));
         }
     }
 
@@ -775,22 +904,36 @@ public abstract class ClientBase
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
-    /// different scheme, host or port than the API base URL.
+    /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL; when a next link points to a page already
+    /// requested for this list, whatever its fragment; or when the list would need more than
+    /// <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
+    /// <para>
     /// Each page is requested through the same pipeline as every other request: authorization, a single
     /// token refresh after a 401, retries of transient failures, and <see cref="FreeAgentApiException"/>
     /// on failure. A next-page link is followed only if it has the same scheme, host and port as the
-    /// API base URL, so the access token is never sent anywhere else.
+    /// API base URL, so the access token is never sent anywhere else. A relative next link is resolved
+    /// against the URI of the page it came from.
+    /// </para>
+    /// <para>
+    /// The pages already yielded stay yielded when a later page throws.
+    /// </para>
     /// </remarks>
     public async IAsyncEnumerable<T> ExecuteRequestAndFollowLinksAsyncEnumerable<T>(Uri uri, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(uri);
+
         Uri? currentUri = uri;
+        HashSet<string> requested = new(StringComparer.Ordinal) { PageKey(uri) };
+        int pageCount = 0;
 
         while (currentUri != null)
         {
+            pageCount++;
+
             T content;
             Uri? nextUri;
 
@@ -799,16 +942,39 @@ public abstract class ClientBase
                 string jsonContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 content = JsonSerializer.Deserialize<T>(jsonContent, SharedJsonOptions.Instance) ?? throw new InvalidOperationException("Failed to deserialize response content.");
 
-                IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers);
+                IEnumerable<Link> links = ExtractLinksFromHeader(response.Headers, currentUri);
                 Link? nextPage = links.FirstOrDefault(x => string.Equals(x.Rel, "next", StringComparison.OrdinalIgnoreCase));
                 nextUri = nextPage?.Uri;
             }
 
             yield return content;
 
+            if (nextUri is not null)
+            {
+                // Name neither URI: the path and query string can hold caller data.
+                if (!requested.Add(PageKey(nextUri)))
+                {
+                    throw new InvalidOperationException(
+                        $"The FreeAgent API's next-page link after page {pageCount} points to a page already requested for this list, so following it would never end.");
+                }
+
+                if (pageCount >= MaximumPageCount)
+                {
+                    throw new InvalidOperationException(
+                        $"The FreeAgent API returned a next-page link after {MaximumPageCount} pages, the most the client requests for one list.");
+                }
+            }
+
             currentUri = nextUri;
         }
     }
+
+    /// <summary>
+    /// Gets the key that identifies the page a URI requests: the URI without its fragment, which is never sent.
+    /// </summary>
+    /// <param name="uri">An absolute URI.</param>
+    /// <returns>The key.</returns>
+    private static string PageKey(Uri uri) => uri.GetLeftPart(UriPartial.Query);
 
     /// <summary>
     /// Executes an HTTP GET request and automatically follows pagination links to retrieve all results.
@@ -820,8 +986,10 @@ public abstract class ClientBase
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
-    /// different scheme, host or port than the API base URL.
+    /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL; when a next link points to a page already
+    /// requested for this list, whatever its fragment; or when the list would need more than
+    /// <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
@@ -840,7 +1008,7 @@ public abstract class ClientBase
     /// to handle transient failures.
     /// </para>
     /// </remarks>
-    /// <seealso cref="ExtractLinksFromHeader"/>
+    /// <seealso cref="ExtractLinksFromHeader(HttpResponseHeaders, Uri?)"/>
     public async Task<List<T>> ExecuteRequestAndFollowLinksAsync<T>(Uri uri, CancellationToken cancellationToken = default)
     {
         List<T> results = [];
@@ -858,7 +1026,35 @@ public abstract class ClientBase
     /// <returns>A collection of <see cref="Link"/> objects representing pagination relationships.</returns>
     /// <remarks>
     /// <para>
-    /// The FreeAgent API uses Link headers (RFC 5988) to communicate pagination information.
+    /// The same as <see cref="ExtractLinksFromHeader(HttpResponseHeaders, Uri?)"/> with no base URI, so a
+    /// relative link is left out.
+    /// </para>
+    /// <para>
+    /// Changed in 2.0.0. Before, this method read only the first <c>Link</c> header, split it at every comma
+    /// and semicolon, returned a multi-value <c>rel</c> such as <c>rel="next last"</c> as one relation type,
+    /// and threw <see cref="UriFormatException"/> for a relative or malformed link. It now reads every
+    /// <c>Link</c> header, returns a link for each relation type in a multi-value <c>rel</c>, and leaves out a
+    /// link that is relative, that cannot be read, or that is not an <c>http</c> or <c>https</c> URI, instead
+    /// of throwing.
+    /// </para>
+    /// </remarks>
+    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers) => ExtractLinksFromHeader(headers, null);
+
+    /// <summary>
+    /// Extracts pagination link information from HTTP Link headers.
+    /// </summary>
+    /// <param name="headers">The HTTP response headers containing Link header information.</param>
+    /// <param name="baseUri">
+    /// The URI of the request the response answers, against which a relative link is resolved. If it is
+    /// <see langword="null"/>, a relative link is left out.
+    /// </param>
+    /// <returns>
+    /// A collection of <see cref="Link"/> objects representing pagination relationships, one for each
+    /// relation type of each link.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The FreeAgent API uses Link headers (RFC 8288) to communicate pagination information.
     /// A typical Link header looks like:
     /// <code>
     /// Link: &lt;https://api.freeagent.com/v2/contacts?page=2&gt;; rel='next',
@@ -866,7 +1062,24 @@ public abstract class ClientBase
     /// </code>
     /// </para>
     /// <para>
-    /// This method parses the header and extracts each link with its relationship type (rel).
+    /// Every <c>Link</c> header is read, and each may hold several links separated by commas. A comma inside
+    /// <c>&lt;...&gt;</c> or inside a quoted parameter value is part of that URI or value. The <c>rel</c>
+    /// parameter may come after other parameters, may be quoted with <c>"</c> or <c>'</c> or not quoted, and
+    /// may hold several relation types separated by spaces, such as <c>rel="next last"</c>; a link is
+    /// returned for each. A link without a <c>rel</c>, whose URI cannot be read, or whose URI is absolute but
+    /// not <c>http</c> or <c>https</c>, is left out.
+    /// </para>
+    /// <para>
+    /// A link with an <c>anchor</c> parameter describes the resource that the anchor names, not the requested
+    /// page. It is left out unless the anchor is empty or resolves against <paramref name="baseUri"/> to the
+    /// requested page, ignoring any fragment. With no <paramref name="baseUri"/>, a link with a non-empty
+    /// anchor is left out.
+    /// </para>
+    /// <para>
+    /// This method does not check where a link points. The request pipeline refuses to send a request to
+    /// any origin other than the API's.
+    /// </para>
+    /// <para>
     /// Common relationship types include:
     /// <list type="bullet">
     /// <item><description>next - The next page in the result set</description></item>
@@ -876,39 +1089,76 @@ public abstract class ClientBase
     /// </list>
     /// </para>
     /// </remarks>
-    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers)
+    public static IEnumerable<Link> ExtractLinksFromHeader(HttpResponseHeaders headers, Uri? baseUri)
     {
+        ArgumentNullException.ThrowIfNull(headers);
+
         List<Link> result = [];
 
-        if (headers.Contains("Link"))
+        if (!headers.TryGetValues("Link", out IEnumerable<string>? values))
         {
-            headers.TryGetValues("Link", out IEnumerable<string>? header);
+            return result;
+        }
 
-            List<string[]>? headerLinks = header?.FirstOrDefault()?.Split(',').Select(x => x.Split(';')).ToList();
-
-            if (headerLinks is { Count: > 0 })
+        foreach (string value in values)
+        {
+            foreach ((string target, string? rel, string? anchor) in LinkHeaderParser.Parse(value))
             {
-                foreach (string[] headerLink in headerLinks)
+                if (rel is null || !IsAboutTheRequestedPage(anchor, baseUri) || !TryResolve(target, baseUri, out Uri? linkUri))
                 {
-                    if (headerLink.Length < 2)
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    string rawLink = headerLink[0].Trim();
-                    string rawRel = headerLink[1].Trim();
-
-                    string nextPageUrl = rawLink.TrimStart('<').TrimEnd('>');
-                    string rel = rawRel.Replace("rel=", string.Empty).Trim('\'', '"');
-
-                    Link link = new() { Rel = rel, Uri = new Uri(nextPageUrl) };
-
-                    result.Add(link);
+                foreach (string relationType in rel.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    result.Add(new Link { Rel = relationType, Uri = linkUri });
                 }
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Gets whether a link describes the page that was requested, judged by its <c>anchor</c> parameter.
+    /// </summary>
+    /// <param name="anchor">The link's <c>anchor</c> parameter, or <see langword="null"/> if it has none.</param>
+    /// <param name="baseUri">The URI of the request the response answers, or <see langword="null"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> if the link has no anchor, an empty one, or one that resolves against
+    /// <paramref name="baseUri"/> to the same page, ignoring any fragment; otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    /// A link's context is the requested page unless its <c>anchor</c> names another. RFC 8288 requires a
+    /// link whose anchor cannot be applied to be ignored as a whole, so a <c>next</c> link about another list,
+    /// or another page of this one, is never followed as the next page of this one.
+    /// </remarks>
+    private static bool IsAboutTheRequestedPage(string? anchor, Uri? baseUri)
+    {
+        if (string.IsNullOrEmpty(anchor))
+        {
+            return true;
+        }
+
+        return baseUri is { IsAbsoluteUri: true }
+            && Uri.TryCreate(baseUri, anchor, out Uri? context)
+            && string.Equals(PageKey(context), PageKey(baseUri), StringComparison.Ordinal);
+    }
+
+    private static bool TryResolve(string target, Uri? baseUri, [NotNullWhen(true)] out Uri? uri)
+    {
+        if (Uri.TryCreate(target, UriKind.Absolute, out uri) && uri.Scheme is "http" or "https")
+        {
+            return true;
+        }
+
+        if (baseUri is { IsAbsoluteUri: true } && Uri.TryCreate(target, UriKind.Relative, out _))
+        {
+            return Uri.TryCreate(baseUri, target, out uri);
+        }
+
+        uri = null;
+        return false;
     }
 
     /// <summary>
@@ -970,5 +1220,71 @@ public abstract class ClientBase
                 throw new OperationCanceledException(RetryCancelledMessage, this.lastFailure, cancellationToken);
             }
         }
+    }
+
+    /// <summary>
+    /// The locks that this client can hold while it waits for its authentication provider.
+    /// </summary>
+    [Flags]
+    private enum HeldLocks
+    {
+        None = 0,
+        Initialization = 1,
+        TokenRefresh = 2,
+    }
+
+    /// <summary>
+    /// One call to the authentication provider that this client is awaiting.
+    /// </summary>
+    /// <param name="outer">The provider call inside which this one was made, if any.</param>
+    /// <param name="heldLocks">The locks the client holds while it waits for this call.</param>
+    private sealed class ProviderCallScope(ProviderCallScope? outer, HeldLocks heldLocks)
+    {
+        private readonly ProviderCallScope? outer = outer;
+        private readonly HeldLocks heldLocks = heldLocks;
+        private volatile bool active = true;
+
+        /// <summary>
+        /// Gets the number of provider calls in the chain that have not yet returned.
+        /// </summary>
+        /// <param name="scope">The innermost scope, or <see langword="null"/>.</param>
+        /// <returns>The number of active scopes.</returns>
+        public static int ActiveDepth(ProviderCallScope? scope)
+        {
+            int depth = 0;
+            for (; scope is not null; scope = scope.outer)
+            {
+                if (scope.active)
+                {
+                    depth++;
+                }
+            }
+
+            return depth;
+        }
+
+        /// <summary>
+        /// Gets the locks held for provider calls in the chain that have not yet returned.
+        /// </summary>
+        /// <param name="scope">The innermost scope, or <see langword="null"/>.</param>
+        /// <returns>The locks held.</returns>
+        public static HeldLocks ActiveLocks(ProviderCallScope? scope)
+        {
+            HeldLocks locks = HeldLocks.None;
+            for (; scope is not null; scope = scope.outer)
+            {
+                if (scope.active)
+                {
+                    locks |= scope.heldLocks;
+                }
+            }
+
+            return locks;
+        }
+
+        /// <summary>
+        /// Marks the provider call as returned.
+        /// </summary>
+        public void End() => this.active = false;
     }
 }

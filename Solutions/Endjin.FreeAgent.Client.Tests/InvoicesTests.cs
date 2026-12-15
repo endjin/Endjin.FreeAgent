@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -931,5 +932,71 @@ public class InvoicesTests
     {
         this.httpClient?.Dispose();
         this.messageHandler?.Dispose();
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UpdatedSinceUnderThaiCulture_SendsEscapedUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.invoices.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=all&updated_since=2025-03-15T09%3A30%3A00.000Z");
+    }
+
+    [TestMethod]
+    public async Task GetAllByContactAsync_RelativeUri_ThrowsArgumentExceptionAndSendsNothing()
+    {
+        // Arrange
+        Uri relative = new("v2/resources/1", UriKind.Relative);
+
+        // Act
+        ArgumentException ex = await Should.ThrowAsync<ArgumentException>(() => this.invoices.GetAllByContactAsync(relative));
+
+        // Assert
+        ex.ShouldNotBeOfType<ArgumentNullException>();
+        ex.ParamName.ShouldBe("contactUri");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetTimelineAsync_ResponseHasNextLink_ReturnsEntriesFromEveryPage()
+    {
+        // Arrange
+        HttpResponseMessage firstPage = new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"invoice_timeline_items\":[{\"reference\":\"INV-001\"}]}", Encoding.UTF8, "application/json")
+        };
+        firstPage.Headers.Add("Link", "<https://api.freeagent.com/v2/invoices/timeline?page=2>; rel=\"next\"");
+        this.messageHandler.Response = firstPage;
+        this.messageHandler.SetupResponse(
+            "v2/invoices/timeline?page=2",
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"invoice_timeline_items\":[{\"reference\":\"INV-002\"}]}", Encoding.UTF8, "application/json")
+            });
+
+        // Act
+        IEnumerable<InvoiceTimelineEntry> result = await this.invoices.GetTimelineAsync();
+
+        // Assert
+        result.Select(x => x.Reference).ShouldBe(["INV-001", "INV-002"]);
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        this.messageHandler.GetRequest(1)!.RequestUri!.PathAndQuery.ShouldBe("/v2/invoices/timeline?page=2");
     }
 }

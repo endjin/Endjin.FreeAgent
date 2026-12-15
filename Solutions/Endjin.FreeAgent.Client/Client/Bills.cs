@@ -113,17 +113,17 @@ public class Bills
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);
@@ -253,7 +253,7 @@ public class Bills
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?contact={QueryValue.AbsoluteUri(contactUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];
@@ -286,7 +286,7 @@ public class Bills
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Bill>? results))
         {
             List<BillsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<BillsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"), cancellationToken)
+                new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?project={QueryValue.AbsoluteUri(projectUri)}"), cancellationToken)
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Bills)];

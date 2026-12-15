@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Endjin.FreeAgent.Client;
 
@@ -36,6 +37,9 @@ namespace Endjin.FreeAgent.Client;
 /// <item><description>Trailing commas: Allow trailing commas in JSON (for robustness)</description></item>
 /// <item><description>Comments: Skip JSON comments when reading</description></item>
 /// <item><description>Indentation: No indentation (compact JSON for network efficiency)</description></item>
+/// <item><description>Nested item collections: An empty <c>bill_items</c>, <c>credit_note_items</c>, <c>estimate_items</c>,
+/// <c>invoice_items</c> or <c>journal_entries</c> is not written, because FreeAgent might treat an empty array
+/// as a request to remove every item. FreeAgent removes a single item when it is sent with <c>"_destroy": 1</c>.</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -121,7 +125,8 @@ public static class SharedJsonOptions
             WriteIndented = false,
             AllowTrailingCommas = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
-            NumberHandling = JsonNumberHandling.AllowReadingFromString
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { EmptyItemCollections.Omit, EmptyItemCollections.ReadNullAsEmpty } },
         };
 
         return options;
@@ -147,7 +152,7 @@ public static class SharedJsonOptions
             AllowTrailingCommas = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
             NumberHandling = JsonNumberHandling.AllowReadingFromString,
-            TypeInfoResolver = s_sourceGenContext
+            TypeInfoResolver = s_sourceGenContext.WithAddedModifier(EmptyItemCollections.Omit).WithAddedModifier(EmptyItemCollections.ReadNullAsEmpty),
         };
 
         return options;

@@ -310,9 +310,20 @@ public record Invoice
     /// A list of <see cref="InvoiceItem"/> objects representing individual goods or services billed.
     /// </value>
     /// <seealso cref="InvoiceItem"/>
+    /// <remarks>
+    /// When this record is sent to FreeAgent, an empty collection is left out of the request body, so an
+    /// update made from a record read without its items does not send an empty array. To remove an item, send
+    /// it with <see cref="InvoiceItem.Destroy"/> set to <c>1</c> (<c>_destroy</c>); an empty array is not a
+    /// way to remove items.
+    /// <para>
+    /// Never <see langword="null"/>: a response in which <c>invoice_items</c> is missing or <c>null</c> is read as
+    /// an empty list, and setting the property to <see langword="null"/> sets it to an empty list. Each record gets its own empty
+    /// list, and record equality compares lists by reference, so two records that differ only in having
+    /// separate empty lists are not equal.
+    /// </para>
+    /// </remarks>
     [JsonPropertyName("invoice_items")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<InvoiceItem>? InvoiceItems { get; init; }
+    public List<InvoiceItem> InvoiceItems { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the available online payment methods for this invoice.

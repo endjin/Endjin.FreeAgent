@@ -2,6 +2,7 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 
@@ -65,7 +66,8 @@ public partial class Estimates
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls GET /v2/estimates with optional query parameters and handles pagination automatically.
+    /// This method calls GET /v2/estimates with optional query parameters, handles pagination automatically
+    /// and caches the result. Any write through this client expires the cached result.
     /// </remarks>
     public async Task<IEnumerable<Estimate>> GetAllAsync(
         DateTimeOffset? updatedSince = null,
@@ -78,7 +80,7 @@ public partial class Estimates
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (nestedEstimateItems)
@@ -88,20 +90,29 @@ public partial class Estimates
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = queryParams.Count > 0 ? "?" + string.Join("&", queryParams) : string.Empty;
+        string cacheKey = $"{EstimatesEndPoint}{queryString}";
 
-        List<EstimatesRoot> results = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
-            new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
+        CancellationToken generation = this.cacheGeneration.Capture();
 
-        return results.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>());
+        if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Estimate>? results))
+        {
+            List<EstimatesRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<EstimatesRoot>(
+                new Uri(freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
+
+            results = [.. response.SelectMany(x => x.Estimates ?? Enumerable.Empty<Estimate>())];
+            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+        }
+
+        return results ?? [];
     }
 
     /// <summary>
@@ -137,7 +148,7 @@ public partial class Estimates
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (nestedEstimateItems)
@@ -147,12 +158,12 @@ public partial class Estimates
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);
@@ -563,11 +574,11 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"contact={Uri.EscapeDataString(contactUri.AbsoluteUri)}"];
+        List<string> queryParams = [$"contact={QueryValue.AbsoluteUri(contactUri)}"];
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (nestedEstimateItems)
@@ -577,12 +588,12 @@ public partial class Estimates
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);
@@ -628,11 +639,11 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"project={Uri.EscapeDataString(projectUri.AbsoluteUri)}"];
+        List<string> queryParams = [$"project={QueryValue.AbsoluteUri(projectUri)}"];
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (nestedEstimateItems)
@@ -642,12 +653,12 @@ public partial class Estimates
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);
@@ -693,11 +704,11 @@ public partial class Estimates
         DateOnly? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        List<string> queryParams = [$"invoice={Uri.EscapeDataString(invoiceUri.AbsoluteUri)}"];
+        List<string> queryParams = [$"invoice={QueryValue.AbsoluteUri(invoiceUri)}"];
 
         if (updatedSince.HasValue)
         {
-            queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+            queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
         }
 
         if (nestedEstimateItems)
@@ -707,12 +718,12 @@ public partial class Estimates
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = string.Join("&", queryParams);
@@ -769,7 +780,7 @@ public partial class Estimates
             }
 
             Match match = MonthYearRegex().Match(description);
-            return match.Success ? DateTime.Parse(match.Value) : null;
+            return match.Success ? DateTime.Parse(match.Value, CultureInfo.InvariantCulture) : null;
         }
 
         string cacheKey = "GetProjectedMonthlyRevenue";

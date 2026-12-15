@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.Net.Http.Json;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -98,12 +97,12 @@ public class TrialBalances
 
         if (fromDate.HasValue)
         {
-            queryParams.Add($"from_date={fromDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"from_date={QueryValue.Date(fromDate.Value)}");
         }
 
         if (toDate.HasValue)
         {
-            queryParams.Add($"to_date={toDate.Value:yyyy-MM-dd}");
+            queryParams.Add($"to_date={QueryValue.Date(toDate.Value)}");
         }
 
         string queryString = queryParams.Count > 0 ? $"?{string.Join("&", queryParams)}" : string.Empty;
@@ -116,13 +115,11 @@ public class TrialBalances
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, $"{TrialBalanceSummaryEndpoint}{queryString}"), cancellationToken).ConfigureAwait(false);
+        List<TrialBalanceSummaryRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<TrialBalanceSummaryRoot>(
+            new Uri(this.client.ApiBaseUrl, $"{TrialBalanceSummaryEndpoint}{queryString}"),
+            cancellationToken).ConfigureAwait(false);
 
-        TrialBalanceSummaryRoot? root = await response.Content.ReadFromJsonAsync<TrialBalanceSummaryRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
+        IEnumerable<TrialBalanceSummaryEntry> entries = [.. pages.SelectMany(page => page.TrialBalanceSummary ?? [])];
 
         this.cacheGeneration.Set(cacheKey, entries, generation, this.cacheEntryOptions);
 
@@ -162,13 +159,11 @@ public class TrialBalances
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, OpeningBalancesEndpoint), cancellationToken).ConfigureAwait(false);
+        List<TrialBalanceSummaryRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<TrialBalanceSummaryRoot>(
+            new Uri(this.client.ApiBaseUrl, OpeningBalancesEndpoint),
+            cancellationToken).ConfigureAwait(false);
 
-        TrialBalanceSummaryRoot? root = await response.Content.ReadFromJsonAsync<TrialBalanceSummaryRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<TrialBalanceSummaryEntry> entries = root?.TrialBalanceSummary ?? [];
+        IEnumerable<TrialBalanceSummaryEntry> entries = [.. pages.SelectMany(page => page.TrialBalanceSummary ?? [])];
 
         this.cacheGeneration.Set(cacheKey, entries, generation, this.cacheEntryOptions);
 

@@ -57,8 +57,8 @@ public class CashFlowReports
     /// </remarks>
     public async Task<CashFlow> GetAsync(DateOnly fromDate, DateOnly toDate, CancellationToken cancellationToken = default)
     {
-        string url = $"/v2/cashflow?from_date={fromDate:yyyy-MM-dd}&to_date={toDate:yyyy-MM-dd}";
-        string cacheKey = $"cash_flow_{fromDate:yyyy-MM-dd}_{toDate:yyyy-MM-dd}";
+        string url = $"/v2/cashflow?from_date={QueryValue.Date(fromDate)}&to_date={QueryValue.Date(toDate)}";
+        string cacheKey = $"cash_flow_{QueryValue.Date(fromDate)}_{QueryValue.Date(toDate)}";
         
         CancellationToken generation = this.cacheGeneration.Capture();
 

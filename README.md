@@ -39,7 +39,7 @@ The solution consists of two core packages:
 - 📝 **Strongly-Typed** - Full type safety with C# 14 records
 - ⚡ **High Performance** - System.Text.Json with source generation
 - 🔄 **Async/Await** - Fully asynchronous operations
-- 💾 **Built-in Caching** - Memory caching, mostly with a 5-minute sliding expiration (some data is kept longer, such as categories for 30 minutes and tax rates for 24 hours); any write expires everything cached except reference data that no write can change
+- 💾 **Built-in Caching** - Memory caching. Most resource classes keep a read for 5 minutes: 20 with a sliding expiration and 13 with an absolute one (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes, sliding), reports (30 minutes) and tax rates (24 hours). Notes sets no expiration, so a cached note lasts until a write expires it or the cache evicts it. Any write expires everything cached except reference data that no write can change
 - 🔐 **OAuth2 Support** - Complete authentication flow implementation with automatic token refresh
 - 📊 **Comprehensive Logging** - Integration with Microsoft.Extensions.Logging
 - ♻️ **Retry Logic** - Resilient HTTP operations with Corvus.Retry exponential backoff
@@ -228,6 +228,8 @@ The client currently supports the following FreeAgent API endpoints:
 | Recurring Invoices            | Read, List                                              | ✅ Complete |
 | Invoice Settings              | Read, Update                                            | ✅ Complete |
 | Estimates                     | Create, Read, Update, Delete, List, Send, Mark as Sent  | ✅ Complete |
+| Estimate Items                | Create, Update, Delete                                  | ✅ Complete |
+| Estimate Settings             | Read, Update, Delete (default additional text)          | ✅ Complete |
 | Bills                         | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Credit Notes                  | Create, Read, Delete, List                              | ✅ Complete |
 | Credit Note Reconciliations   | Create, Read, Delete, List                              | ✅ Complete |
@@ -271,7 +273,7 @@ The client currently supports the following FreeAgent API endpoints:
 | CIS Bands                     | List (UK only)                                          | ✅ Complete |
 | **Payroll**                   |                                                         |            |
 | Payroll                       | Read (UK RTI data)                                      | ✅ Complete |
-| Payroll Profiles              | Read, Update                                            | ✅ Complete |
+| Payroll Profiles              | Read, List                                              | ✅ Complete |
 | **UK-Specific**               |                                                         |            |
 | Hire Purchases                | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Properties                    | Create, Read, Update, Delete, List                      | ✅ Complete |
@@ -315,6 +317,12 @@ dotnet run --project Solutions/Endjin.FreeAgent.Client.Tests/Endjin.FreeAgent.Cl
 
 # Run domain tests
 dotnet run --project Solutions/Endjin.FreeAgent.Domain.Tests/Endjin.FreeAgent.Domain.Tests.csproj
+```
+
+To run the tests under another culture, set `FREEAGENT_TEST_CULTURE` to a culture name. For example, `th-TH` uses the Thai Buddhist calendar, which shows any date written with the current culture:
+
+```bash
+FREEAGENT_TEST_CULTURE=th-TH dotnet test --solution Solutions/Endjin.FreeAgent.slnx
 ```
 
 ## Performance Considerations
@@ -364,7 +372,7 @@ Every request authenticates itself, and after a 401 it refreshes the access toke
 
 | Method | Retried on |
 |---|---|
-| GET | 5xx, 429, 408 and network failures |
+| GET, HEAD | 5xx, 429, 408 and network failures |
 | PUT, DELETE | 5xx and 429 |
 | POST | 429 only, because a POST that failed with 5xx may still have created something |
 | Action endpoints, whatever the method | 429 only |
@@ -374,6 +382,17 @@ Action endpoints change state each time they are called, so they are not safe to
 Other 4xx responses, such as 400, 403, 404 and 422, are never retried, so they are reported at once. A retry after a 429 or 503 waits at least as long as the `Retry-After` header asks. If the header asks for more than 60 seconds, the client does not retry: it throws `FreeAgentApiException` at once, with `RetryAfter` set, so you can decide when to try again. Cancelling the `CancellationToken` also stops the wait between retries. If cancellation stops a retry that would otherwise have happened, the client always throws `OperationCanceledException`. When the client has already received the failure, including during the wait before a retry, the failure is its `InnerException`. A cancellation while a request is in flight stops that request, so there may be no failure attached.
 
 The client follows a pagination `Link` header only to the same scheme, host and port as the API base URL, so the access token is never sent to another host. Otherwise it throws `InvalidOperationException`.
+
+### Paging, caching and request values
+
+- **Every list method follows all pages.** FreeAgent returns lists in pages linked by a `Link: <...>; rel="next"` header. Every method that returns a collection requests each page and returns all items. A next link that points back to a page already requested for the list, or a list longer than `ClientBase.MaximumPageCount` (10,000) pages, throws `InvalidOperationException` instead of requesting pages for ever. A relative next link is resolved against the page it came from, and a link is followed only to the API's own scheme, host and port.
+- **Missing records are not cached.** A get-by-id whose response has no record throws, and the next call sends a new request.
+- **Missing collections.** Every method that returns a list returns an empty collection, never `null`, when the response has no list or a `null` one. The nested item collections `Bill.BillItems`, `CreditNote.CreditNoteItems`, `Estimate.EstimateItems`, `Invoice.InvoiceItems`, `JournalSet.JournalEntries` and `RecurringInvoice.InvoiceItems` are never `null`: an item array that is missing or `null` is read as empty. Most other collection properties of the domain types, including 23 on the response root types such as `CapitalAssetsRoot.CapitalAssets`, are nullable and are `null` when the response leaves them out. The list properties of the root types that the list methods read (such as `ContactsRoot.Contacts`), `PayrollYearRoot.Periods` and `Payments`, and `Project.TimeslipEntries` are never `null`; `SelfAssessmentReturn.Payments` and `VatReturn.Payments` are required.
+- **Cancellation.** Every public async method takes a `CancellationToken`, except `Contacts.GetAllAsync()`, which has no parameters; to cancel it, call `Contacts.GetAllAsync("active", cancellationToken: token)`.
+- **Empty item arrays are not sent.** An empty `bill_items`, `credit_note_items`, `estimate_items`, `invoice_items` or `journal_entries` is left out of a create or update, so an update made from a record read without its items does not send an empty array. To remove an item, send it with `Destroy` (`_destroy`) set; for estimate items, use `EstimateItems.DeleteAsync`.
+- **Dates and timestamps are culture-invariant.** Dates are sent as Gregorian `yyyy-MM-dd` and timestamps (such as `updatedSince`) as UTC `yyyy-MM-ddTHH:mm:ss.fffZ`, whatever the current culture. `Tasks.GetAllAsync` sends its `updatedSince` filter as the UTC date (`yyyy-MM-dd`).
+- **Uri filters must be absolute.** A Uri filter (such as a contact, project or user) is percent-encoded. A relative Uri, or one with a query string or fragment, throws `ArgumentException` before any request is sent.
+- **Authentication providers can call the client, one level deep.** A custom `IAuthenticationProvider` may call the `FreeAgentClient` it provides tokens for, for example from a callback that runs when it refreshes a token, provided the token request that the call makes returns without calling the client again. The call throws `InvalidOperationException`, instead of waiting for ever, in three cases: it is made while the client is initializing, because the client holds its initialization lock while it waits for the provider; it gets a 401 while the call that the provider is serving is refreshing the token after a 401, because the client holds its token-refresh lock; or the token request that it makes calls the client again, which would never end. Work that the provider starts, and that calls the client after the provider has returned, is not affected. For example, a callback that the provider runs when the refresh token is rotated can call the same client, except during the client's first initialization, or when the callback's own request gets a 401 while the client is refreshing the token after a 401; both throw `InvalidOperationException`. The check sees only calls made in the provider's own async flow; a provider that waits for its own lock, or for work started outside its token request, while that work calls the client, still waits for ever.
 
 ## Support
 

@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -402,8 +403,7 @@ public class ContactsTests
         this.messageHandler.ShouldHaveBeenGetRequest();
 
         // Check that the URL contains the expected query parameters
-        string expectedUpdatedSince = Uri.EscapeDataString(updatedSince.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
-        string expectedUri = $"/v2/contacts?view=clients&sort=-updated_at&updated_since={expectedUpdatedSince}";
+        string expectedUri = "/v2/contacts?view=clients&sort=-updated_at&updated_since=2024-01-01T00%3A00%3A00.000Z";
         this.messageHandler.ShouldHaveBeenCalledWithUri(expectedUri);
     }
 
@@ -626,5 +626,30 @@ public class ContactsTests
 
         // Assert
         this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task GetAllAsync_UpdatedSinceWithOffsetUnderThaiCulture_SendsUtcTimestamp()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        // Act
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+            await this.contacts.GetAllAsync(updatedSince: new DateTimeOffset(2025, 3, 15, 10, 30, 0, TimeSpan.FromHours(1)));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=active&updated_since=2025-03-15T09%3A30%3A00.000Z");
     }
 }

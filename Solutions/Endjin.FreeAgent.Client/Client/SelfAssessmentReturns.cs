@@ -76,11 +76,11 @@ public class SelfAssessmentReturns
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, url), cancellationToken).ConfigureAwait(false);
+        List<SelfAssessmentReturnsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<SelfAssessmentReturnsRoot>(
+            new Uri(this.client.ApiBaseUrl, url),
+            cancellationToken).ConfigureAwait(false);
 
-        SelfAssessmentReturnsRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<SelfAssessmentReturn> returns = root?.SelfAssessmentReturns ?? [];
+        IEnumerable<SelfAssessmentReturn> returns = [.. pages.SelectMany(page => page.SelfAssessmentReturns ?? [])];
 
         this.cacheGeneration.Set(cacheKey, returns, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
@@ -107,7 +107,7 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
         string cacheKey = $"self_assessment_return_{userId}_{periodEndsOnFormatted}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -155,7 +155,7 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -189,7 +189,7 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -225,8 +225,8 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
-        string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
+        string paymentDateFormatted = QueryValue.Date(paymentDate);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -262,8 +262,8 @@ public class SelfAssessmentReturns
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
-        string paymentDateFormatted = paymentDate.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
+        string paymentDateFormatted = QueryValue.Date(paymentDate);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,

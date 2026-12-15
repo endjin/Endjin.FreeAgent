@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Endjin.FreeAgent.Domain;
@@ -131,8 +132,8 @@ public class HttpResponseMessageExtensionsTests
         {
             FirstName = "Test",
             LastName = "User",
-            CreatedAt = DateTimeOffset.Parse("2024-01-15T10:30:00Z"),
-            UpdatedAt = DateTimeOffset.Parse("2024-01-16T14:45:00Z")
+            CreatedAt = DateTimeOffset.Parse("2024-01-15T10:30:00Z", CultureInfo.InvariantCulture),
+            UpdatedAt = DateTimeOffset.Parse("2024-01-16T14:45:00Z", CultureInfo.InvariantCulture)
         };
 
         string jsonContent = JsonSerializer.Serialize(testData, SharedJsonOptions.Instance);

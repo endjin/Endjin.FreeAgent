@@ -20,5 +20,5 @@ public record CreditNoteReconciliationsRoot
     /// A list of <see cref="CreditNoteReconciliation"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("credit_note_reconciliations")]
-    public List<CreditNoteReconciliation> CreditNoteReconciliations { get; init; } = [];
+    public List<CreditNoteReconciliation> CreditNoteReconciliations { get; init => field = value ?? []; } = [];
 }

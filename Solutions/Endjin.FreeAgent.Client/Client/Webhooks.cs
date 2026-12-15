@@ -91,12 +91,11 @@ public class Webhooks
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"), cancellationToken).ConfigureAwait(false);
+        List<WebhooksRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<WebhooksRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/webhooks"),
+            cancellationToken).ConfigureAwait(false);
 
-        WebhooksRoot? root = await response.Content.ReadFromJsonAsync<WebhooksRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<Webhook> webhooks = root?.Webhooks ?? [];
+        IEnumerable<Webhook> webhooks = [.. pages.SelectMany(page => page.Webhooks ?? [])];
 
         this.cacheGeneration.Set(cacheKey, webhooks, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 

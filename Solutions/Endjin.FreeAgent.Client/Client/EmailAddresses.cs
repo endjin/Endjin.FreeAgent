@@ -7,7 +7,6 @@ namespace Endjin.FreeAgent.Client;
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Threading.Tasks;
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Caching.Memory;
@@ -79,13 +78,11 @@ public class EmailAddresses
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/email_addresses"), cancellationToken).ConfigureAwait(false);
+        List<EmailAddressesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<EmailAddressesRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/email_addresses"),
+            cancellationToken).ConfigureAwait(false);
 
-        EmailAddressesRoot? root = await response.Content.ReadFromJsonAsync<EmailAddressesRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<string> emailAddresses = root?.EmailAddresses ?? [];
+        IEnumerable<string> emailAddresses = [.. pages.SelectMany(page => page.EmailAddresses ?? [])];
 
         this.cacheGeneration.Set(cacheKey, emailAddresses, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(1));
 

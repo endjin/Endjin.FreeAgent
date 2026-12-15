@@ -413,9 +413,15 @@ public record RecurringInvoice
     /// A list of <see cref="InvoiceItem"/> objects defining the products or services, quantities,
     /// prices, and tax rates that will be used as the template for all automatically created invoices.
     /// </value>
+    /// <remarks>
+    /// Never <see langword="null"/>: a response in which <c>invoice_items</c> is missing or <c>null</c> is read as
+    /// an empty list, and setting the property to <see langword="null"/> sets it to an empty list. Each record gets its own empty
+    /// list, and record equality compares lists by reference, so two records that differ only in having
+    /// separate empty lists are not equal. When this
+    /// record is sent to FreeAgent, an empty collection is left out of the request body.
+    /// </remarks>
     [JsonPropertyName("invoice_items")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<InvoiceItem>? InvoiceItems { get; init; }
+    public List<InvoiceItem> InvoiceItems { get; init => field = value ?? []; } = [];
 
     /// <summary>
     /// Gets the comments displayed on invoices generated from this profile.

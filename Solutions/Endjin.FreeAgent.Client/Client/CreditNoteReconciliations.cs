@@ -100,7 +100,7 @@ public class CreditNoteReconciliations
     /// </remarks>
     public async Task<IEnumerable<CreditNoteReconciliation>> GetAllAsync(DateTimeOffset? updatedSince = null, string? fromDate = null, string? toDate = null, CancellationToken cancellationToken = default)
     {
-        string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{updatedSince?.ToString("O") ?? "all"}/{fromDate ?? "all"}/{toDate ?? "all"}";
+        string cacheKey = $"{CreditNoteReconciliationsEndPoint}/{(updatedSince.HasValue ? QueryValue.Timestamp(updatedSince.Value) : "all")}/{fromDate ?? "all"}/{toDate ?? "all"}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
@@ -110,7 +110,7 @@ public class CreditNoteReconciliations
 
             if (updatedSince.HasValue)
             {
-                queryParams.Add($"updated_since={Uri.EscapeDataString(updatedSince.Value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"))}");
+                queryParams.Add($"updated_since={QueryValue.Timestamp(updatedSince.Value)}");
             }
 
             if (!string.IsNullOrEmpty(fromDate))

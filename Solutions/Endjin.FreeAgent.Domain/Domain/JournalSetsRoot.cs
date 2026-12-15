@@ -20,5 +20,5 @@ public record JournalSetsRoot
     /// A list of <see cref="JournalSet"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("journal_sets")]
-    public List<JournalSet> JournalSets { get; init; } = [];
+    public List<JournalSet> JournalSets { get; init => field = value ?? []; } = [];
 }

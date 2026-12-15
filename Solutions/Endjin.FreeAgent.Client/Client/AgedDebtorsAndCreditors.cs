@@ -64,10 +64,10 @@ public class AgedDebtorsAndCreditors
         string url = "/v2/sales_aged_debtors";
         if (date.HasValue)
         {
-            url += $"?date={date.Value:yyyy-MM-dd}";
+            url += $"?date={QueryValue.Date(date.Value)}";
         }
 
-        string cacheKey = $"sales_aged_debtors_{date?.ToString("yyyy-MM-dd") ?? "current"}";
+        string cacheKey = $"sales_aged_debtors_{(date.HasValue ? QueryValue.Date(date.Value) : "current")}";
         
         CancellationToken generation = this.cacheGeneration.Capture();
 
@@ -107,10 +107,10 @@ public class AgedDebtorsAndCreditors
         string url = "/v2/purchase_aged_creditors";
         if (date.HasValue)
         {
-            url += $"?date={date.Value:yyyy-MM-dd}";
+            url += $"?date={QueryValue.Date(date.Value)}";
         }
 
-        string cacheKey = $"purchase_aged_creditors_{date?.ToString("yyyy-MM-dd") ?? "current"}";
+        string cacheKey = $"purchase_aged_creditors_{(date.HasValue ? QueryValue.Date(date.Value) : "current")}";
         
         CancellationToken generation = this.cacheGeneration.Capture();
 

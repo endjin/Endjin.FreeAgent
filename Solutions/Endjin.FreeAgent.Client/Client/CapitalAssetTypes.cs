@@ -67,11 +67,11 @@ public class CapitalAssetTypes
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"), cancellationToken).ConfigureAwait(false);
+        List<CapitalAssetTypesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<CapitalAssetTypesRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/capital_asset_types"),
+            cancellationToken).ConfigureAwait(false);
 
-        CapitalAssetTypesRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypesRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<CapitalAssetType> types = root?.CapitalAssetTypes ?? [];
+        IEnumerable<CapitalAssetType> types = [.. pages.SelectMany(page => page.CapitalAssetTypes ?? [])];
 
         this.cacheGeneration.Set(cacheKey, types, generation, absoluteExpirationRelativeToNow: TimeSpan.FromHours(24));
 

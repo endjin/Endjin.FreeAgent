@@ -77,13 +77,11 @@ public class SalesTaxPeriods
     /// </remarks>
     public async Task<IEnumerable<SalesTaxPeriod>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        using HttpResponseMessage response = await this.client.GetAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"), cancellationToken).ConfigureAwait(false);
+        List<SalesTaxPeriodsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<SalesTaxPeriodsRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/sales_tax_periods"),
+            cancellationToken).ConfigureAwait(false);
 
-        SalesTaxPeriodsRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodsRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        return root?.SalesTaxPeriods ?? [];
+        return [.. pages.SelectMany(page => page.SalesTaxPeriods ?? [])];
     }
 
     /// <summary>

@@ -21,5 +21,5 @@ public record PayrollProfilesRoot
     /// An immutable list of <see cref="PayrollProfile"/> objects returned by the API.
     /// </value>
     [JsonPropertyName("profiles")]
-    public ImmutableList<PayrollProfile> Profiles { get; init; } = [];
+    public ImmutableList<PayrollProfile> Profiles { get; init => field = value ?? []; } = [];
 }

@@ -549,23 +549,30 @@ public class CategoriesTests
     public async Task GetAllGroupedAsync_ReturnsTheFourGroupsAndSharesTheCacheWithGetAllAsync()
     {
         // Arrange
-        this.messageHandler.Response = CategoryJson(
+        HttpResponseMessage firstPage = CategoryJson(
             "{\"admin_expenses_categories\":[{\"nominal_code\":\"250\",\"description\":\"Admin\"}]," +
             "\"cost_of_sales_categories\":[{\"nominal_code\":\"101\",\"description\":\"Cost\"}]," +
             "\"income_categories\":[{\"nominal_code\":\"001\",\"description\":\"Income\"}]," +
             "\"general_categories\":[{\"nominal_code\":\"601\",\"description\":\"General\"}]}");
+        firstPage.Headers.Add("Link", "<?page=2>; rel=\"next\"");
+        this.messageHandler.Response = firstPage;
+        this.messageHandler.SetupResponse("v2/categories?page=2", CategoryJson(
+            """
+            {"admin_expenses_categories":[{"nominal_code":"251"}],"cost_of_sales_categories":[{"nominal_code":"102"}],
+             "income_categories":[{"nominal_code":"002"}],"general_categories":[{"nominal_code":"602"}]}
+            """));
 
         // Act
         CategoriesRoot grouped = await this.categories.GetAllGroupedAsync();
         IEnumerable<Category> all = await this.categories.GetAllAsync();
 
         // Assert
-        grouped.AdminExpensesCategories.Select(x => x.NominalCode).ShouldBe(["250"]);
-        grouped.CostOfSalesCategories.Select(x => x.NominalCode).ShouldBe(["101"]);
-        grouped.IncomeCategories.Select(x => x.NominalCode).ShouldBe(["001"]);
-        grouped.GeneralCategories.Select(x => x.NominalCode).ShouldBe(["601"]);
-        all.Select(x => x.NominalCode).ShouldBe(["250", "101", "001", "601"]);
-        this.messageHandler.ShouldHaveBeenCalledOnce();
+        grouped.AdminExpensesCategories.Select(x => x.NominalCode).ShouldBe(["250", "251"]);
+        grouped.CostOfSalesCategories.Select(x => x.NominalCode).ShouldBe(["101", "102"]);
+        grouped.IncomeCategories.Select(x => x.NominalCode).ShouldBe(["001", "002"]);
+        grouped.GeneralCategories.Select(x => x.NominalCode).ShouldBe(["601", "602"]);
+        all.Select(x => x.NominalCode).ShouldBe(["250", "251", "101", "102", "001", "002", "601", "602"]);
+        this.messageHandler.CallCount.ShouldBe(2);
     }
 
     [TestMethod]

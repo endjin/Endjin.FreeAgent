@@ -70,11 +70,11 @@ public class FinalAccountsReports
             return cached!;
         }
 
-        using HttpResponseMessage response = await this.client.GetAsync(new Uri(this.client.ApiBaseUrl, "/v2/final_accounts_reports"), cancellationToken).ConfigureAwait(false);
+        List<FinalAccountsReportsRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<FinalAccountsReportsRoot>(
+            new Uri(this.client.ApiBaseUrl, "/v2/final_accounts_reports"),
+            cancellationToken).ConfigureAwait(false);
 
-        FinalAccountsReportsRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
-
-        IEnumerable<FinalAccountsReport> reports = root?.FinalAccountsReports ?? [];
+        IEnumerable<FinalAccountsReport> reports = [.. pages.SelectMany(page => page.FinalAccountsReports ?? [])];
 
         this.cacheGeneration.Set(cacheKey, reports, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
@@ -98,7 +98,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> GetByPeriodEndDateAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
         string cacheKey = $"final_accounts_report_{periodEndsOnFormatted}";
 
         CancellationToken generation = this.cacheGeneration.Capture();
@@ -136,7 +136,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsFiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,
@@ -166,7 +166,7 @@ public class FinalAccountsReports
     /// </remarks>
     public async Task<FinalAccountsReport> MarkAsUnfiledAsync(DateOnly periodEndsOn, CancellationToken cancellationToken = default)
     {
-        string periodEndsOnFormatted = periodEndsOn.ToString("yyyy-MM-dd");
+        string periodEndsOnFormatted = QueryValue.Date(periodEndsOn);
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.SendActionAsync(
             HttpMethod.Put,

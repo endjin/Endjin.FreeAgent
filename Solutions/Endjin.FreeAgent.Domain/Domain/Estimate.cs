@@ -276,7 +276,16 @@ public record Estimate
     /// <value>
     /// An immutable array of <see cref="EstimateItem"/> objects detailing each product or service included in the estimate.
     /// </value>
+    /// <remarks>
+    /// When this record is sent to FreeAgent, an empty collection is left out of the request body, so an
+    /// update made from a record read without its items does not send an empty array. An empty array is not a
+    /// way to remove items: remove an estimate item with <c>DELETE /v2/estimate_items/{id}</c>.
+    /// <para>
+    /// Never default: a response in which <c>estimate_items</c> is missing, or <c>null</c> when read through the client,
+    /// is read as an empty array.
+    /// </para>
+    /// </remarks>
     [JsonPropertyName("estimate_items")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public ImmutableArray<EstimateItem> EstimateItems { get; init; } = [];
+    public ImmutableArray<EstimateItem> EstimateItems { get; init => field = value.IsDefault ? [] : value; } = [];
 }
