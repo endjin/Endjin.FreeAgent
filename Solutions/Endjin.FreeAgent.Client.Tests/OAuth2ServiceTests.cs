@@ -311,6 +311,34 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    [DataRow(HttpStatusCode.BadRequest, """["invalid_grant"]""", "Array")]
+    [DataRow(HttpStatusCode.BadRequest, "\"invalid_grant\"", "String")]
+    [DataRow(HttpStatusCode.BadRequest, "42", "Number")]
+    [DataRow(HttpStatusCode.Unauthorized, """["invalid_client"]""", "Array")]
+    [DataRow(HttpStatusCode.Unauthorized, "\"unauthorized\"", "String")]
+    [DataRow(HttpStatusCode.Unauthorized, "401", "Number")]
+    [DataRow(HttpStatusCode.OK, "[]", "Array")]
+    public async Task RefreshAccessTokenAsync_JsonBodyIsNotObject_ThrowsTokenRefreshExceptionWithoutStatusCode(HttpStatusCode statusCode, string body, string valueKind)
+    {
+        // Arrange
+        this.handler.SetupResponse(
+            TokenEndpointPath,
+            new HttpResponseMessage(statusCode) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        OAuth2Service service = this.CreateService("refresh-1", this.RecordRotation);
+
+        // Act
+        FreeAgentTokenRefreshException exception = await Should.ThrowAsync<FreeAgentTokenRefreshException>(
+            () => service.RefreshAccessTokenAsync());
+
+        // Assert
+        exception.StatusCode.ShouldBeNull();
+        exception.IsRefreshTokenRejected.ShouldBeFalse();
+        exception.Error.ShouldBe($"The token endpoint returned a JSON {valueKind} instead of an object");
+        exception.Message.ShouldNotContain("refresh-1");
+        this.rotatedTokens.ShouldBeEmpty();
+    }
+
+    [TestMethod]
     public async Task RefreshAccessTokenAsync_BadRequestWithHtmlBody_HasNoStatusCodeAndIsNotRefreshTokenRejected()
     {
         // Arrange: a 400 body that is not JSON cannot be read as an OAuth response at all, so the failure is

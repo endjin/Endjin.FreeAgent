@@ -7,6 +7,7 @@ using Duende.IdentityModel.Client;
 using Microsoft.Extensions.Logging;
 
 using System.Net;
+using System.Text.Json;
 using System.Threading;
 
 namespace Endjin.FreeAgent.Client.OAuth2;
@@ -203,6 +204,15 @@ public class OAuth2Service : IOAuth2Service
                     null,
                     null,
                     ex);
+            }
+
+            // Duende reads the error and the tokens from a JSON object, and its getters throw for any other JSON
+            // value. Report such a body as a failed refresh that did not get a usable response.
+            if (tokenResponse.Json is JsonElement json && json.ValueKind != JsonValueKind.Object)
+            {
+                string description = $"The token endpoint returned a JSON {json.ValueKind} instead of an object";
+                this.logger.LogError("Token refresh failed: {Error}", description);
+                throw new FreeAgentTokenRefreshException($"Failed to refresh token: {description}", description, null, null);
             }
 
             if (tokenResponse.IsError)
