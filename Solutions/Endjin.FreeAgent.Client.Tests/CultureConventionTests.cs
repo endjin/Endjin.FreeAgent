@@ -32,9 +32,10 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// <c>TryParseExact</c>, <c>ToShortDateString</c>, <c>ToLongDateString</c>, <c>ToShortTimeString</c> or
 /// <c>ToLongTimeString</c> on a sensitive type through an overload that takes no <see cref="IFormatProvider"/>,
 /// including a constrained call to <see cref="object.ToString"/>, or through a method group of one;</item>
-/// <item>an <c>AppendFormatted</c> of a sensitive value on a <see cref="DefaultInterpolatedStringHandler"/> or
-/// <see cref="StringBuilder.AppendInterpolatedStringHandler"/> that was constructed without an
-/// <see cref="IFormatProvider"/>; <c>string.Create(CultureInfo.InvariantCulture, $"...")</c> and
+/// <item>an <c>AppendFormatted</c> of a sensitive value on a <see cref="DefaultInterpolatedStringHandler"/>,
+/// <see cref="StringBuilder.AppendInterpolatedStringHandler"/> or the <c>TryWriteInterpolatedStringHandler</c>
+/// of <see cref="MemoryExtensions"/> (<c>span.TryWrite($"...")</c>) or <c>Utf8</c> that was constructed without
+/// an <see cref="IFormatProvider"/>; <c>string.Create(CultureInfo.InvariantCulture, $"...")</c> and
 /// <c>builder.Append(CultureInfo.InvariantCulture, $"...")</c> construct theirs with one, so they pass;</item>
 /// <item>a call to <see cref="Convert"/>'s <c>ToString</c> of a sensitive value without an
 /// <see cref="IFormatProvider"/>, including a method group of one;</item>
@@ -54,13 +55,27 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// <see cref="string.Join(string?, object?[])"/>, <see cref="TextWriter.Write(object?)"/> or
 /// <c>AppendFormatted(object)</c> whose argument is a sensitive value the IL boxes (directly, or into a
 /// <c>params object[]</c> array or <c>params ReadOnlySpan&lt;object?&gt;</c>);</item>
-/// <item>a call to <see cref="string.ToLower()"/> or <see cref="string.ToUpper()"/>.</item>
+/// <item>a <see cref="CompositeFormat"/> overload of <see cref="string.Format{TArg0}(IFormatProvider?, CompositeFormat, TArg0)"/>,
+/// <see cref="StringBuilder"/>'s <c>AppendFormat</c> or <see cref="MemoryExtensions"/>'s <c>TryWrite</c> with a
+/// sensitive type argument and no <see cref="IFormatProvider"/>;</item>
+/// <item>a call to <see cref="IFormattable.ToString(string?, IFormatProvider?)"/>, or to the <c>TryFormat</c> of
+/// <see cref="ISpanFormattable"/> or <see cref="IUtf8SpanFormattable"/>, with no <see cref="IFormatProvider"/>,
+/// whatever the value's type, including through a generic <c>T : IFormattable</c>;</item>
+/// <item>a parameterless <c>ToString</c> of a <see cref="ValueTuple"/>, <see cref="Tuple"/> or
+/// <see cref="KeyValuePair{TKey, TValue}"/> with a sensitive element;</item>
+/// <item>a call to <see cref="string.ToLower()"/> or <see cref="string.ToUpper()"/>, or to
+/// <see cref="string.ToLower(CultureInfo?)"/> or <see cref="string.ToUpper(CultureInfo?)"/> with the current
+/// culture, or to <see cref="TextInfo"/>'s <c>ToLower</c>, <c>ToUpper</c> or <c>ToTitleCase</c> on the current
+/// culture's <see cref="CultureInfo.TextInfo"/>.</item>
 /// </list>
 /// <para>
 /// An <see cref="IFormatProvider"/> argument that is <see langword="null"/> (including an omitted optional one),
 /// <see cref="CultureInfo.CurrentCulture"/>, <see cref="CultureInfo.CurrentUICulture"/>,
-/// <see cref="NumberFormatInfo.CurrentInfo"/> or <see cref="DateTimeFormatInfo.CurrentInfo"/> counts as no
-/// provider, so <c>string.Create(null, $"...")</c> and <c>value.TryFormat(destination, out int written)</c> are
+/// <see cref="CultureInfo.DefaultThreadCurrentCulture"/>, <see cref="CultureInfo.DefaultThreadCurrentUICulture"/>,
+/// <see cref="Thread.CurrentCulture"/>, <see cref="Thread.CurrentUICulture"/>,
+/// <see cref="NumberFormatInfo.CurrentInfo"/>, <see cref="DateTimeFormatInfo.CurrentInfo"/>, or the
+/// <see cref="CultureInfo.NumberFormat"/> or <see cref="CultureInfo.DateTimeFormat"/> of one of those cultures,
+/// counts as no provider, so <c>string.Create(null, $"...")</c> and <c>value.TryFormat(destination, out int written)</c> are
 /// flagged.
 /// </para>
 /// <para>
@@ -68,7 +83,9 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// every culture is not flagged: <c>"O"</c>, <c>"o"</c>, <c>"R"</c>, <c>"r"</c>, <c>"s"</c> and <c>"u"</c> for
 /// <see cref="DateTime"/> and <see cref="DateTimeOffset"/>, <c>"O"</c>, <c>"o"</c>, <c>"R"</c> and <c>"r"</c> for
 /// <see cref="DateOnly"/> and <see cref="TimeOnly"/>, and <c>"c"</c>, <c>"t"</c> and <c>"T"</c> for
-/// <see cref="TimeSpan"/>.
+/// <see cref="TimeSpan"/>. A <see cref="TimeSpan"/> formatted with no format, by its parameterless
+/// <c>ToString</c> or by a call with no <c>format</c> parameter (such as <see cref="string.Concat(object?, object?)"/>),
+/// is not flagged either: its default is the invariant <c>"c"</c> format.
 /// </para>
 /// <para>
 /// Values are followed through the evaluation stack within a method, including across the branches of a
@@ -112,17 +129,38 @@ public class CultureConventionTests
     };
 
     /// <summary>
-    /// The static properties that return the current culture, or its formats, as an <see cref="IFormatProvider"/>.
+    /// The properties that return the current culture, or its formats, as an <see cref="IFormatProvider"/>.
     /// </summary>
     private static readonly (Type Type, string Getter)[] CurrentCultureGetters =
     [
         (typeof(CultureInfo), "get_CurrentCulture"), (typeof(CultureInfo), "get_CurrentUICulture"),
+        (typeof(CultureInfo), "get_DefaultThreadCurrentCulture"), (typeof(CultureInfo), "get_DefaultThreadCurrentUICulture"),
+        (typeof(Thread), "get_CurrentCulture"), (typeof(Thread), "get_CurrentUICulture"),
         (typeof(NumberFormatInfo), "get_CurrentInfo"), (typeof(DateTimeFormatInfo), "get_CurrentInfo"),
+    ];
+
+    /// <summary>
+    /// The <see cref="CultureInfo"/> properties that return part of the culture they are read from, so that
+    /// reading one from the current culture gives the current culture's formats or casing rules.
+    /// </summary>
+    private static readonly string[] CulturePartGetters = ["get_DateTimeFormat", "get_NumberFormat", "get_TextInfo", "get_CompareInfo"];
+
+    /// <summary>
+    /// The value types whose parameterless <c>ToString</c> calls a method that formats with no provider.
+    /// </summary>
+    private static readonly Type[] TupleTypes =
+    [
+        typeof(ValueTuple<>), typeof(ValueTuple<,>), typeof(ValueTuple<,,>), typeof(ValueTuple<,,,>),
+        typeof(ValueTuple<,,,,>), typeof(ValueTuple<,,,,,>), typeof(ValueTuple<,,,,,,>), typeof(ValueTuple<,,,,,,,>),
+        typeof(Tuple<>), typeof(Tuple<,>), typeof(Tuple<,,>), typeof(Tuple<,,,>),
+        typeof(Tuple<,,,,>), typeof(Tuple<,,,,,>), typeof(Tuple<,,,,,,>), typeof(Tuple<,,,,,,,>),
+        typeof(KeyValuePair<,>),
     ];
 
     private static readonly Type[] InterpolatedStringHandlers =
     [
         typeof(DefaultInterpolatedStringHandler), typeof(StringBuilder.AppendInterpolatedStringHandler),
+        typeof(MemoryExtensions.TryWriteInterpolatedStringHandler), typeof(System.Text.Unicode.Utf8.TryWriteInterpolatedStringHandler),
     ];
 
     /// <summary>
@@ -191,7 +229,7 @@ public class CultureConventionTests
             .Select(name => $"{name}: {string.Join("; ", findingsBySample[name])}")];
 
         // Assert
-        samples.Length.ShouldBeGreaterThan(40);
+        samples.Length.ShouldBeGreaterThan(70);
         missed.ShouldBeEmpty("The scan did not flag these culture-sensitive samples.");
         falsePositives.ShouldBeEmpty("The scan flagged these culture-invariant samples.");
         findingsBySample.Keys.ShouldNotContain(string.Empty, "A finding inside a lambda is reported under the method that contains it.");
@@ -299,6 +337,12 @@ public class CultureConventionTests
             if (storedLocal is not null && storedLocal.StartsWith("loc", StringComparison.Ordinal))
             {
                 locals[storedLocal] = popped[0];
+
+                // A handler that the compiler constructs with newobj and stores, rather than constructing in place.
+                if (popped[0].HandlerHasProvider is bool withProvider)
+                {
+                    handlerHasProvider[int.Parse(storedLocal.AsSpan(3), CultureInfo.InvariantCulture)] = withProvider;
+                }
             }
             else if (loadedLocal is not null && loadedLocal.StartsWith("loc", StringComparison.Ordinal))
             {
@@ -337,11 +381,16 @@ public class CultureConventionTests
                     ? new StackValue(boxedType, null)
                     : LocalAddress(instruction) is int local ? new StackValue(null, local)
                     : opCode == OpCodes.Ldnull || IsCurrentCultureGetter(called) ? StackValue.NullOrCurrentCulture
+                    : called is MethodInfo { IsStatic: false } part && part.DeclaringType == typeof(CultureInfo) && CulturePartGetters.Contains(part.Name)
+                        && popped is [{ IsNullOrCurrentCulture: true }]
+                        ? StackValue.NullOrCurrentCulture
                     : opCode == OpCodes.Ldstr ? StackValue.Other with { Literal = method.Module.ResolveString(instruction.Operand) }
                     : called is MethodInfo { Name: "op_Implicit" or nameof(MemoryExtensions.AsSpan) } conversion
                         && (conversion.DeclaringType == typeof(string) || conversion.DeclaringType == typeof(MemoryExtensions))
                         && popped is [{ Literal: string literal }]
                         ? StackValue.Other with { Literal = literal }
+                    : opCode == OpCodes.Newobj && called is ConstructorInfo handlerConstructor && InterpolatedStringHandlers.Contains(handlerConstructor.DeclaringType)
+                        ? StackValue.Other with { HandlerHasProvider = HasProvider(handlerConstructor, popped) }
                     : called is MethodInfo { Name: nameof(FormattableStringFactory.Create) } create && create.DeclaringType == typeof(FormattableStringFactory)
                         && popped.Select(a => a.Boxed).FirstOrDefault(t => t is not null) is Type formatted
                         ? StackValue.Other with { FormattableOf = formatted }
@@ -382,6 +431,28 @@ public class CultureConventionTests
             return $"string.{called.Name}()";
         }
 
+        if (declaring == typeof(string)
+            && called.Name is nameof(string.ToLower) or nameof(string.ToUpper)
+            && Argument(called, popped, p => p.ParameterType == typeof(CultureInfo)) is { IsNullOrCurrentCulture: true })
+        {
+            return $"string.{called.Name}(CultureInfo) with the current culture";
+        }
+
+        if (declaring == typeof(TextInfo)
+            && called.Name is nameof(TextInfo.ToLower) or nameof(TextInfo.ToUpper) or nameof(TextInfo.ToTitleCase)
+            && popped is [{ IsNullOrCurrentCulture: true }, ..])
+        {
+            return $"TextInfo.{called.Name} of the current culture";
+        }
+
+        if (called.Name == nameof(ToString)
+            && parameters.Length == 0
+            && (constrainedType ?? declaring) is Type tuple
+            && SensitiveTupleElement(tuple) is Type element)
+        {
+            return $"{Name(tuple)}.ToString() of a {Name(element)}";
+        }
+
         if (InterpolatedStringHandlers.Contains(declaring) && called.Name == "AppendFormatted")
         {
             Type? value = called is MethodInfo { IsGenericMethod: true } generic && IsCultureSensitive(generic.GetGenericArguments()[0])
@@ -392,7 +463,7 @@ public class CultureConventionTests
                 && handlerHasProvider.TryGetValue(handler, out bool withProvider)
                 && withProvider;
 
-            return value is not null && !constructedWithProvider && !HasInvariantFormat(value, called, popped)
+            return value is not null && !constructedWithProvider && !HasInvariantFormat(value, called, popped) && !IsInvariantWithoutFormat(value, called)
                 ? $"{Name(declaring)}.AppendFormatted<{Name(value)}>"
                 : null;
         }
@@ -402,12 +473,18 @@ public class CultureConventionTests
             return null;
         }
 
+        if ((declaring == typeof(IFormattable) && called.Name == nameof(IFormattable.ToString))
+            || ((declaring == typeof(ISpanFormattable) || declaring == typeof(IUtf8SpanFormattable)) && called.Name == nameof(ISpanFormattable.TryFormat)))
+        {
+            return $"{Name(declaring)}.{called.Name} with no provider";
+        }
+
         if ((declaring == typeof(Convert) && called.Name == nameof(Convert.ToString))
             || (declaring == typeof(StringBuilder) && called.Name is nameof(StringBuilder.Append) or nameof(StringBuilder.Insert))
             || (typeof(TextWriter).IsAssignableFrom(declaring) && called.Name is nameof(TextWriter.Write) or nameof(TextWriter.WriteLine)))
         {
             Type? value = parameters.Select(p => p.ParameterType).FirstOrDefault(IsCultureSensitive) ?? boxedArgument;
-            return value is not null ? $"{Name(declaring)}.{called.Name}({Name(value)})" : null;
+            return value is not null && !IsInvariantWithoutFormat(value, called) ? $"{Name(declaring)}.{called.Name}({Name(value)})" : null;
         }
 
         if (declaring == typeof(Convert)
@@ -420,27 +497,39 @@ public class CultureConventionTests
         if (declaring == typeof(string)
             && called.Name is nameof(string.Join) or nameof(string.Concat)
             && called is MethodInfo { IsGenericMethod: true } joined
-            && IsCultureSensitive(joined.GetGenericArguments()[0]))
+            && IsCultureSensitive(joined.GetGenericArguments()[0])
+            && !IsInvariantWithoutFormat(joined.GetGenericArguments()[0], called))
         {
             return $"string.{called.Name}<{Name(joined.GetGenericArguments()[0])}>";
         }
 
         if ((declaring == typeof(string) && called.Name is nameof(string.Format) or nameof(string.Concat) or nameof(string.Join))
-            || (declaring == typeof(StringBuilder) && called.Name == nameof(StringBuilder.AppendFormat)))
+            || (declaring == typeof(StringBuilder) && called.Name == nameof(StringBuilder.AppendFormat))
+            || (declaring == typeof(MemoryExtensions) && called.Name == nameof(MemoryExtensions.TryWrite)))
         {
-            return boxedArgument is not null ? $"{Name(declaring)}.{called.Name} of a boxed {Name(boxedArgument)}" : null;
+            // A CompositeFormat overload takes its arguments as generic type parameters, not boxed.
+            Type? genericArgument = called is MethodInfo { IsGenericMethod: true } composite
+                ? composite.GetGenericArguments().FirstOrDefault(IsCultureSensitive)
+                : null;
+
+            return boxedArgument is not null && !IsInvariantWithoutFormat(boxedArgument, called) ? $"{Name(declaring)}.{called.Name} of a boxed {Name(boxedArgument)}"
+                : genericArgument is not null ? $"{Name(declaring)}.{called.Name}<{Name(genericArgument)}> with no provider"
+                : null;
         }
 
         if (declaring == typeof(object) && called.Name == nameof(ToString) && constrainedType is null && popped is [{ Boxed: Type boxedThis }])
         {
-            return $"object.ToString() of a boxed {Name(boxedThis)}";
+            return IsInvariantWithoutFormat(boxedThis, called) ? null : $"object.ToString() of a boxed {Name(boxedThis)}";
         }
 
         Type? target = IsCultureSensitive(declaring) ? declaring
             : declaring == typeof(object) && constrainedType is not null && IsCultureSensitive(constrainedType) ? constrainedType
             : null;
 
-        if (target is not null && FormatAndParseNames.Contains(called.Name) && !HasInvariantFormat(target, called, popped))
+        if (target is not null
+            && FormatAndParseNames.Contains(called.Name)
+            && !HasInvariantFormat(target, called, popped)
+            && !(called.Name == nameof(ToString) && IsInvariantWithoutFormat(target, called)))
         {
             return $"{Name(target)}.{called.Name}({string.Join(", ", parameters.Select(p => Name(p.ParameterType)))})";
         }
@@ -473,8 +562,26 @@ public class CultureConventionTests
         && Argument(called, popped, p => p.Name == "format" && (p.ParameterType == typeof(string) || p.ParameterType == typeof(ReadOnlySpan<char>))) is { Literal: string literal }
         && formats.Contains(literal);
 
+    /// <summary>
+    /// Gets whether a call formats a value of the type without a format, and the type's default format is the
+    /// same in every culture. <see cref="TimeSpan"/>'s is the constant <c>"c"</c> format. A call with a format
+    /// parameter, such as <see cref="string.Format(string, object?)"/>, can still apply a culture-sensitive one.
+    /// </summary>
+    private static bool IsInvariantWithoutFormat(Type value, MethodBase called) =>
+        (Nullable.GetUnderlyingType(value) ?? value) == typeof(TimeSpan)
+        && !called.GetParameters().Any(p => p.Name == "format");
+
     private static bool IsCurrentCultureGetter(MethodBase? called) =>
-        called is MethodInfo { IsStatic: true } getter && CurrentCultureGetters.Contains((getter.DeclaringType!, getter.Name));
+        called is MethodInfo getter && CurrentCultureGetters.Contains((getter.DeclaringType!, getter.Name));
+
+    /// <summary>
+    /// Gets the first sensitive element type of a tuple or key-value pair, whose <c>ToString</c> formats each
+    /// element with the current culture.
+    /// </summary>
+    private static Type? SensitiveTupleElement(Type type) =>
+        type.IsGenericType && TupleTypes.Contains(type.GetGenericTypeDefinition())
+            ? type.GetGenericArguments().Select(t => IsCultureSensitive(t) ? t : SensitiveTupleElement(t)).FirstOrDefault(t => t is not null)
+            : null;
 
     /// <summary>
     /// Reports a <see cref="FormattableString"/> holding a sensitive value that is formatted, or passed on, other
@@ -530,6 +637,8 @@ public class CultureConventionTests
         Nullable.GetUnderlyingType(type) is Type underlying ? $"{underlying.Name}?"
         : type.IsByRef ? $"{Name(type.GetElementType()!)}&"
         : type == typeof(StringBuilder.AppendInterpolatedStringHandler) ? "StringBuilder.AppendInterpolatedStringHandler"
+        : type == typeof(MemoryExtensions.TryWriteInterpolatedStringHandler) ? "MemoryExtensions.TryWriteInterpolatedStringHandler"
+        : type == typeof(System.Text.Unicode.Utf8.TryWriteInterpolatedStringHandler) ? "Utf8.TryWriteInterpolatedStringHandler"
         : type.Name;
 
     private static Type? ResolveType(MethodBase method, int token)
@@ -572,13 +681,18 @@ public class CultureConventionTests
         /// Gets the sensitive type a <see cref="FormattableString"/> value holds boxed.
         /// </summary>
         public Type? FormattableOf { get; init; }
+
+        /// <summary>
+        /// Gets, for an interpolated string handler constructed with <c>newobj</c>, whether it was given a provider.
+        /// </summary>
+        public bool? HandlerHasProvider { get; init; }
     }
 
     /// <summary>
     /// Code the scan must flag (methods named <c>Flagged...</c>) or must not (<c>Clean...</c>). Each is a
     /// pattern that the client or domain could contain, and that the scan has missed or wrongly flagged before.
     /// </summary>
-#pragma warning disable CA1305, CA1304, CA1311, CA1310, CA1309 // These samples are culture-sensitive on purpose.
+#pragma warning disable CA1305, CA1304, CA1311, CA1310, CA1309, CA1308 // These samples are culture-sensitive on purpose.
     private static class Samples
     {
         private static string FlaggedTextWriterWriteDecimal(decimal d) { using StringWriter w = new(); w.Write(d); return w.ToString(); }
@@ -641,6 +755,53 @@ public class CultureConventionTests
 
         private static string FlaggedFloatInterpolation(float f) => $"{f}";
 
+        private static string FlaggedToLowerCurrentCulture(string s) => s.ToLower(CultureInfo.CurrentCulture);
+
+        private static string FlaggedToUpperNullCulture(string s) => s.ToUpper(null);
+
+        private static string FlaggedTextInfoToUpper(string s) => CultureInfo.CurrentCulture.TextInfo.ToUpper(s);
+
+        private static string FlaggedThreadCurrentCulture(decimal d) => d.ToString(Thread.CurrentThread.CurrentCulture);
+
+        private static string FlaggedDefaultThreadCurrentCulture(decimal d) => d.ToString(CultureInfo.DefaultThreadCurrentCulture);
+
+        private static string FlaggedCurrentCultureDateTimeFormat(DateTime d) => d.ToString(CultureInfo.CurrentCulture.DateTimeFormat);
+
+        private static string FlaggedCurrentCultureNumberFormat(decimal d) => d.ToString(CultureInfo.CurrentCulture.NumberFormat);
+
+        private static string FlaggedStringFormatCompositeNullProvider(decimal d) => string.Format(null, CompositeFormat.Parse("{0}"), d);
+
+        private static string FlaggedAppendFormatCompositeNullProvider(DateTime d) { StringBuilder b = new(); b.AppendFormat(null, CompositeFormat.Parse("{0}"), d); return b.ToString(); }
+
+        private static string FlaggedIFormattableNullProvider(decimal d) => ((IFormattable)d).ToString(null, null);
+
+        private static string FlaggedGenericIFormattableNullProvider<T>(T value)
+            where T : IFormattable => value.ToString(null, null);
+
+        private static string FlaggedSpanTryWrite(decimal d) { Span<char> buffer = stackalloc char[64]; buffer.TryWrite($"{d}", out int n); return new string(buffer[..n]); }
+
+        private static string FlaggedValueTupleToString(decimal d) => (d, 1).ToString();
+
+        private static string FlaggedTimeSpanInterpolationFormatG(TimeSpan t) => $"{t:g}";
+
+        private static string FlaggedStringFormatBoxedTimeSpan(TimeSpan t) => string.Format("{0:g}", t);
+
+        private static string CleanTimeSpanToString(TimeSpan t) => t.ToString();
+
+        private static string CleanTimeSpanInterpolation(TimeSpan t) => $"{t}";
+
+        private static string CleanNullableTimeSpanToString(TimeSpan? t) => t.ToString()!;
+
+        private static string CleanToLowerInvariantCulture(string s) => s.ToLower(CultureInfo.InvariantCulture);
+
+        private static string CleanInvariantNumberFormat(decimal d) => d.ToString(CultureInfo.InvariantCulture.NumberFormat);
+
+        private static string CleanSpanTryWriteInvariant(decimal d) { Span<char> buffer = stackalloc char[64]; buffer.TryWrite(CultureInfo.InvariantCulture, $"{d}", out int n); return new string(buffer[..n]); }
+
+        private static string CleanStringFormatCompositeInvariant(decimal d) => string.Format(CultureInfo.InvariantCulture, CompositeFormat.Parse("{0}"), d);
+
+        private static string CleanValueTupleOfIntsToString(int i) => (i, 1).ToString();
+
         private static string CleanDateTimeOffsetToStringO(DateTimeOffset d) => d.ToString("O");
 
         private static string CleanDateTimeToStringLowerO(DateTime d) => d.ToString("o");
@@ -683,5 +844,5 @@ public class CultureConventionTests
 
         private static string CleanStringJoinStrings(IEnumerable<string> ss) => string.Join(",", ss);
     }
-#pragma warning restore CA1305, CA1304, CA1311, CA1310, CA1309
+#pragma warning restore CA1305, CA1304, CA1311, CA1310, CA1309, CA1308
 }
