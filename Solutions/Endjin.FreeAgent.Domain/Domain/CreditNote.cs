@@ -416,11 +416,12 @@ public record CreditNote
     /// way to remove items.
     /// <para>
     /// Never <see langword="null"/>: a response in which <c>credit_note_items</c> is missing or <c>null</c> is read as
-    /// an empty list, and setting the property to <see langword="null"/> sets it to an empty list.
+    /// an empty list, and setting the property to <see langword="null"/> sets it to an empty list. Each record gets its own empty
+    /// list, and record equality compares lists by reference, so two records that differ only in having
+    /// separate empty lists are not equal.
     /// </para>
     /// </remarks>
     [JsonPropertyName("credit_note_items")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<CreditNoteItem> CreditNoteItems { get; init => field = value ?? []; } = [];
 
     /// <summary>
