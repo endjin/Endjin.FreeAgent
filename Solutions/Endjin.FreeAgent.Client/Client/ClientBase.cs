@@ -62,6 +62,17 @@ public abstract class ClientBase
         + "the provider while it holds its initialization or token-refresh lock, so the call would never complete. "
         + "Get the token without calling this client.";
 
+    /// <summary>
+    /// The most pages that <see cref="ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> and
+    /// <see cref="ExecuteRequestAndFollowLinksAsync{T}"/> request for one list.
+    /// </summary>
+    /// <remarks>
+    /// FreeAgent pages hold up to 100 items, so this allows up to a million items in one list. A response
+    /// whose next link would make the list longer is treated as a server fault, and the request throws
+    /// <see cref="InvalidOperationException"/> instead of requesting pages for ever.
+    /// </remarks>
+    public const int MaximumPageCount = 10_000;
+
     private const string RetryCancelledMessage =
         "The request was cancelled before a retry after a transient failure. The failure is the inner exception.";
 
@@ -723,22 +734,34 @@ public abstract class ClientBase
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
-    /// different scheme, host or port than the API base URL.
+    /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL; when a next link points to a page already
+    /// requested for this list; or when the list would need more than <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
+    /// <para>
     /// Each page is requested through the same pipeline as every other request: authorization, a single
     /// token refresh after a 401, retries of transient failures, and <see cref="FreeAgentApiException"/>
     /// on failure. A next-page link is followed only if it has the same scheme, host and port as the
     /// API base URL, so the access token is never sent anywhere else.
+    /// </para>
+    /// <para>
+    /// The pages already yielded stay yielded when a later page throws.
+    /// </para>
     /// </remarks>
     public async IAsyncEnumerable<T> ExecuteRequestAndFollowLinksAsyncEnumerable<T>(Uri uri, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(uri);
+
         Uri? currentUri = uri;
+        HashSet<string> requested = new(StringComparer.Ordinal) { uri.AbsoluteUri };
+        int pageCount = 0;
 
         while (currentUri != null)
         {
+            pageCount++;
+
             T content;
             Uri? nextUri;
 
@@ -754,6 +777,22 @@ public abstract class ClientBase
 
             yield return content;
 
+            if (nextUri is not null)
+            {
+                // Name neither URI: the path and query string can hold caller data.
+                if (!requested.Add(nextUri.AbsoluteUri))
+                {
+                    throw new InvalidOperationException(
+                        $"The FreeAgent API's next-page link after page {pageCount} points to a page already requested for this list, so following it would never end.");
+                }
+
+                if (pageCount >= MaximumPageCount)
+                {
+                    throw new InvalidOperationException(
+                        $"The FreeAgent API returned a next-page link after {MaximumPageCount} pages, the most the client requests for one list.");
+                }
+            }
+
             currentUri = nextUri;
         }
     }
@@ -768,8 +807,9 @@ public abstract class ClientBase
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success, after any retries.</exception>
     /// <exception cref="HttpRequestException">Thrown when the HTTP request fails after retries.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown when the response cannot be deserialized, or when a <c>Link: next</c> header points to a
-    /// different scheme, host or port than the API base URL.
+    /// Thrown when the response cannot be deserialized; when a <c>Link: next</c> header points to a
+    /// different scheme, host or port than the API base URL; when a next link points to a page already
+    /// requested for this list; or when the list would need more than <see cref="MaximumPageCount"/> pages.
     /// </exception>
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
