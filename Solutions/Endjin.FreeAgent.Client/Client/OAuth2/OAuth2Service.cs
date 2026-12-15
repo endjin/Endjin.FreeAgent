@@ -353,6 +353,10 @@ public class OAuth2Service : IOAuth2Service
             throw new InvalidOperationException($"Failed to exchange authorization code: {tokenResponse.Error} - {tokenResponse.ErrorDescription}");
         }
 
+        // A response without an access token is unusable. Check it before adopting anything from it, so that
+        // its refresh token is not used for later refreshes.
+        string newAccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response");
+
         // Store the refresh token
         // Create a new options instance with the updated token to maintain immutability
         if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
@@ -365,7 +369,7 @@ public class OAuth2Service : IOAuth2Service
 
         TokenInfo tokenInfo = new()
         {
-            AccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response"),
+            AccessToken = newAccessToken,
             RefreshToken = tokenResponse.RefreshToken ?? string.Empty,
             ExpiresAt = expiresAt,
             TokenType = tokenResponse.TokenType ?? "Bearer"

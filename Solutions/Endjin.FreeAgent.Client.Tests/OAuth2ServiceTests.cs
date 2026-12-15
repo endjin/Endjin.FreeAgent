@@ -382,6 +382,37 @@ public class OAuth2ServiceTests
     }
 
     [TestMethod]
+    public async Task ExchangeAuthorizationCodeAsync_ResponseHasRefreshTokenButNoAccessToken_ThrowsAndDoesNotAdoptRefreshToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"refresh_token":"refresh-2","token_type":"bearer","expires_in":3600}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            },
+            CreateTokenResponse("access-2", null));
+        OAuth2Options options = new OAuth2OptionsBuilder()
+            .WithRefreshToken("refresh-1")
+            .WithRedirectUri("http://localhost:5000/callback")
+            .Build();
+        OAuth2Service service = new(options, new HttpClient(this.handler, false), this.cache, Substitute.For<ILogger<OAuth2Service>>());
+
+        // Act
+        InvalidOperationException exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => service.ExchangeAuthorizationCodeAsync("test-code"));
+        string accessToken = await service.RefreshAccessTokenAsync();
+
+        // Assert
+        exception.Message.ShouldBe("No access token in response");
+        accessToken.ShouldBe("access-2");
+        (await this.GetRequestBodyAsync(1)).ShouldContain("refresh_token=refresh-1");
+    }
+
+    [TestMethod]
     public async Task RefreshAccessTokenAsync_HttpClientTimesOut_ThrowsTokenRefreshExceptionWithInnerException()
     {
         // Arrange: the token endpoint never answers, so the HttpClient's own timeout ends the request
