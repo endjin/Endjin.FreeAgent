@@ -402,7 +402,121 @@ public class ClientBaseRequestPipelineTests
         }
     }
 
+    [TestMethod]
+    public async Task GetAsync_LargeErrorBody_ReadsLittleMoreThanTheCappedBody()
+    {
+        // Arrange: an 8 MB error body. Only the first 64K characters are kept, so reading the rest wastes memory.
+        const int BodyLength = 8 * 1024 * 1024;
+        GeneratedStream body = new(BodyLength);
+        FreeAgentClient client = this.CreateClient(new StreamingResponseHandler(HttpStatusCode.BadRequest, body));
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => client.GetAsync(new Uri(client.ApiBaseUrl, ContactsPath), CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        exception.ResponseBody!.Length.ShouldBe(FreeAgentApiException.MaxResponseBodyLength);
+        body.BytesRead.ShouldBeLessThan(1024 * 1024, "The error body should be read only as far as the cap.");
+    }
+
+    [TestMethod]
+    public async Task GetAsync_ErrorBodyLargerThanTheResponseBufferLimit_ThrowsTheApiException()
+    {
+        // Arrange: HttpClient refuses to buffer more than MaxResponseContentBufferSize. Buffering the whole
+        // error body would fail with an HttpRequestException that has lost the status code.
+        HttpClient httpClient = new(new StreamingResponseHandler(HttpStatusCode.BadRequest, new GeneratedStream(64 * 1024)))
+        {
+            MaxResponseContentBufferSize = 1024,
+        };
+        FreeAgentClient client = this.CreateClient(httpClient);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => client.GetAsync(new Uri(client.ApiBaseUrl, ContactsPath), CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        exception.ResponseBody.ShouldNotBeNullOrEmpty();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_ErrorBodyThatNeverEnds_ThrowsTheApiExceptionWithoutTheBody()
+    {
+        // Arrange: the headers arrive, then the body stalls until HttpClient.Timeout elapses. The status is
+        // known, so the request fails with it rather than with a timeout.
+        HttpClient httpClient = new(new StreamingResponseHandler(HttpStatusCode.NotFound, new StallingStream()))
+        {
+            Timeout = TimeSpan.FromMilliseconds(100),
+        };
+        FreeAgentClient client = this.CreateClient(httpClient);
+
+        // Act
+        FreeAgentApiException exception = await Should.ThrowAsync<FreeAgentApiException>(
+            () => client.GetAsync(new Uri(client.ApiBaseUrl, ContactsPath), CancellationToken.None));
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        exception.ResponseBody.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_SuccessBodyThatNeverEnds_TimesOutAsHttpClientDoes()
+    {
+        // Arrange: the headers arrive, then the body stalls. HttpClient.Timeout covers reading the body of a
+        // successful response, and the timeout has the shape that the retry policy recognises.
+        HttpClient httpClient = new(new StreamingResponseHandler(HttpStatusCode.OK, new StallingStream()))
+        {
+            Timeout = TimeSpan.FromMilliseconds(100),
+        };
+        FreeAgentClient client = this.CreateClient(httpClient);
+        TaskCanceledException? timeout = null;
+
+        // Act
+        try
+        {
+            using HttpResponseMessage response = await client.GetAsync(new Uri(client.ApiBaseUrl, ContactsPath), CancellationToken.None);
+        }
+        catch (TaskCanceledException ex)
+        {
+            timeout = ex;
+        }
+
+        // Assert
+        timeout.ShouldNotBeNull();
+        timeout.InnerException.ShouldBeOfType<TimeoutException>();
+        new FreeAgentRetryPolicy().CanRetry(timeout).ShouldBeTrue();
+    }
+
+    [TestMethod]
+    public async Task GetAsync_SuccessfulResponse_IsBufferedBeforeItIsReturned()
+    {
+        // Arrange
+        GeneratedStream body = new(100_000);
+        FreeAgentClient client = this.CreateClient(new StreamingResponseHandler(HttpStatusCode.OK, body));
+
+        // Act
+        using HttpResponseMessage response = await client.GetAsync(new Uri(client.ApiBaseUrl, ContactsPath), CancellationToken.None);
+
+        // Assert: the whole body was read inside the pipeline, where timeouts and retries apply.
+        body.BytesRead.ShouldBe(100_000);
+        (await response.Content.ReadAsByteArrayAsync()).Length.ShouldBe(100_000);
+    }
+
     private Uri ContactsUri => new(this.freeAgentClient.ApiBaseUrl, ContactsPath);
+
+    private FreeAgentClient CreateClient(HttpMessageHandler handler) => this.CreateClient(new HttpClient(handler));
+
+    private FreeAgentClient CreateClient(HttpClient httpClient)
+    {
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(httpClient);
+
+        return new FreeAgentClient(this.authenticationProvider, this.cache, factory, this.loggerFactory)
+        {
+            RetryStrategyFactory = () => new Count(1),
+        };
+    }
 
     private Task<HttpResponseMessage> SendByMethodAsync(string method, CancellationToken cancellationToken)
     {
@@ -416,6 +530,105 @@ public class ClientBaseRequestPipelineTests
             "DELETE" => this.freeAgentClient.DeleteAsync(this.ContactsUri, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(method)),
         };
+    }
+
+    /// <summary>
+    /// A transport that answers every request with the given status and a body read from the given stream,
+    /// without buffering it, as a real connection does.
+    /// </summary>
+    private sealed class StreamingResponseHandler(HttpStatusCode statusCode, Stream body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StreamContent(body),
+                RequestMessage = request,
+            });
+        }
+    }
+
+    /// <summary>
+    /// A read-only stream of the given number of <c>a</c> bytes, which counts how many have been read.
+    /// </summary>
+    private sealed class GeneratedStream(long length) : Stream
+    {
+        private long position;
+
+        public long BytesRead => Interlocked.Read(ref this.position);
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = (int)Math.Min(count, length - this.position);
+            buffer.AsSpan(offset, read).Fill((byte)'a');
+            Interlocked.Add(ref this.position, read);
+            return read;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A stream whose reads never complete until they are cancelled.
+    /// </summary>
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Only asynchronous reads are supported.");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>

@@ -18,7 +18,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// The test reads the IL of every method in the client assembly, including the state machines of async
 /// methods and the closures of lambdas, and collects the type arguments of calls to these generic methods:
 /// <list type="bullet">
-/// <item><description><c>ClientBase.PostJsonAsync</c> and <c>PutJsonAsync</c>, which serialise the body with <see cref="SharedJsonOptions.SourceGenOptions"/>.</description></item>
+/// <item><description><c>ClientBase.PostJsonAsync</c>, <c>PutJsonAsync</c> and <c>SendActionJsonAsync</c>, which serialise the body with <see cref="SharedJsonOptions.SourceGenOptions"/>.</description></item>
 /// <item><description><c>ReadFromJsonAsync</c>, <c>ReadAsAsync</c> and <c>ReadContentAsJsonAsync</c>, which the client calls with <see cref="SharedJsonOptions.SourceGenOptions"/>.</description></item>
 /// <item><description><c>ClientBase.ExecuteRequestAndFollowLinksAsync</c> and <c>ExecuteRequestAndFollowLinksAsyncEnumerable</c>.
 /// Paging deserialises with <see cref="SharedJsonOptions.Instance"/>, which does not need the context, so these
@@ -34,7 +34,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// <c>T</c> (paging in <c>ClientBase</c>, whose closed types are covered through its callers above).</description></item>
 /// <item><description><c>JsonContent.Create&lt;T&gt;</c>. The resource classes call it only for empty transition
 /// bodies (<c>new { }</c> or <c>new object()</c>) with the default options, and an anonymous type cannot be registered.
-/// <c>PostJsonAsync</c> and <c>PutJsonAsync</c>, which wrap it with the source-generated options, are covered.</description></item>
+/// <c>PostJsonAsync</c>, <c>PutJsonAsync</c> and <c>SendActionJsonAsync</c>, which serialise with the source-generated options, are covered.</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -65,6 +65,9 @@ public class JsonContextConventionTests
         // Assert
         usages.Keys.ShouldContain(typeof(Domain.BankFeedRoot), "The IL scan should find the types the resource classes deserialise.");
         usages.Keys.ShouldContain(typeof(Domain.CategoryCreateRequestRoot), "The IL scan should find the request bodies the resource classes serialise.");
+        usages.Keys.ShouldContain(typeof(Domain.InvoiceEmailRoot), "The IL scan should find the request bodies the resource classes send to action endpoints.");
+        usages.Keys.ShouldContain(typeof(Domain.EstimateEmailRoot), "The IL scan should find the request bodies the resource classes send to action endpoints.");
+        usages.Keys.ShouldContain(typeof(Domain.CreditNoteEmailRoot), "The IL scan should find the request bodies the resource classes send to action endpoints.");
         usages.Keys.ShouldContain(typeof(Domain.ContactsRoot), "The IL scan should find the types the resource classes page through.");
         unregistered.ShouldBeEmpty("These types are read or written as JSON but are not registered in FreeAgentJsonContext.");
     }
@@ -76,12 +79,12 @@ public class JsonContextConventionTests
     {
         HashSet<MethodInfo> methods =
         [
-            .. typeof(ClientBase).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "PostJsonAsync" or "PutJsonAsync" or "ExecuteRequestAndFollowLinksAsync" or "ExecuteRequestAndFollowLinksAsyncEnumerable"),
+            .. typeof(ClientBase).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "PostJsonAsync" or "PutJsonAsync" or "SendActionJsonAsync" or "ExecuteRequestAndFollowLinksAsync" or "ExecuteRequestAndFollowLinksAsyncEnumerable"),
             .. typeof(HttpResponseMessageExtensions).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "ReadAsAsync" or "ReadContentAsJsonAsync"),
             .. typeof(HttpContentJsonExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.IsGenericMethodDefinition && m.Name == "ReadFromJsonAsync"),
         ];
 
-        methods.Count.ShouldBeGreaterThanOrEqualTo(7, "The generic JSON helpers were not found by name.");
+        methods.Count.ShouldBeGreaterThanOrEqualTo(8, "The generic JSON helpers were not found by name.");
         return methods;
     }
 
