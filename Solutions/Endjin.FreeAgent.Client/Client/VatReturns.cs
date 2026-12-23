@@ -91,7 +91,7 @@ public class VatReturns
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the VAT return is not found or cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/vat_returns/{period_ends_on} and caches the result for 5 minutes.

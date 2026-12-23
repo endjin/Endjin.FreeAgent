@@ -146,7 +146,7 @@ public class Mileages
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no mileage claim with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/mileages/{id} and caches the result for 5 minutes.
     /// </remarks>

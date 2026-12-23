@@ -39,10 +39,9 @@ public class FreeAgentOptionsValidator : IValidateOptions<FreeAgentOptions>
     /// <param name="options">The options instance to validate.</param>
     /// <returns>A <see cref="ValidateOptionsResult"/> indicating success or failure with error details.</returns>
     /// <remarks>
-    /// This method is called automatically by the options framework during application startup
-    /// when options are first resolved from the dependency injection container. If validation
-    /// fails, the application will fail to start with a clear error message indicating what
-    /// configuration is missing or invalid.
+    /// The options framework calls this method when the options are first resolved. In an application that uses the .NET
+    /// generic host, <c>AddFreeAgentClientServices</c> also makes it run when the host starts, so invalid options stop the
+    /// application from starting. Without a host, the error occurs when the options are first used.
     /// </remarks>
     public ValidateOptionsResult Validate(string? name, FreeAgentOptions options)
     {

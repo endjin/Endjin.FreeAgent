@@ -127,7 +127,7 @@ public class PriceListItems
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no price list item with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/price_list_items/{id} and caches the result for 5 minutes.
     /// </remarks>

@@ -447,9 +447,9 @@ public record Invoice
     /// </summary>
     /// <value>
     /// Specifies how timeslips should be grouped when included in the invoice. Valid values:
-    /// null (no timeslips), "billed_grouped_by_single_timeslip" (each as separate line),
-    /// "billed_grouped_by_timeslip" (grouped by timeslip), "billed_grouped_by_timeslip_task" (grouped by task),
-    /// or "billed_grouped_by_timeslip_date" (grouped by date).
+    /// null (no timeslips), "billed_grouped_by_single_timeslip" (all timeslips on one line),
+    /// "billed_grouped_by_timeslip" (a separate line for each timeslip), "billed_grouped_by_timeslip_task" (a line for
+    /// each task), or "billed_grouped_by_timeslip_date" (a line for each date).
     /// </value>
     [JsonPropertyName("include_timeslips")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -460,8 +460,8 @@ public record Invoice
     /// </summary>
     /// <value>
     /// Specifies how expenses should be grouped when included in the invoice. Valid values:
-    /// null (no expenses), "billed_grouped_by_single_expense" (each as separate line),
-    /// or "billed_grouped_by_expense" (grouped together).
+    /// null (no expenses), "billed_grouped_by_single_expense" (all expenses on one line),
+    /// or "billed_grouped_by_expense" (a separate line for each expense).
     /// </value>
     [JsonPropertyName("include_expenses")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -472,8 +472,8 @@ public record Invoice
     /// </summary>
     /// <value>
     /// Specifies how estimates should be grouped when included in the invoice. Valid values:
-    /// null (no estimates), "billed_grouped_by_single_estimate" (each as separate line),
-    /// or "billed_grouped_by_estimate" (grouped together).
+    /// null (no estimates), "billed_grouped_by_single_estimate" (all estimates on one line),
+    /// or "billed_grouped_by_estimate" (a separate line for each estimate).
     /// </value>
     [JsonPropertyName("include_estimates")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -483,7 +483,7 @@ public record Invoice
     /// Gets the Construction Industry Scheme (CIS) deduction rate band for this invoice.
     /// </summary>
     /// <value>
-    /// The CIS deduction band (e.g., "standard", "higher", "gross") for UK construction industry invoices.
+    /// The CIS deduction band ("cis_standard", "cis_higher" or "cis_gross") for UK construction industry invoices.
     /// </value>
     [JsonPropertyName("cis_rate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

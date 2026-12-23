@@ -47,13 +47,13 @@ public class Transactions
     }
 
     /// <summary>
-    /// Retrieves all accounting transactions from FreeAgent with optional filtering.
+    /// Retrieves accounting transactions from FreeAgent, by default those of the current accounting period.
     /// </summary>
     /// <param name="fromDate">
-    /// Optional start date for filtering transactions (inclusive). Must be used with <paramref name="toDate"/>.
+    /// Optional start date for filtering transactions (inclusive).
     /// </param>
     /// <param name="toDate">
-    /// Optional end date for filtering transactions (inclusive). Must be used with <paramref name="fromDate"/>.
+    /// Optional end date for filtering transactions (inclusive).
     /// </param>
     /// <param name="nominalCode">
     /// Optional nominal code to filter transactions by a specific account in the chart of accounts.
@@ -67,6 +67,10 @@ public class Transactions
     /// <remarks>
     /// <para>
     /// This method calls GET /v2/accounting/transactions and caches the result for 5 minutes.
+    /// </para>
+    /// <para>
+    /// Without dates, FreeAgent returns the transactions from the start of the current accounting period to today. To read
+    /// older transactions, give the dates.
     /// </para>
     /// <para>
     /// Date periods must be equal to or less than 12 months, or be contained within a single accounting year.
@@ -124,7 +128,7 @@ public class Transactions
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no transaction with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/accounting/transactions/{id} and caches the result for 5 minutes.
     /// </remarks>

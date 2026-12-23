@@ -367,7 +367,7 @@ public class Invoices
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no invoice with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/invoices/{id} and caches the result for 5 minutes.
     /// </remarks>
@@ -567,20 +567,21 @@ public class Invoices
     }
 
     /// <summary>
-    /// Cancels a scheduled invoice and returns it to draft status in FreeAgent.
+    /// Writes off a sent, overdue invoice as unpaid in FreeAgent.
     /// </summary>
-    /// <param name="id">The unique identifier of the invoice to cancel.</param>
+    /// <param name="id">The unique identifier of the invoice to write off.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
-    /// updated <see cref="Invoice"/> object with its status changed to Draft.
+    /// updated <see cref="Invoice"/> object after the write-off.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_cancelled to cancel a scheduled invoice,
-    /// returning it to Draft status for further editing or deletion.
+    /// This method calls PUT /v2/invoices/{id}/transitions/mark_as_cancelled to write off an invoice that will not be
+    /// paid. The invoice must be sent, and its due date must be in the past. To return an invoice to draft, use
+    /// <see cref="MarkAsDraftAsync"/>.
     /// </remarks>
     public async Task<Invoice> MarkAsCancelledAsync(string id, CancellationToken cancellationToken = default)
     {
@@ -681,7 +682,8 @@ public class Invoices
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the PDF content cannot be decoded.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the response has no PDF content.</exception>
+    /// <exception cref="FormatException">Thrown when the PDF content is not valid base64.</exception>
     /// <remarks>
     /// This method calls GET /v2/invoices/{id}/pdf to retrieve the invoice as a PDF document. The API
     /// returns a JSON response with base64-encoded PDF content which is decoded to raw bytes. The result

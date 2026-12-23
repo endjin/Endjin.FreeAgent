@@ -268,7 +268,7 @@ public class CreditNotes
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no credit note with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes/{id} and caches the result for 5 minutes.
     /// </remarks>
@@ -404,7 +404,8 @@ public class CreditNotes
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the PDF content is null or invalid.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the response has no PDF content.</exception>
+    /// <exception cref="FormatException">Thrown when the PDF content is not valid base64.</exception>
     /// <remarks>
     /// This method calls GET /v2/credit_notes/{id}/pdf to retrieve the credit note as a PDF document.
     /// The API returns a JSON response with base64-encoded PDF content, which is decoded before returning.
