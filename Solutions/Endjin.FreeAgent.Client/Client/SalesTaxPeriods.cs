@@ -133,7 +133,7 @@ public class SalesTaxPeriods
     /// Requires Full Access permission level.
     /// </para>
     /// <para>
-    /// Required fields: SalesTaxName, SalesTaxRegistrationStatus, SalesTaxIsValueAdded, EffectiveDate.
+    /// Required fields: SalesTaxName, SalesTaxRegistrationStatus, SalesTaxRate1, SalesTaxIsValueAdded, EffectiveDate.
     /// The effective date cannot overlap with existing periods.
     /// </para>
     /// </remarks>
@@ -153,6 +153,11 @@ public class SalesTaxPeriods
         if (period.SalesTaxRegistrationStatus == null)
         {
             throw new ArgumentException("SalesTaxRegistrationStatus is required when creating a sales tax period.", nameof(period));
+        }
+
+        if (period.SalesTaxRate1 == null)
+        {
+            throw new ArgumentException("SalesTaxRate1 is required when creating a sales tax period.", nameof(period));
         }
 
         if (period.SalesTaxIsValueAdded == null)
