@@ -48,6 +48,7 @@ public class EstimateItemsTests
         // Arrange
         EstimateItem inputItem = new()
         {
+            Estimate = new Uri("https://api.freeagent.com/v2/estimates/7"),
             Description = "Development Work",
             Quantity = 10m,
             Price = 100.00m,
@@ -85,6 +86,10 @@ public class EstimateItemsTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimate_items");
+        using JsonDocument request = JsonDocument.Parse(await this.messageHandler.LastRequest!.Content!.ReadAsStringAsync());
+        request.RootElement.GetProperty("estimate").GetString().ShouldBe("https://api.freeagent.com/v2/estimates/7");
+        request.RootElement.GetProperty("estimate_item").GetProperty("description").GetString().ShouldBe("Development Work");
+        request.RootElement.GetProperty("estimate_item").TryGetProperty("estimate", out _).ShouldBeFalse();
     }
 
     [TestMethod]
@@ -143,5 +148,13 @@ public class EstimateItemsTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenDeleteRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimate_items/789");
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_WithoutAnEstimate_ThrowsBeforeSending()
+    {
+        // Act and assert
+        await Should.ThrowAsync<ArgumentException>(() => this.estimateItems.CreateAsync(new EstimateItem { Description = "Development Work" }));
+        this.messageHandler.CallCount.ShouldBe(0);
     }
 }

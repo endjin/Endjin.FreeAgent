@@ -103,6 +103,7 @@ namespace Endjin.FreeAgent.Client;
 [JsonSerializable(typeof(EstimatesRoot))]
 [JsonSerializable(typeof(EstimateEmailRoot))]
 [JsonSerializable(typeof(EstimatePdfRoot))]
+[JsonSerializable(typeof(EstimateItemCreateRoot))]
 [JsonSerializable(typeof(EstimateItemRoot))]
 [JsonSerializable(typeof(EstimateDefaultAdditionalTextRoot))]
 [JsonSerializable(typeof(ExpenseRoot))]

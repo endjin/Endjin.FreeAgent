@@ -55,6 +55,8 @@ public partial class CacheGenerationTests
         ["BankStatementUploads.UploadStatementFromStreamAsync(Uri, Stream, String, CancellationToken)"] =
             c => c.BankStatementUploads.UploadStatementFromStreamAsync(BankAccount, new MemoryStream([1, 2, 3]), "csv"),
         ["BankStatementUploads.UploadStatementFromFileAsync(Uri, String, CancellationToken)"] = UploadStatementFromTemporaryFileAsync,
+        ["EstimateItems.CreateAsync(EstimateItem, CancellationToken)"] =
+            c => c.EstimateItems.CreateAsync(new EstimateItem { Estimate = new Uri(c.ApiBaseUrl, "v2/estimates/1") }),
         ["SalesTaxPeriods.CreateAsync(SalesTaxPeriod, CancellationToken)"] = c => c.SalesTaxPeriods.CreateAsync(new SalesTaxPeriod
         {
             SalesTaxName = "VAT",

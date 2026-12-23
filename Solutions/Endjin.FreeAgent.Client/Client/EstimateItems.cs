@@ -59,21 +59,28 @@ public class EstimateItems
     /// <summary>
     /// Creates a new estimate line item in FreeAgent.
     /// </summary>
-    /// <param name="item">The <see cref="EstimateItem"/> object containing the line item details to create.</param>
+    /// <param name="item">The <see cref="EstimateItem"/> object containing the line item details to create. <see cref="EstimateItem.Estimate"/> is required.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// created <see cref="EstimateItem"/> object with server-assigned values.
     /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="item"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <see cref="EstimateItem.Estimate"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls POST /v2/estimate_items to create a new line item.
-    /// The item must be associated with an existing estimate.
+    /// This method calls POST /v2/estimate_items to add a line item to an existing estimate.
     /// </remarks>
     public async Task<EstimateItem> CreateAsync(EstimateItem item, CancellationToken cancellationToken = default)
     {
-        EstimateItemRoot root = new() { EstimateItem = item };
+        ArgumentNullException.ThrowIfNull(item);
+
+        EstimateItemCreateRoot root = new()
+        {
+            Estimate = item.Estimate ?? throw new ArgumentException("EstimateItem.Estimate is required to add an item to an estimate.", nameof(item)),
+            EstimateItem = item with { Estimate = null },
+        };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, EstimateItemsEndPoint),
