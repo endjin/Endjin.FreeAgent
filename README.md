@@ -35,9 +35,9 @@ The solution consists of two core packages:
 - ✅ **Company Settings** - Company configuration and users
 
 ### Technical Features
-- 🚀 **Modern .NET 10** - Built on the latest .NET runtime
+- 🚀 **Modern .NET 10** - Targets .NET 10
 - 📝 **Strongly-Typed** - Full type safety with C# 14 records
-- ⚡ **High Performance** - System.Text.Json with source generation
+- ⚡ **High Performance** - System.Text.Json, with source generation for requests and most responses
 - 🔄 **Async/Await** - Fully asynchronous operations
 - 💾 **Built-in Caching** - Memory caching. Most resource classes keep a read for 5 minutes (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes), reports (30 minutes) and tax rates (24 hours). A read is never kept longer than that, however often it is read, so changes made in FreeAgent itself appear after at most that time. Treat the objects that you get as read-only: other callers can get the same ones from the cache. Any write expires everything cached except reference data that no write can change
 - 🔐 **OAuth2 Support** - Complete authentication flow implementation with automatic token refresh
@@ -232,72 +232,77 @@ Endjin.FreeAgent/
 
 The client currently supports the following FreeAgent API endpoints:
 
-| Resource                      | Operations                                              | Status     |
-|-------------------------------|---------------------------------------------------------|------------|
-| **Core Financial**            |                                                         |            |
-| Invoices                      | Create, Read, Update, Delete, List, Email, Mark as Sent | ✅ Complete |
-| Recurring Invoices            | Read, List                                              | ✅ Complete |
-| Invoice Settings              | Read, Update                                            | ✅ Complete |
-| Estimates                     | Create, Read, Update, Delete, List, Send, Mark as Sent  | ✅ Complete |
-| Estimate Items                | Create, Update, Delete                                  | ✅ Complete |
-| Estimate Settings             | Read, Update, Delete (default additional text)          | ✅ Complete |
-| Bills                         | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Credit Notes                  | Create, Read, Delete, List                              | ✅ Complete |
-| Credit Note Reconciliations   | Create, Read, Delete, List                              | ✅ Complete |
-| Expenses                      | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Mileages                      | Create, Read, Update, Delete, List                      | ⚠️ Not in the FreeAgent docs |
-| **Banking**                   |                                                         |            |
-| Bank Accounts                 | Read, List                                              | ✅ Complete |
-| Bank Transactions             | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Bank Transaction Explanations | Create, Read, Delete, List                              | ✅ Complete |
-| Bank Statement Uploads        | Create (OFX, QIF, CSV)                                  | ✅ Complete |
-| **Contacts & Projects**       |                                                         |            |
-| Contacts                      | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Projects                      | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Tasks                         | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Timeslips                     | Create, Read, Update, Delete, List                      | ✅ Complete |
-| **Accounting**                |                                                         |            |
-| Categories                    | List                                                    | ✅ Complete |
-| Journal Sets                  | Create, Read, Delete, List                              | ✅ Complete |
-| Transactions                  | Read, List                                              | ✅ Complete |
-| Opening Balances              | Read, Update                                            | ⚠️ Not in the FreeAgent docs |
-| **Assets & Inventory**        |                                                         |            |
-| Capital Assets                | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Capital Asset Types           | Read, List                                              | ✅ Complete |
-| Depreciation Profiles         | Read, List                                              | ⚠️ Not in the FreeAgent docs |
-| Stock Items                   | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Price List Items              | Create, Read, Update, Delete, List                      | ✅ Complete |
-| **Reports**                   |                                                         |            |
-| Trial Balance                 | Read (with summary entries)                             | ✅ Complete |
-| Balance Sheet                 | Read                                                    | ✅ Complete |
-| Profit & Loss                 | Read                                                    | ✅ Complete |
-| Cash Flow                     | Read                                                    | ✅ Complete |
-| Final Accounts                | Read                                                    | ✅ Complete |
-| Aged Debtors & Creditors      | Read                                                    | ⚠️ Not in the FreeAgent docs |
-| **Tax**                       |                                                         |            |
-| VAT Returns                   | Read, List, Update (payments)                           | ✅ Complete |
-| Sales Tax Periods             | Read, List                                              | ✅ Complete |
-| Sales Tax Rates               | List                                                    | ⚠️ Not in the FreeAgent docs |
-| EC MOSS Sales Tax Rates       | List                                                    | ✅ Complete |
-| Corporation Tax Returns       | Read, List                                              | ✅ Complete |
-| Self Assessment Returns       | Read, List                                              | ✅ Complete |
-| CIS Bands                     | List (UK only)                                          | ✅ Complete |
-| **Payroll**                   |                                                         |            |
-| Payroll                       | Read (UK RTI data)                                      | ✅ Complete |
-| Payroll Profiles              | Read, List                                              | ✅ Complete |
-| **UK-Specific**               |                                                         |            |
-| Hire Purchases                | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Properties                    | Create, Read, Update, Delete, List                      | ✅ Complete |
-| **Company & Users**           |                                                         |            |
-| Company                       | Read, Update                                            | ✅ Complete |
-| Users                         | Read, List, Update                                      | ✅ Complete |
-| Email Addresses               | Read, List                                              | ✅ Complete |
-| **Other**                     |                                                         |            |
-| Attachments                   | Create, Delete                                          | ✅ Complete |
-| Notes                         | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Webhooks                      | Create, Read, Delete, List                              | ⚠️ Not in the FreeAgent docs |
+| Resource                       | Operations                                                                                                                                        |
+|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Invoicing**                  |                                                                                                                                                   |
+| Invoices                       | Create, Read, Update, Delete, List, PDF, Email, Mark as Sent/Draft/Scheduled/Cancelled, Duplicate, Convert to Credit Note, Direct Debit, Timeline |
+| Invoice Settings               | Read, Update, Delete (default additional text)                                                                                                    |
+| Recurring Invoices             | Read, List                                                                                                                                        |
+| Estimates                      | Create, Read, Update, Delete, List, PDF, Email, Mark as Sent/Draft/Approved/Rejected, Duplicate, Convert to Invoice                               |
+| Estimate Items                 | Create, Update, Delete                                                                                                                            |
+| Estimate Settings              | Read, Update, Delete (default additional text)                                                                                                    |
+| Credit Notes                   | Create, Read, Update, Delete, List, PDF, Email, Mark as Sent/Draft                                                                                |
+| Credit Note Reconciliations    | Create, Read, Update, Delete, List                                                                                                                |
+| **Spending**                   |                                                                                                                                                   |
+| Bills                          | Create, Read, Update, Delete, List                                                                                                                |
+| Expenses                       | Create (one or a batch), Read, Update, Delete, List, Mileage Settings                                                                             |
+| Mileages ⚠️                    | Create, Read, Update, Delete, List                                                                                                                |
+| Attachments                    | Read, Delete                                                                                                                                      |
+| **Banking**                    |                                                                                                                                                   |
+| Bank Accounts                  | Create, Read, Update, Delete, List                                                                                                                |
+| Bank Feeds                     | Read, List                                                                                                                                        |
+| Bank Transactions              | Read, Delete, List, Upload Statement                                                                                                              |
+| Bank Transaction Explanations  | Create, Read, Update, Delete, List, Attachments                                                                                                   |
+| Bank Statement Uploads         | Create (OFX, QIF, CSV)                                                                                                                            |
+| **Contacts and projects**      |                                                                                                                                                   |
+| Contacts                       | Create, Read, Update, Delete, List                                                                                                                |
+| Projects                       | Create, Read, Update, Delete, List                                                                                                                |
+| Tasks                          | Create, Read, Update, Delete, List                                                                                                                |
+| Timeslips                      | Create (one or a batch), Read, Update, Delete, List, Start/Stop Timer                                                                             |
+| Notes                          | Create, Read, Update, Delete, List                                                                                                                |
+| **Accounting**                 |                                                                                                                                                   |
+| Account Locks                  | Read, Set, Delete                                                                                                                                 |
+| Categories                     | Create, Read, Update, Delete, List                                                                                                                |
+| Journal Sets                   | Create, Read, Update, Delete, List, Opening Balances                                                                                              |
+| Opening Balances ⚠️            | Read, Update                                                                                                                                      |
+| Tracking Groups                | Read, List                                                                                                                                        |
+| Transactions                   | Read, List                                                                                                                                        |
+| **Assets and inventory**       |                                                                                                                                                   |
+| Capital Assets                 | Read, List                                                                                                                                        |
+| Capital Asset Types            | Create, Read, Update, Delete, List                                                                                                                |
+| Depreciation Profiles ⚠️       | List                                                                                                                                              |
+| Hire Purchases                 | Read, List                                                                                                                                        |
+| Price List Items               | Create, Read, Update, Delete, List                                                                                                                |
+| Properties                     | Create, Read, Update, Delete, List                                                                                                                |
+| Stock Items                    | Read, List                                                                                                                                        |
+| **Reports**                    |                                                                                                                                                   |
+| Aged Debtors & Creditors ⚠️    | Read                                                                                                                                              |
+| Balance Sheet                  | Read, Opening Balances                                                                                                                            |
+| Cash Flow                      | Read                                                                                                                                              |
+| Final Accounts                 | Read, List, Mark as Filed/Unfiled                                                                                                                 |
+| Profit & Loss                  | Read                                                                                                                                              |
+| Trial Balance                  | Read, Opening Balances                                                                                                                            |
+| **Tax**                        |                                                                                                                                                   |
+| CIS Bands                      | List                                                                                                                                              |
+| CIS Settings                   | Read, Update                                                                                                                                      |
+| Corporation Tax Returns        | Read, List, Mark as Filed/Unfiled/Paid/Unpaid                                                                                                     |
+| EC MOSS Sales Tax Rates        | List                                                                                                                                              |
+| Income Tax Returns (MTD)       | Read, List, Mark Updates as Filed/Unfiled, Mark Payments as Paid/Unpaid                                                                           |
+| Sales Tax Periods              | Create, Read, Update, Delete, List                                                                                                                |
+| Sales Tax Rates ⚠️             | List                                                                                                                                              |
+| Self Assessment Returns        | Read, List, Mark as Filed/Unfiled, Mark Payments as Paid/Unpaid                                                                                   |
+| VAT Returns                    | Read, List, Mark as Filed/Unfiled, Mark Payments as Paid/Unpaid                                                                                   |
+| **Payroll**                    |                                                                                                                                                   |
+| Payroll                        | Read, Mark Payments as Paid/Unpaid                                                                                                                |
+| Payroll Profiles               | List                                                                                                                                              |
+| **Company and users**          |                                                                                                                                                   |
+| Accountancy Practice           | Read practice, clients and account managers                                                                                                       |
+| Company                        | Read, Business Categories, Tax Timeline                                                                                                           |
+| Email Addresses                | List                                                                                                                                              |
+| Users                          | Create, Read, Update, Delete, List                                                                                                                |
+| Webhooks ⚠️                    | Create, Read, Update, Delete, List                                                                                                                |
 
-⚠️ The FreeAgent documentation does not describe these endpoints, and they have not been tested with a live account. Test them with your own account before you depend on them. For mileage claims, use Expenses. For opening balances, use `JournalSets.GetOpeningBalancesAsync`.
+⚠️ The FreeAgent documentation does not describe the endpoints with this mark, and they have not been tested with a live account. Test them with your own account before you depend on them. For mileage claims, use Expenses. For opening balances, use `JournalSets.GetOpeningBalancesAsync`.
 
 ### Regional and Subscription-Specific Features
 
@@ -342,7 +347,7 @@ FREEAGENT_TEST_CULTURE=th-TH dotnet test --solution Solutions/Endjin.FreeAgent.s
 
 The client library is optimized for performance:
 
-- **Source-Generated JSON** - Uses System.Text.Json source generation for minimal allocations
+- **Source-Generated JSON** - Uses System.Text.Json source generation for requests and most responses. Lists are read with reflection
 - **HTTP Client Factory** - Proper HttpClient lifecycle management
 - **Memory Caching** - Built-in caching for frequently accessed resources
 - **Async Throughout** - Non-blocking I/O operations
@@ -363,7 +368,7 @@ The exception message names the method, the path (without the query string), the
 ```csharp
 try
 {
-    Invoice invoice = await client.Invoices.GetAsync(invoiceId);
+    Invoice invoice = await client.Invoices.GetByIdAsync(invoiceId);
 }
 catch (FreeAgentApiException ex)
 {

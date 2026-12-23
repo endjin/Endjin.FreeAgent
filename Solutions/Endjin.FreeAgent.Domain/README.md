@@ -47,9 +47,8 @@ This package provides strongly-typed models for all FreeAgent resources:
 - **BankTransactionExplanation** - Transaction categorization
 
 ### Time Tracking
-- **Task** - Project tasks and activities
+- **TaskItem** - Project tasks and activities
 - **Timeslip** - Time entries for billing
-- **Timesheet** - Weekly timesheets
 
 ### Accounting
 - **Category** - Income and expense categories
@@ -59,8 +58,8 @@ This package provides strongly-typed models for all FreeAgent resources:
 - **JournalSet** - Manual journal entries
 
 ### Reports and Analytics
-- **AccountingPeriod** - Financial year periods
-- **TrialBalance** - Trial balance reports
+- **AnnualAccountingPeriod** - Financial year periods
+- **TrialBalanceSummaryEntry** - Trial balance reports
 - **ProfitAndLoss** - P&L statements
 - **BalanceSheet** - Balance sheet reports
 
@@ -117,10 +116,11 @@ Project project = new()
 
 ## Serialization
 
-All domain models are configured for optimal JSON serialization using System.Text.Json:
+The models have the JSON names and converters that the FreeAgent API needs. The serializer options, `SharedJsonOptions`, are in the [Endjin.FreeAgent.Client](https://www.nuget.org/packages/Endjin.FreeAgent.Client) package:
 
 ```csharp
 using System.Text.Json;
+using Endjin.FreeAgent.Client;
 using Endjin.FreeAgent.Domain;
 
 // Serialize
