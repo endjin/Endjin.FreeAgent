@@ -47,13 +47,13 @@ public class Users
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a list of
-    /// <see cref="User"/> objects with role <see cref="Role.Employee"/> and Hidden set to false,
-    /// ordered by last name.
+    /// <see cref="User"/> objects with role <see cref="Role.Employee"/> that are not
+    /// hidden, ordered by last name.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls GET /v2/users, handles pagination automatically, filters for active employees,
+    /// This method calls GET /v2/users?view=active_staff, handles pagination automatically, filters for active employees,
     /// and caches the result for 5 minutes. Only non-hidden users with the Employee role are included.
     /// </para>
     /// <para>
@@ -68,10 +68,10 @@ public class Users
 
         if (!this.cacheGeneration.TryGet(cacheKey, out IList<User>? results))
         {
-            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
+            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}?view=active_staff"), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
-            results = [.. users.Where(x => x is { Hidden: false, Role: Role.Employee }).OrderBy(x => x.LastName)];
+            results = [.. users.Where(x => x is { Hidden: not true, Role: Role.Employee }).OrderBy(x => x.LastName)];
             this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
@@ -84,12 +84,12 @@ public class Users
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
-    /// <see cref="User"/> objects with role <see cref="Role.Director"/> and Hidden set to false.
+    /// <see cref="User"/> objects with role <see cref="Role.Director"/> that are not hidden.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
-    /// This method calls GET /v2/users, handles pagination automatically, filters for active directors,
+    /// This method calls GET /v2/users?view=active_staff, handles pagination automatically, filters for active directors,
     /// and caches the result for 5 minutes. Only non-hidden users with the Director role are included.
     /// </para>
     /// <para>
@@ -104,10 +104,10 @@ public class Users
 
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<User>? results))
         {
-            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, UsersEndPoint), cancellationToken).ConfigureAwait(false);
+            List<UsersRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<UsersRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}?view=active_staff"), cancellationToken).ConfigureAwait(false);
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
-            results = [.. users.Where(x => x is { Hidden: false, Role: Role.Director })];
+            results = [.. users.Where(x => x is { Hidden: not true, Role: Role.Director })];
             this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 

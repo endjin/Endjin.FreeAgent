@@ -812,4 +812,26 @@ public class UsersTests
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    [TestMethod]
+    public async Task ActiveEmployeesAndDirectors_ResponseHasNoHiddenAttribute_AreReturned()
+    {
+        // Arrange: FreeAgent does not document a hidden attribute; the active_staff view leaves out hidden users.
+        const string json = """
+            {"users":[
+              {"url":"https://api.freeagent.com/v2/users/1","first_name":"Ada","last_name":"Lovelace","role":"Employee"},
+              {"url":"https://api.freeagent.com/v2/users/2","first_name":"Grace","last_name":"Hopper","role":"Director"}]}
+            """;
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+        // Act
+        IList<User> employees = await this.users.GetAllActiveEmployeesAsync();
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        IEnumerable<User> directors = await this.users.GetAllDirectorsAsync();
+
+        // Assert
+        employees.ShouldHaveSingleItem().FirstName.ShouldBe("Ada");
+        directors.ShouldHaveSingleItem().FirstName.ShouldBe("Grace");
+        this.messageHandler.ReceivedRequests.ShouldAllBe(r => r.RequestUri!.Query.Contains("view=active_staff"));
+    }
 }
