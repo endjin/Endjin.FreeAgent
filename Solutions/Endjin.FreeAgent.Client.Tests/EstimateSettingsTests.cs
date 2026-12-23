@@ -51,7 +51,7 @@ public class EstimateSettingsTests
             Text = "This quote is valid for 30 days. Terms and conditions apply."
         };
 
-        EstimateDefaultAdditionalTextRoot responseRoot = new() { Estimate = additionalText };
+        EstimateDefaultAdditionalTextRoot responseRoot = new() { DefaultAdditionalText = additionalText.Text };
         string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -81,7 +81,7 @@ public class EstimateSettingsTests
             Text = "Cached text"
         };
 
-        EstimateDefaultAdditionalTextRoot responseRoot = new() { Estimate = additionalText };
+        EstimateDefaultAdditionalTextRoot responseRoot = new() { DefaultAdditionalText = additionalText.Text };
         string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -113,7 +113,7 @@ public class EstimateSettingsTests
             Text = newText
         };
 
-        EstimateDefaultAdditionalTextRoot responseRoot = new() { Estimate = additionalText };
+        EstimateDefaultAdditionalTextRoot responseRoot = new() { DefaultAdditionalText = additionalText.Text };
         string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -139,7 +139,7 @@ public class EstimateSettingsTests
     {
         // Arrange - First get to populate cache
         EstimateDefaultAdditionalText originalText = new() { Text = "Original text" };
-        EstimateDefaultAdditionalTextRoot originalRoot = new() { Estimate = originalText };
+        EstimateDefaultAdditionalTextRoot originalRoot = new() { DefaultAdditionalText = originalText.Text };
         string originalJson = JsonSerializer.Serialize(originalRoot, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -151,7 +151,7 @@ public class EstimateSettingsTests
 
         // Update
         EstimateDefaultAdditionalText updatedText = new() { Text = "Updated text" };
-        EstimateDefaultAdditionalTextRoot updatedRoot = new() { Estimate = updatedText };
+        EstimateDefaultAdditionalTextRoot updatedRoot = new() { DefaultAdditionalText = updatedText.Text };
         string updatedJson = JsonSerializer.Serialize(updatedRoot, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -197,7 +197,7 @@ public class EstimateSettingsTests
     {
         // Arrange - First get to populate cache
         EstimateDefaultAdditionalText text = new() { Text = "Text to delete" };
-        EstimateDefaultAdditionalTextRoot root = new() { Estimate = text };
+        EstimateDefaultAdditionalTextRoot root = new() { DefaultAdditionalText = text.Text };
         string json = JsonSerializer.Serialize(root, SharedJsonOptions.Instance);
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -234,7 +234,7 @@ public class EstimateSettingsTests
         // Act
         await Should.ThrowAsync<InvalidOperationException>(() => this.estimateSettings.GetDefaultAdditionalTextAsync());
 
-        this.messageHandler.Response = JsonResponse("""{"estimate":{"text":"Fresh text"}}""");
+        this.messageHandler.Response = JsonResponse("""{"default_additional_text":"Fresh text"}""");
         EstimateDefaultAdditionalText result = await this.estimateSettings.GetDefaultAdditionalTextAsync();
 
         // Assert
@@ -246,7 +246,7 @@ public class EstimateSettingsTests
     public async Task GetDefaultAdditionalTextAsync_RootHasNoText_ReturnsNullTextAndCachesIt()
     {
         // Arrange
-        this.messageHandler.Response = JsonResponse("""{"estimate":null}""");
+        this.messageHandler.Response = JsonResponse("""{"default_additional_text":null}""");
 
         // Act
         EstimateDefaultAdditionalText first = await this.estimateSettings.GetDefaultAdditionalTextAsync();
@@ -267,5 +267,24 @@ public class EstimateSettingsTests
         this.cache?.Dispose();
         this.httpClient?.Dispose();
         this.messageHandler?.Dispose();
+    }
+
+    [TestMethod]
+    public async Task DefaultAdditionalText_UsesTheDocumentedJson()
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"default_additional_text":"Respond within 7 days"}""", Encoding.UTF8, "application/json"),
+        };
+
+        // Act
+        EstimateDefaultAdditionalText read = await this.estimateSettings.GetDefaultAdditionalTextAsync();
+        EstimateDefaultAdditionalText updated = await this.estimateSettings.UpdateDefaultAdditionalTextAsync("Respond within 7 days");
+
+        // Assert
+        read.Text.ShouldBe("Respond within 7 days");
+        updated.Text.ShouldBe("Respond within 7 days");
+        (await this.messageHandler.LastRequest!.Content!.ReadAsStringAsync()).ShouldBe("""{"default_additional_text":"Respond within 7 days"}""");
     }
 }

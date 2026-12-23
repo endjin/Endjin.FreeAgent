@@ -81,7 +81,7 @@ public class EstimateSettings
             throw new InvalidOperationException("Failed to deserialize estimate default additional text response.");
         }
 
-        EstimateDefaultAdditionalText result = root.Estimate ?? new EstimateDefaultAdditionalText();
+        EstimateDefaultAdditionalText result = new() { Text = root.DefaultAdditionalText };
 
         this.cacheGeneration.Set(cacheKey, result, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
@@ -104,8 +104,7 @@ public class EstimateSettings
     /// </remarks>
     public async Task<EstimateDefaultAdditionalText> UpdateDefaultAdditionalTextAsync(string text, CancellationToken cancellationToken = default)
     {
-        EstimateDefaultAdditionalText textObject = new() { Text = text };
-        EstimateDefaultAdditionalTextRoot wrapper = new() { Estimate = textObject };
+        EstimateDefaultAdditionalTextRoot wrapper = new() { DefaultAdditionalText = text };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken)).ConfigureAwait(false);
 
@@ -116,9 +115,7 @@ public class EstimateSettings
             return await this.GetDefaultAdditionalTextAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
-
-        return result;
+        return new EstimateDefaultAdditionalText { Text = root.DefaultAdditionalText };
     }
 
     /// <summary>

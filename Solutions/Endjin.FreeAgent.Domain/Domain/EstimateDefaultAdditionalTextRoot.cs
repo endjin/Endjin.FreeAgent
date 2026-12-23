@@ -16,11 +16,11 @@ namespace Endjin.FreeAgent.Domain;
 public record EstimateDefaultAdditionalTextRoot
 {
     /// <summary>
-    /// Gets the default additional text object from the API response.
+    /// Gets the text that is added to new estimates.
     /// </summary>
     /// <value>
-    /// An <see cref="EstimateDefaultAdditionalText"/> object containing the default text template.
+    /// The default text, or <see langword="null"/> if none is set.
     /// </value>
-    [JsonPropertyName("estimate")]
-    public EstimateDefaultAdditionalText? Estimate { get; init; }
+    [JsonPropertyName("default_additional_text")]
+    public string? DefaultAdditionalText { get; init; }
 }
