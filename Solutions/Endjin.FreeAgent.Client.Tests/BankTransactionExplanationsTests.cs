@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 using Microsoft.Extensions.Logging;
@@ -756,5 +757,128 @@ public class BankTransactionExplanationsTests
         ex.ShouldNotBeOfType<ArgumentNullException>();
         ex.ParamName.ShouldBe("bankAccountUri");
         this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    public async Task GetByIdAsync_WithDocumentedAttachments_ReturnsEachAttachmentUrl()
+    {
+        // Arrange: the response shape documented since 1 December 2026.
+        this.SetJsonResponse(HttpStatusCode.OK, """
+            {"bank_transaction_explanation":{"url":"https://api.freeagent.com/v2/bank_transaction_explanations/1","attachments":[
+              {"url":"https://api.freeagent.com/v2/attachments/3"},{"url":"https://api.freeagent.com/v2/attachments/4"}]}}
+            """);
+
+        // Act
+        BankTransactionExplanation result = await this.bankTransactionExplanations.GetByIdAsync("1");
+
+        // Assert
+        result.Attachments.ShouldNotBeNull();
+        result.Attachments.Select(a => a.Url!.Segments[^1]).ShouldBe(["3", "4"]);
+    }
+
+    [TestMethod]
+    public async Task GetAttachmentsAsync_ReturnsTheDocumentedDetails_AndIsNotCached()
+    {
+        // Arrange
+        const string Body = """
+            {"attachments":[{"url":"https://api.freeagent.com/v2/attachments/3","content_src":"https://s3.example.com/original.png",
+              "content_src_medium":"https://s3.example.com/medium.png","content_src_small":"https://s3.example.com/small.png",
+              "expires_at":"2020-12-03T10:27:52.000Z","content_type":"image/png","file_name":"receipt1.png","file_size":7673,
+              "description":"Receipt for printer"}]}
+            """;
+
+        // Act
+        this.SetJsonResponse(HttpStatusCode.OK, Body);
+        Attachment attachment = (await this.bankTransactionExplanations.GetAttachmentsAsync("1")).ShouldHaveSingleItem();
+        this.SetJsonResponse(HttpStatusCode.OK, Body);
+        await this.bankTransactionExplanations.GetAttachmentsAsync("1");
+
+        // Assert
+        attachment.Filename.ShouldBe("receipt1.png");
+        attachment.Size.ShouldBe(7673);
+        attachment.ContentSrcSmall.ShouldBe(new Uri("https://s3.example.com/small.png"));
+        attachment.ExpiresAt.ShouldBe(new DateTimeOffset(2020, 12, 3, 10, 27, 52, TimeSpan.Zero));
+        this.messageHandler.ShouldHaveBeenCalledTimes(2);
+        this.messageHandler.LastRequest!.RequestUri!.AbsolutePath.ShouldBe("/v2/bank_transaction_explanations/1/attachments");
+    }
+
+    [TestMethod]
+    public async Task AddAttachmentsAsync_PostsTheDocumentedBody()
+    {
+        // Arrange
+        this.SetJsonResponse(HttpStatusCode.Created, """{"attachments":[{"url":"https://api.freeagent.com/v2/attachments/5"}]}""");
+
+        // Act
+        IEnumerable<Attachment> result = await this.bankTransactionExplanations.AddAttachmentsAsync(
+            "1", [new Attachment { Data = "ZGF0YQ==", Filename = "receipt3.png", ContentType = "image/png", Description = "Receipt for ink" }]);
+
+        // Assert
+        result.ShouldHaveSingleItem();
+        this.messageHandler.ShouldHaveBeenPostRequest();
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/bank_transaction_explanations/1/attachments");
+        await this.ShouldHaveSentJsonAsync("""{"attachments":[{"data":"ZGF0YQ==","file_name":"receipt3.png","content_type":"image/png","description":"Receipt for ink"}]}""");
+    }
+
+    [TestMethod]
+    public async Task UpdateAttachmentsAsync_CanDeleteOneAttachment()
+    {
+        // Arrange
+        this.SetJsonResponse(HttpStatusCode.OK, """{"attachments":[]}""");
+
+        // Act
+        IEnumerable<Attachment> result = await this.bankTransactionExplanations.UpdateAttachmentsAsync(
+            "1", [new Attachment { Url = new Uri("https://api.freeagent.com/v2/attachments/3"), Destroy = true }]);
+
+        // Assert
+        result.ShouldBeEmpty();
+        this.messageHandler.ShouldHaveBeenPutRequest();
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/bank_transaction_explanations/1/attachments");
+        await this.ShouldHaveSentJsonAsync("""{"attachments":[{"url":"https://api.freeagent.com/v2/attachments/3","_destroy":true}]}""");
+    }
+
+    [TestMethod]
+    public async Task DeleteAllAttachmentsAsync_SendsDelete()
+    {
+        // Arrange
+        this.SetJsonResponse(HttpStatusCode.OK, """{"attachments":[]}""");
+
+        // Act
+        await this.bankTransactionExplanations.DeleteAllAttachmentsAsync("1");
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenDeleteRequest();
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe("/v2/bank_transaction_explanations/1/attachments");
+    }
+
+    [TestMethod]
+    public async Task AttachmentWrites_WithoutAttachments_ThrowWithoutARequest()
+    {
+        // Act and assert
+        await Should.ThrowAsync<ArgumentException>(() => this.bankTransactionExplanations.AddAttachmentsAsync("1", []));
+        await Should.ThrowAsync<ArgumentNullException>(() => this.bankTransactionExplanations.UpdateAttachmentsAsync("1", null!));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+#pragma warning disable CS0618 // These tests check that the obsolete attribute, which FreeAgent ignores, is rejected.
+    [TestMethod]
+    public async Task CreateAndUpdate_WithTheObsoleteAttachment_ThrowInsteadOfLosingTheFile()
+    {
+        // Arrange
+        BankTransactionExplanation explanation = new() { Attachment = new Attachment { Data = "ZGF0YQ==" } };
+
+        // Act and assert
+        (await Should.ThrowAsync<ArgumentException>(() => this.bankTransactionExplanations.CreateAsync(explanation))).Message.ShouldContain("AddAttachmentsAsync");
+        await Should.ThrowAsync<ArgumentException>(() => this.bankTransactionExplanations.UpdateAsync("1", explanation));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+#pragma warning restore CS0618
+
+    private void SetJsonResponse(HttpStatusCode status, string body) =>
+        this.messageHandler.Response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private async Task ShouldHaveSentJsonAsync(string expected)
+    {
+        string body = await this.messageHandler.LastRequest!.Content!.ReadAsStringAsync();
+        JsonNode.DeepEquals(JsonNode.Parse(body), JsonNode.Parse(expected)).ShouldBeTrue($"Sent: {body}");
     }
 }

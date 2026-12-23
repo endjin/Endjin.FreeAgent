@@ -62,6 +62,8 @@ public class BankTransactionExplanations
     /// </remarks>
     public async Task<BankTransactionExplanation> CreateAsync(BankTransactionExplanation explanation, CancellationToken cancellationToken = default)
     {
+        ThrowIfAttachmentIsSet(explanation);
+
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
@@ -269,6 +271,8 @@ public class BankTransactionExplanations
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
+        ThrowIfAttachmentIsSet(explanation);
+
         BankTransactionExplanationRoot root = new() { BankTransactionExplanation = explanation };
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
@@ -298,4 +302,139 @@ public class BankTransactionExplanations
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), cancellationToken)).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Retrieves the files attached to a bank transaction explanation.
+    /// </summary>
+    /// <param name="id">The unique identifier of the explanation.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The attachments, oldest first, including their temporary download URLs.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// This method calls GET /v2/bank_transaction_explanations/{id}/attachments. The result is not cached, because the
+    /// download URLs stop working at <see cref="Attachment.ExpiresAt"/>.
+    /// </remarks>
+    public async Task<IEnumerable<Attachment>> GetAttachmentsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        List<AttachmentsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<AttachmentsRoot>(
+            this.AttachmentsUri(id), cancellationToken).ConfigureAwait(false);
+
+        return [.. response.SelectMany(x => x.Attachments)];
+    }
+
+    /// <summary>
+    /// Attaches files to a bank transaction explanation.
+    /// </summary>
+    /// <param name="id">The unique identifier of the explanation.</param>
+    /// <param name="attachments">
+    /// The files to attach, with <see cref="Attachment.Data"/>, <see cref="Attachment.Filename"/> and
+    /// <see cref="Attachment.ContentType"/> set.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>All the files now attached to the explanation, including the new ones.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or <paramref name="attachments"/> is empty.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="attachments"/> is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// This method calls POST /v2/bank_transaction_explanations/{id}/attachments. FreeAgent accepts up to 10 files in
+    /// one call, and up to 50 for each explanation.
+    /// </remarks>
+    public async Task<IEnumerable<Attachment>> AddAttachmentsAsync(string id, IEnumerable<Attachment> attachments, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        AttachmentsRoot root = CreateAttachmentsRoot(attachments);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
+            this.AttachmentsUri(id), root, cancellationToken)).ConfigureAwait(false);
+
+        return await ReadAttachmentsAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds, updates and deletes files attached to a bank transaction explanation in one request.
+    /// </summary>
+    /// <param name="id">The unique identifier of the explanation.</param>
+    /// <param name="attachments">
+    /// The changes to make. An attachment without a <see cref="Attachment.Url"/> is added. One with a URL is updated, or
+    /// deleted if <see cref="Attachment.Destroy"/> is <see langword="true"/>. Files that are not listed are not changed.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>All the files attached to the explanation after the changes.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or <paramref name="attachments"/> is empty.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="attachments"/> is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// This method calls PUT /v2/bank_transaction_explanations/{id}/attachments.
+    /// </remarks>
+    public async Task<IEnumerable<Attachment>> UpdateAttachmentsAsync(string id, IEnumerable<Attachment> attachments, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        AttachmentsRoot root = CreateAttachmentsRoot(attachments);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            this.AttachmentsUri(id), root, cancellationToken)).ConfigureAwait(false);
+
+        return await ReadAttachmentsAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Deletes all the files attached to a bank transaction explanation.
+    /// </summary>
+    /// <param name="id">The unique identifier of the explanation.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
+    /// <remarks>
+    /// This method calls DELETE /v2/bank_transaction_explanations/{id}/attachments. To delete one file, call
+    /// <see cref="UpdateAttachmentsAsync"/> with <see cref="Attachment.Destroy"/> set.
+    /// </remarks>
+    public async Task DeleteAllAttachmentsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
+            this.AttachmentsUri(id), cancellationToken)).ConfigureAwait(false);
+    }
+
+    private static AttachmentsRoot CreateAttachmentsRoot(IEnumerable<Attachment> attachments)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+
+        AttachmentsRoot root = new() { Attachments = [.. attachments] };
+
+        return root.Attachments.IsEmpty
+            ? throw new ArgumentException("At least one attachment is required.", nameof(attachments))
+            : root;
+    }
+
+    private static async Task<IEnumerable<Attachment>> ReadAttachmentsAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        AttachmentsRoot? root = await response.Content.ReadFromJsonAsync<AttachmentsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+
+        return root?.Attachments ?? throw new InvalidOperationException("Failed to deserialize attachments response.");
+    }
+
+    // FreeAgent ignores the attribute, so sending it would lose the file without an error.
+    private static void ThrowIfAttachmentIsSet(BankTransactionExplanation explanation)
+    {
+#pragma warning disable CS0618 // The obsolete property is read only to reject it.
+        if (explanation?.Attachment is not null)
+#pragma warning restore CS0618
+        {
+            throw new ArgumentException(
+                $"FreeAgent ignores the attachment attribute of a bank transaction explanation. Save the explanation without it, then call {nameof(AddAttachmentsAsync)}.",
+                nameof(explanation));
+        }
+    }
+
+    private Uri AttachmentsUri(string id) =>
+        new(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}/attachments");
 }

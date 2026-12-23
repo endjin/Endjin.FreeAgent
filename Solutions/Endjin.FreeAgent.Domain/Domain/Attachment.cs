@@ -152,4 +152,15 @@ public record Attachment
     [JsonPropertyName("expires_at")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether to delete this attachment.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> to delete the attachment identified by <see cref="Url"/> when updating the attachments of a
+    /// bank transaction explanation. FreeAgent does not return this attribute.
+    /// </value>
+    [JsonPropertyName("_destroy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Destroy { get; init; }
 }

@@ -143,14 +143,28 @@ public record BankTransactionExplanation
     public string? Description { get; init; }
 
     /// <summary>
-    /// Gets the URI reference to an attached supporting document.
+    /// Gets the single supporting document that FreeAgent used to return for an explanation.
     /// </summary>
     /// <value>
-    /// The URI of an attachment such as a receipt or invoice document supporting this explanation.
+    /// Always <see langword="null"/> in responses since 1 December 2026, when FreeAgent replaced this attribute with
+    /// <see cref="Attachments"/>. FreeAgent also ignores it in create and update requests.
     /// </value>
     [JsonPropertyName("attachment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [Obsolete("FreeAgent no longer returns or accepts this attribute. Read Attachments, and use the attachment methods of BankTransactionExplanations to add, update or delete files.")]
     public Attachment? Attachment { get; init; }
+
+    /// <summary>
+    /// Gets the files attached to this explanation, oldest first.
+    /// </summary>
+    /// <value>
+    /// Attachments with only <see cref="Domain.Attachment.Url"/> set. FreeAgent treats this attribute as read-only: use the
+    /// attachment methods of the <c>BankTransactionExplanations</c> client class to read the details of the files,
+    /// and to add, update or delete them.
+    /// </value>
+    [JsonPropertyName("attachments")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<Attachment>? Attachments { get; init; }
 
     /// <summary>
     /// Gets the rebilling method when rebilling this expense to a client.
