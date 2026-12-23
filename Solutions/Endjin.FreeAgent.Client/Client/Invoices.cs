@@ -251,30 +251,42 @@ public class Invoices
     /// <summary>
     /// Retrieves invoices from FreeAgent filtered by status.
     /// </summary>
-    /// <param name="status">The status to filter by (e.g., "draft", "open", "overdue", "paid", "scheduled_to_email").</param>
+    /// <param name="status">The status to filter by: <c>Draft</c>, <c>Scheduled To Email</c>, <c>Open</c>, <c>Zero Value</c>, <c>Overdue</c>, <c>Paid</c>, <c>Overpaid</c>, <c>Refunded</c>, <c>Written-off</c>, <c>Part written-off</c> or <c>all</c>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="Invoice"/> objects with the specified status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="status"/> is not one of these.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method maps the status parameter to the corresponding view and calls <see cref="GetAllAsync"/>.
-    /// Status values are case-insensitive. Unrecognized status values default to "all".
+    /// This method calls <see cref="GetAllAsync"/> with the view for the status. For a status without a view, it gets all
+    /// items and filters them. Status values are case-insensitive.
     /// </remarks>
     public async Task<IEnumerable<Invoice>> GetAllByStatusAsync(string status, CancellationToken cancellationToken = default)
     {
-        string view = status.ToLowerInvariant() switch
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+
+        string? view = status.ToLowerInvariant() switch
         {
+            "all" => "all",
             "draft" => "draft",
             "open" => "open",
             "overdue" => "overdue",
             "paid" => "paid",
-            "scheduled_to_email" or "scheduled" => "scheduled_to_email",
-            _ => "all"
+            "scheduled_to_email" or "scheduled to email" or "scheduled" => "scheduled_to_email",
+            "zero value" or "overpaid" or "refunded" or "written-off" or "part written-off" => null,
+            _ => throw new ArgumentException($"'{status}' is not a status that FreeAgent documents.", nameof(status)),
         };
 
-        return await this.GetAllAsync(view, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (view is not null)
+        {
+            return await this.GetAllAsync(view, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        // FreeAgent has no view for these statuses.
+        IEnumerable<Invoice> all = await this.GetAllAsync("all", cancellationToken: cancellationToken).ConfigureAwait(false);
+        return [.. all.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase))];
     }
 
     /// <summary>

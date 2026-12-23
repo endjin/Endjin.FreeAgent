@@ -992,4 +992,33 @@ public class InvoicesTests
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
         this.messageHandler.GetRequest(1)!.RequestUri!.PathAndQuery.ShouldBe("/v2/invoices/timeline?page=2");
     }
+
+    [TestMethod]
+    [DataRow("Scheduled To Email", "scheduled_to_email")]
+    [DataRow("Refunded", "all")]
+    [DataRow("Written-off", "all")]
+    public async Task GetAllByStatusAsync_DocumentedStatus_ReturnsOnlyThatStatus(string status, string expectedView)
+    {
+        // Arrange
+        string others = expectedView == "all" ? """,{"reference":"2","status":"Open"}""" : string.Empty;
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($$"""{"invoices":[{"reference":"1","status":"{{status}}"}{{others}}]}""", Encoding.UTF8, "application/json"),
+        };
+
+        // Act
+        IEnumerable<Invoice> result = await this.invoices.GetAllByStatusAsync(status);
+
+        // Assert
+        result.ShouldHaveSingleItem().Reference.ShouldBe("1");
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldContain($"view={expectedView}&");
+    }
+
+    [TestMethod]
+    public async Task GetAllByStatusAsync_UnknownStatus_ThrowsWithoutSending()
+    {
+        // Act and assert
+        await Should.ThrowAsync<ArgumentException>(() => this.invoices.GetAllByStatusAsync("drafts"));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }
