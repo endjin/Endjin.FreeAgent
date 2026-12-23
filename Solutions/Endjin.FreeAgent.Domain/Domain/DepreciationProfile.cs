@@ -14,10 +14,7 @@ namespace Endjin.FreeAgent.Domain;
 /// for systematic depreciation expense recognition.
 /// </para>
 /// <para>
-/// Common depreciation methods supported:
-/// - Straight Line: Equal depreciation expense each year over the asset's useful life
-/// - Declining Balance: Higher depreciation in early years, reducing over time
-/// - Sum of Years Digits: Accelerated depreciation weighted toward earlier years
+/// FreeAgent documents these depreciation methods: straight_line, reducing_balance and no_depreciation.
 /// </para>
 /// <para>
 /// Depreciation profiles ensure consistent treatment of similar asset types (e.g., "Computer Equipment - 3 years straight line"
@@ -25,7 +22,8 @@ namespace Endjin.FreeAgent.Domain;
 /// and tax purposes.
 /// </para>
 /// <para>
-/// API Endpoint: /v2/depreciation_profiles
+/// API Endpoint: /v2/depreciation_profiles. The FreeAgent documentation does not describe this endpoint. It describes a
+/// depreciation profile only as part of a capital asset: see <see cref="CapitalAssetDepreciationSettings"/>.
 /// </para>
 /// <para>
 /// Minimum Access Level: Standard
@@ -66,8 +64,7 @@ public record DepreciationProfile
     /// Gets the depreciation calculation method.
     /// </summary>
     /// <value>
-    /// The method name such as "Straight Line", "Declining Balance", or "Sum of Years Digits"
-    /// that determines how depreciation is calculated.
+    /// The name of the method, such as "straight_line", "reducing_balance" or "no_depreciation".
     /// </value>
     [JsonPropertyName("method")]
     public string? Method { get; init; }

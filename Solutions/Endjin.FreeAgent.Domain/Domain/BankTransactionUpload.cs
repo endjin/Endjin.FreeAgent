@@ -49,7 +49,9 @@ public record BankTransactionUpload
     /// </summary>
     /// <value>
     /// The monetary value of the transaction. Positive values represent money received (credits),
-    /// negative values represent money paid out (debits). Defaults to 0 if not provided.
+    /// negative values represent money paid out (debits). Defaults to 0 if not provided. FreeAgent ignores the sign for most
+    /// transaction types: for example, it reads every CREDIT as money received and every DEBIT, FEE or PAYMENT as money
+    /// paid out.
     /// </value>
     [JsonPropertyName("amount")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

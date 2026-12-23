@@ -47,7 +47,6 @@ public record CapitalAsset
     /// </summary>
     /// <value>
     /// A descriptive name for the asset, such as "Dell Laptop", "Office Furniture", or "Company Vehicle".
-    /// This field is required when creating a capital asset.
     /// </value>
     [JsonPropertyName("description")]
     public string? Description { get; init; }
@@ -56,7 +55,7 @@ public record CapitalAsset
     /// Gets the date when the asset was purchased.
     /// </summary>
     /// <value>
-    /// The purchase date in YYYY-MM-DD format. This field is required when creating a capital asset.
+    /// The purchase date.
     /// </value>
     [JsonPropertyName("purchased_on")]
     public DateOnly? PurchasedOn { get; init; }
@@ -76,7 +75,6 @@ public record CapitalAsset
     /// <value>
     /// The asset type name such as "Computer Equipment", "Fixtures and Fittings",
     /// "Motor Vehicles", "Other Capital Asset", or a custom user-defined type.
-    /// This field is required when creating a capital asset.
     /// </value>
     [JsonPropertyName("asset_type")]
     public string? AssetType { get; init; }
@@ -85,7 +83,7 @@ public record CapitalAsset
     /// Gets the expected useful life of the asset in years.
     /// </summary>
     /// <value>
-    /// The number of years over which the asset will be depreciated for accounting purposes.
+    /// The asset life in years for straight-line depreciation, or 0 for other methods.
     /// </value>
     /// <remarks>
     /// This field is deprecated. Use <see cref="DepreciationProfile"/> instead for more flexible

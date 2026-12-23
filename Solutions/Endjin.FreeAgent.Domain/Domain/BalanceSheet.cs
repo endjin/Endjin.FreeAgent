@@ -134,10 +134,11 @@ public record BalanceSheet
     public int? NetCurrentAssets { get; init; }
 
     /// <summary>
-    /// Gets the sum of all asset categories.
+    /// Gets the total of assets less current liabilities.
     /// </summary>
     /// <value>
-    /// The total of all assets (capital assets + current assets), rounded to the nearest integer.
+    /// Capital assets, current assets and current liabilities added together, rounded to the nearest integer. Liabilities are
+    /// normally negative, so they reduce the total.
     /// </value>
     [JsonPropertyName("total_assets")]
     public int? TotalAssets { get; init; }

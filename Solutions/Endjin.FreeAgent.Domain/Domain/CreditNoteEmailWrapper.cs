@@ -14,18 +14,20 @@ namespace Endjin.FreeAgent.Domain;
 /// as both documents share the same email structure and fields.
 /// </para>
 /// <para>
-/// The FreeAgent API requires email data to be wrapped in an "email" property at the root level
-/// for the send email endpoints. This maintains API consistency with invoice email sending.
+/// FreeAgent expects the email in an "email" property inside
+/// the "credit_note" property of the request. This maintains API consistency with invoice email sending.
 /// </para>
 /// <para>
 /// Example JSON structure:
 /// <code>
 /// {
-///   "email": {
-///     "to": "customer@example.com",
-///     "subject": "Credit Note #456",
-///     "body": "Please find your credit note attached.",
-///     "send_pdf_attachment": true
+///   "credit_note": {
+///     "email": {
+///       "to": "customer@example.com",
+///       "subject": "Credit Note #456",
+///       "body": "Please find your credit note attached.",
+///       "send_pdf_attachment": true
+///     }
 ///   }
 /// }
 /// </code>

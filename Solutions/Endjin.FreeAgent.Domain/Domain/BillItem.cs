@@ -126,7 +126,7 @@ public record BillItem
     /// Gets the sales tax rate applied to this item.
     /// </summary>
     /// <value>
-    /// The primary VAT/GST rate as a decimal (e.g., 0.20 for 20% tax). Used to calculate
+    /// The primary VAT/GST rate as a percentage (e.g., 20.0 for 20% tax). Used to calculate
     /// <see cref="SalesTaxValue"/>.
     /// </value>
     [JsonPropertyName("sales_tax_rate")]

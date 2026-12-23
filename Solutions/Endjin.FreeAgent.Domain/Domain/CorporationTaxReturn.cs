@@ -79,7 +79,8 @@ public record CorporationTaxReturn
     /// Gets the payment status of this Corporation Tax return.
     /// </summary>
     /// <value>
-    /// The payment status: unpaid or marked_as_paid. This field is omitted if no payment is required.
+    /// The payment status: unpaid or marked_as_paid. FreeAgent reserves paid for future use. This field is omitted if no
+    /// payment is required.
     /// </value>
     [JsonPropertyName("payment_status")]
     [JsonConverter(typeof(CorporationTaxPaymentStatusJsonConverter))]

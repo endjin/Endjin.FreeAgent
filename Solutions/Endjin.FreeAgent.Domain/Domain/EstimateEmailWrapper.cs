@@ -10,18 +10,20 @@ namespace Endjin.FreeAgent.Domain;
 /// <remarks>
 /// <para>
 /// This wrapper type encapsulates an <see cref="EstimateEmail"/> object for API requests when sending
-/// estimates via email. The FreeAgent API requires email data to be wrapped in an "email" property
-/// at the root level for the send email endpoints.
+/// estimates via email. FreeAgent expects the email in an "email" property inside
+/// the "estimate" property of the request.
 /// </para>
 /// <para>
 /// Example JSON structure:
 /// <code>
 /// {
-///   "email": {
-///     "to": "customer@example.com",
-///     "subject": "Estimate #12345",
-///     "body": "Please find your estimate attached.",
-///     "send_pdf_attachment": true
+///   "estimate": {
+///     "email": {
+///       "to": "customer@example.com",
+///       "subject": "Estimate #12345",
+///       "body": "Please find your estimate attached.",
+///       "send_pdf_attachment": true
+///     }
 ///   }
 /// }
 /// </code>

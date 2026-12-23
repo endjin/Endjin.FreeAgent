@@ -98,8 +98,7 @@ public record Estimate
     /// Gets the estimate reference number.
     /// </summary>
     /// <value>
-    /// The unique reference or identification number for this estimate, typically auto-generated
-    /// according to the company's numbering scheme.
+    /// Free text that identifies this estimate. This field is required when creating an estimate.
     /// </value>
     [JsonPropertyName("reference")]
     public string? Reference { get; init; }
@@ -118,7 +117,7 @@ public record Estimate
     /// Gets the type classification of this estimate.
     /// </summary>
     /// <value>
-    /// The estimate type identifier, such as "Quote", "Proposal", or other custom type classifications.
+    /// One of "Estimate", "Quote" or "Proposal". This field is required when creating an estimate.
     /// </value>
     [JsonPropertyName("estimate_type")]
     public string? EstimateType { get; init; }
@@ -179,11 +178,11 @@ public record Estimate
     public bool? InvolvesSalesTax { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether this estimate uses interim UK VAT accounting.
+    /// Gets a value indicating whether the company was waiting for its VAT registration when this estimate was dated.
     /// </summary>
     /// <value>
-    /// <see langword="true"/> if the estimate is configured for interim UK VAT rules where VAT
-    /// is accounted for when cash is received rather than when invoiced; otherwise, <see langword="false"/>.
+    /// <see langword="true"/> if the VAT status of the company was "Registration Applied For" on the date of the estimate;
+    /// otherwise, <see langword="false"/>.
     /// </value>
     [JsonPropertyName("is_interim_uk_vat")]
     public bool? IsInterimUkVat { get; init; }
@@ -217,10 +216,10 @@ public record Estimate
     public decimal? SalesTaxValue { get; init; }
 
     /// <summary>
-    /// Gets internal notes or comments about this estimate.
+    /// Gets the additional text shown on this estimate.
     /// </summary>
     /// <value>
-    /// Free-text notes for internal reference, not typically shown to the customer.
+    /// Free text that the customer can see. Do not use it for private notes.
     /// </value>
     [JsonPropertyName("notes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -241,8 +240,8 @@ public record Estimate
     /// Gets the place of supply for EC VAT MOSS (Mini One Stop Shop) purposes.
     /// </summary>
     /// <value>
-    /// The country or jurisdiction code determining where VAT is due for digital services
-    /// sold to EU customers under the MOSS scheme.
+    /// The English name of the EU country where VAT is due, such as "Austria", and not a country code. FreeAgent accepts
+    /// only the names in its list of EU members. Used when the EC status is "EC VAT MOSS".
     /// </value>
     [JsonPropertyName("place_of_supply")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

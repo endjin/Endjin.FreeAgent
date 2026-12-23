@@ -15,7 +15,7 @@ namespace Endjin.FreeAgent.Domain;
 /// original <see cref="Domain.Invoice"/> it's crediting.
 /// </para>
 /// <para>
-/// Credit notes support various statuses including Draft, Sent, and Refunded. They can be issued in multiple
+/// The status of a credit note is Draft, Open, Overdue, Refunded or Written-off. Credit notes can be issued in multiple
 /// currencies with automatic exchange rate conversion, and can include multiple line items detailing what is
 /// being credited. The credit note can reduce the customer's outstanding balance or be issued as a cash refund.
 /// </para>
@@ -367,7 +367,8 @@ public record CreditNote
     /// Gets the place of supply for tax purposes.
     /// </summary>
     /// <value>
-    /// The location where the supply is deemed to take place for tax calculation.
+    /// The English name of the EU country where VAT is due, such as "Austria", and not a country code. FreeAgent accepts
+    /// only the names in its list of EU members. Used when the EC status is "EC VAT MOSS".
     /// </value>
     [JsonPropertyName("place_of_supply")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -387,7 +388,8 @@ public record CreditNote
     /// Gets whether this is an interim UK VAT credit note.
     /// </summary>
     /// <value>
-    /// <see langword="true"/> if this is an interim VAT credit note; otherwise, <see langword="false"/>.
+    /// <see langword="true"/> if the VAT status of the company was "Registration Applied For" on the date of the credit note;
+    /// otherwise, <see langword="false"/>.
     /// </value>
     [JsonPropertyName("is_interim_uk_vat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

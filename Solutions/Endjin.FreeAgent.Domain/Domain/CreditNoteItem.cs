@@ -84,7 +84,7 @@ public record CreditNoteItem
     /// Gets the sales tax rate applied to this credit item.
     /// </summary>
     /// <value>
-    /// The VAT/GST rate as a decimal (e.g., 0.20 for 20% tax). Used to calculate the tax component
+    /// The VAT/GST rate as a percentage (e.g., 20.0 for 20% tax). Used to calculate the tax component
     /// of the credit.
     /// </value>
     [JsonPropertyName("sales_tax_rate")]
@@ -128,7 +128,7 @@ public record CreditNoteItem
     /// Gets the second sales tax rate (for jurisdictions with multiple tax rates).
     /// </summary>
     /// <value>
-    /// The secondary tax rate as a decimal (e.g., 0.05 for 5% tax).
+    /// The secondary tax rate as a percentage (e.g., 5.0 for 5% tax).
     /// </value>
     [JsonPropertyName("second_sales_tax_rate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
