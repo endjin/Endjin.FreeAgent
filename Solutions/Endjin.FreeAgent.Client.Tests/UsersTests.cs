@@ -84,7 +84,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -117,7 +117,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce(); // Only one HTTP call due to caching
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -153,7 +153,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -182,7 +182,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -215,7 +215,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce(); // Only one HTTP call due to caching
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -249,7 +249,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]
@@ -274,7 +274,7 @@ public class UsersTests
         // Assert - Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/users?view=active_staff");
     }
 
     [TestMethod]

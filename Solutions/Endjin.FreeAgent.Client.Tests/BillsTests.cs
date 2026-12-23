@@ -508,7 +508,7 @@ public class BillsTests
             DueOn = new DateOnly(2024, 2, 10),
             Reference = "BILL-CIS-001",
             TotalValue = 1000.00m,
-            CisDeductionBand = "standard",
+            CisDeductionBand = "cis_standard",
             CisDeductionRate = 20.0m
         };
 
@@ -519,7 +519,7 @@ public class BillsTests
             Reference = "BILL-CIS-001",
             Status = "Open",
             TotalValue = 1000.00m,
-            CisDeductionBand = "standard",
+            CisDeductionBand = "cis_standard",
             CisDeductionRate = 20.0m,
             CisDeduction = 200.00m
         };
@@ -538,7 +538,7 @@ public class BillsTests
         // Assert
         result.ShouldNotBeNull();
         result.Reference.ShouldBe("BILL-CIS-001");
-        result.CisDeductionBand.ShouldBe("standard");
+        result.CisDeductionBand.ShouldBe("cis_standard");
         result.CisDeductionRate.ShouldBe(20.0m);
         result.CisDeduction.ShouldBe(200.00m);
     }

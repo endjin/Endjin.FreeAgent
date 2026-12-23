@@ -53,7 +53,7 @@ public class BankFeedsTests
         {
             Content = new StringContent(
                 "{\"bank_feed\":{\"url\":\"https://api.freeagent.com/v2/bank_feeds/7\"," +
-                "\"bank_account\":\"https://api.freeagent.com/v2/bank_accounts/1\",\"state\":\"active\"}}",
+                "\"bank_account\":\"https://api.freeagent.com/v2/bank_accounts/1\",\"state\":\"enabled\"}}",
                 Encoding.UTF8,
                 "application/json"),
         };
@@ -64,7 +64,7 @@ public class BankFeedsTests
         // Assert
         result.Url.ShouldBe(new Uri("https://api.freeagent.com/v2/bank_feeds/7"));
         result.BankAccount.ShouldBe(new Uri("https://api.freeagent.com/v2/bank_accounts/1"));
-        result.State.ShouldBe("active");
+        result.State.ShouldBe("enabled");
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_feeds/7");
     }
 
@@ -79,13 +79,13 @@ public class BankFeedsTests
         await Should.ThrowAsync<InvalidOperationException>(() => this.bankFeeds.GetByIdAsync("7"));
 
         // The next call makes a new request, and a valid result is returned.
-        this.messageHandler.Response = Json("{\"bank_feed\":{\"url\":\"https://api.freeagent.com/v2/bank_feeds/7\",\"state\":\"active\"}}");
+        this.messageHandler.Response = Json("{\"bank_feed\":{\"url\":\"https://api.freeagent.com/v2/bank_feeds/7\",\"state\":\"enabled\"}}");
         BankFeed bankFeed = await this.bankFeeds.GetByIdAsync("7");
-        bankFeed.State.ShouldBe("active");
+        bankFeed.State.ShouldBe("enabled");
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
 
         // The valid result is cached.
-        (await this.bankFeeds.GetByIdAsync("7")).State.ShouldBe("active");
+        (await this.bankFeeds.GetByIdAsync("7")).State.ShouldBe("enabled");
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
     }
 

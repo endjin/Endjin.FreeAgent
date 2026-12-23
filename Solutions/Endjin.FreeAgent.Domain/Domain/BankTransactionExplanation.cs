@@ -233,6 +233,16 @@ public record BankTransactionExplanation
     public string? Type { get; init; }
 
     /// <summary>
+    /// Gets the entry type, such as "Business Entertaining".
+    /// </summary>
+    /// <value>
+    /// The entry type. The FreeAgent docs show it in examples of bank transactions but do not list it as an attribute.
+    /// </value>
+    [JsonPropertyName("entry_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EntryType { get; init; }
+
+    /// <summary>
     /// Gets the calculated sales tax value based on the gross value and tax rate.
     /// </summary>
     /// <value>

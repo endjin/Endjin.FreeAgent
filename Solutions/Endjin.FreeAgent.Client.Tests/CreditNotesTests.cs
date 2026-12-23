@@ -92,7 +92,7 @@ public class CreditNotesTests
         List<CreditNote> notesList =
         [
             new() { Reference = "CN-001", Status = "Draft" },
-            new() { Reference = "CN-002", Status = "Sent" }
+            new() { Reference = "CN-002", Status = "Open" }
         ];
 
         CreditNotesRoot responseRoot = new() { CreditNotes = notesList };
@@ -132,7 +132,7 @@ public class CreditNotesTests
         {
             Url = new Uri("https://api.freeagent.com/v2/credit_notes/456"),
             Reference = "CN-001",
-            Status = "Sent"
+            Status = "Open"
         };
 
         CreditNoteRoot responseRoot = new() { CreditNote = responseCreditNote };
@@ -148,7 +148,7 @@ public class CreditNotesTests
 
         // Assert
         result.ShouldNotBeNull();
-        result.Status.ShouldBe("Sent");
+        result.Status.ShouldBe("Open");
 
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();

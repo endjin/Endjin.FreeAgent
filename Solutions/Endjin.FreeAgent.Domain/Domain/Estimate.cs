@@ -216,6 +216,16 @@ public record Estimate
     public decimal? SalesTaxValue { get; init; }
 
     /// <summary>
+    /// Gets the sales tax status of the estimate.
+    /// </summary>
+    /// <value>
+    /// "TAXABLE" or "EXEMPT". The FreeAgent docs show it in examples but list it only as an attribute of the items.
+    /// </value>
+    [JsonPropertyName("sales_tax_status")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SalesTaxStatus { get; init; }
+
+    /// <summary>
     /// Gets the additional text shown on this estimate.
     /// </summary>
     /// <value>
