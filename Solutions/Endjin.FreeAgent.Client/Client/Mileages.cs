@@ -13,6 +13,11 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/mileages is not a documented endpoint.
+/// FreeAgent documents mileage claims as expenses: use <see cref="Expenses"/> with the mileage properties.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides access to FreeAgent mileage tracking, which allows users to record
 /// business miles traveled and claim mileage expenses. Mileage can be filtered by user and date range
 /// for reporting and expense tracking purposes.

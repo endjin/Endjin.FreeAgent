@@ -11,6 +11,11 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/depreciation_profiles is not a documented endpoint.
+/// FreeAgent documents a depreciation profile only as part of a capital asset: see <see cref="CapitalAssetDepreciationSettings"/>.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides read-only access to FreeAgent depreciation profiles, which define
 /// how capital assets depreciate over time. Depreciation profiles specify the rate and method
 /// (e.g., straight-line, reducing balance) used to calculate asset depreciation for accounting

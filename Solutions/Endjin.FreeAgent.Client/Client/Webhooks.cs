@@ -12,6 +12,10 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/webhooks is not a documented endpoint.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides access to FreeAgent webhooks, which allow applications to receive
 /// real-time notifications when events occur in FreeAgent (e.g., invoice created, contact updated).
 /// Webhooks enable integration and automation by pushing event notifications to specified URLs.

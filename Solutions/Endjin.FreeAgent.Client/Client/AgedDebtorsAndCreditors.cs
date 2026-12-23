@@ -12,6 +12,11 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/sales_aged_debtors and /v2/purchase_aged_creditors are not
+/// documented endpoints.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides access to FreeAgent aged debtors (receivables) and aged creditors (payables)
 /// reports. These reports categorize outstanding invoices and bills by how long they have been unpaid,
 /// typically grouped into current, 30 days, 60 days, 90 days, and over 90 days past due. These reports

@@ -12,6 +12,11 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/opening_balances is not a documented endpoint.
+/// The documented way to read opening balances is <see cref="JournalSets.GetOpeningBalancesAsync"/>.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides access to FreeAgent opening balances, which represent the initial
 /// financial position when a business starts using FreeAgent. Opening balances include bank account
 /// balances, outstanding invoices, unpaid bills, fixed assets, and other account balances at the
