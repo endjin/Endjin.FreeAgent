@@ -805,4 +805,83 @@ public class ProjectsTests
         project.Contact.ShouldBe(new Uri("https://api.freeagent.com/v2/contacts/2"));
         project.ContactEntry.ShouldNotBeNull().OrganisationName.ShouldBe("Acme Ltd");
     }
+
+    [TestMethod]
+    public async Task GetActiveProjectsDetailsByDateRangeAsync_CalculatesRatesCostsAndWeeks()
+    {
+        // Arrange: project 1 has 7.5-hour days, and its contact is a person; project 2 has no hours per day.
+        this.SetupReport(
+            """
+            {"timeslips":[
+              {"url":"https://api.freeagent.com/v2/timeslips/1","user":"https://api.freeagent.com/v2/users/1","project":"https://api.freeagent.com/v2/projects/1","task":"https://api.freeagent.com/v2/tasks/1","dated_on":"2024-12-30","hours":"8.0","comment":"Hourly"},
+              {"url":"https://api.freeagent.com/v2/timeslips/2","user":"https://api.freeagent.com/v2/users/1","project":"https://api.freeagent.com/v2/projects/1","task":"https://api.freeagent.com/v2/tasks/2","dated_on":"2024-12-31","hours":"3.75","comment":"Daily"},
+              {"url":"https://api.freeagent.com/v2/timeslips/3","user":"https://api.freeagent.com/v2/users/9","project":"https://api.freeagent.com/v2/projects/1","task":"https://api.freeagent.com/v2/tasks/3","dated_on":"2027-01-01","hours":"2.0","comment":"Not billable"},
+              {"url":"https://api.freeagent.com/v2/timeslips/4","user":"https://api.freeagent.com/v2/users/1","project":"https://api.freeagent.com/v2/projects/2","task":"https://api.freeagent.com/v2/tasks/4","dated_on":"2025-01-02","hours":"4.0"},
+              {"url":"https://api.freeagent.com/v2/timeslips/5","user":"https://api.freeagent.com/v2/users/1","project":"https://api.freeagent.com/v2/projects/3","task":"https://api.freeagent.com/v2/tasks/4","dated_on":"2025-01-02","hours":"4.0"}]}
+            """);
+        NodaTime.DateInterval range = new(new NodaTime.LocalDate(2024, 12, 1), new NodaTime.LocalDate(2027, 1, 31));
+
+        // Act
+        var report = await this.freeAgentClient.Projects.GetActiveProjectsDetailsByDateRangeAsync(range);
+
+        // Assert: project 3 is not active.
+        report.Keys.Select(p => p.Name).ShouldBe(["Website", "Support"]);
+
+        var website = report.Single(x => x.Key.Name == "Website").Value;
+        website.Select(x => (x.DayRate, x.HourlyRate, x.Cost)).ShouldBe([(750m, 100m, 800m), (600m, 80m, 300m), (750m, 100m, 0m)]);
+        website.Select(x => (x.Year, x.WeekNumber)).ShouldBe([(2025, 1), (2025, 1), (2026, 53)]);
+        website.ShouldAllBe(x => x.Customer == "Ada Lovelace");
+        website.Select(x => x.User).ShouldBe(["Grace Hopper", "Grace Hopper", "Unknown"]);
+        website.Select(x => x.Level).ShouldBe(["Development", "Design", "Travel"]);
+
+        var support = report.Single(x => x.Key.Name == "Support").Value.ShouldHaveSingleItem();
+        (support.Customer, support.DayRate, support.HourlyRate, support.Cost).ShouldBe(("Acme Ltd", 800m, 100m, 400m));
+    }
+
+    [TestMethod]
+    public async Task GetActiveProjectsDetailsByDateRangeAsync_AsksForTimeslipsOnceAndOnlyInTheRange()
+    {
+        // Arrange
+        this.SetupReport("""{"timeslips":[]}""");
+
+        // Act
+        await this.freeAgentClient.Projects.GetActiveProjectsDetailsByDateRangeAsync(new(new NodaTime.LocalDate(2025, 3, 1), new NodaTime.LocalDate(2025, 3, 31)));
+
+        // Assert
+        string query = this.messageHandler.ReceivedRequests.Where(r => r.RequestUri!.AbsolutePath == "/v2/timeslips").ShouldHaveSingleItem().RequestUri!.Query;
+        query.ShouldContain("from_date=2025-03-01");
+        query.ShouldContain("to_date=2025-03-31");
+        this.messageHandler.ReceivedRequests.Count(r => r.RequestUri!.AbsolutePath == "/v2/tasks").ShouldBe(1);
+    }
+
+    private void SetupReport(string timeslips)
+    {
+        Dictionary<string, string> bodies = new()
+        {
+            ["/v2/projects"] = """
+                {"projects":[
+                  {"url":"https://api.freeagent.com/v2/projects/1","name":"Website","contact":"https://api.freeagent.com/v2/contacts/1","status":"Active","currency":"GBP","budget_units":"Hours","hours_per_day":"7.5","billing_period":"hour"},
+                  {"url":"https://api.freeagent.com/v2/projects/2","name":"Support","contact":"https://api.freeagent.com/v2/contacts/2","status":"Active","currency":"GBP","budget_units":"Hours","billing_period":"day"}]}
+                """,
+            ["/v2/contacts"] = """
+                {"contacts":[
+                  {"url":"https://api.freeagent.com/v2/contacts/1","first_name":"Ada","last_name":"Lovelace"},
+                  {"url":"https://api.freeagent.com/v2/contacts/2","first_name":"Bob","last_name":"Smith","organisation_name":"Acme Ltd"}]}
+                """,
+            ["/v2/users"] = """{"users":[{"url":"https://api.freeagent.com/v2/users/1","first_name":"Grace","last_name":"Hopper","role":"Employee"}]}""",
+            ["/v2/tasks"] = """
+                {"tasks":[
+                  {"url":"https://api.freeagent.com/v2/tasks/1","name":"Development","is_billable":true,"status":"Active","billing_rate":"100.0","billing_period":"hour"},
+                  {"url":"https://api.freeagent.com/v2/tasks/2","name":"Design","is_billable":true,"status":"Active","billing_rate":"600.0","billing_period":"day"},
+                  {"url":"https://api.freeagent.com/v2/tasks/3","name":"Travel","is_billable":false,"status":"Active","billing_rate":"100.0","billing_period":"hour"},
+                  {"url":"https://api.freeagent.com/v2/tasks/4","name":"Support","is_billable":true,"status":"Active","billing_rate":"800.0"}]}
+                """,
+            ["/v2/timeslips"] = timeslips,
+        };
+
+        foreach ((string path, string body) in bodies)
+        {
+            this.messageHandler.SetupResponse(path, new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
 }

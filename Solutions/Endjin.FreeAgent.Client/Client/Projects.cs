@@ -33,6 +33,7 @@ namespace Endjin.FreeAgent.Client;
 public class Projects
 {
     private const string ProjectEndPoint = "v2/projects";
+    private const decimal DefaultHoursPerDay = 8m;
     private readonly FreeAgentClient freeAgentClient;
     private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
@@ -597,12 +598,20 @@ public class Projects
     /// <remarks>
     /// <para>
     /// This method retrieves active projects and their associated timeslips within the specified date range.
-    /// For each project, it fetches tasks and timeslips, then calculates detailed metrics including weekly
-    /// effort tracking, billing rates, and costs.
+    /// It then calculates detailed metrics including weekly effort tracking, billing rates, and costs.
+    /// </para>
+    /// <para>
+    /// A task's billing rate is per hour or per day, as its billing period says. The other rate is calculated with the
+    /// project's hours per day, or 8 if the project has none. Time on a task that is not billable costs 0.
+    /// </para>
+    /// <para>
+    /// The customer is the contact's organisation name or, if there is none, the contact's own name. Amounts are in
+    /// the currency of the project.
     /// </para>
     /// <para>
     /// The method enriches projects with contact information, tasks with their details, and timeslips with
-    /// user and task information. Week numbers are calculated using ISO week rules. Results are cached for
+    /// user and task information. The year and the week number both follow ISO 8601,
+    /// so 30 December 2024 is in week 1 of 2025. Results are cached for
     /// 5 minutes with a cache key based on the date range.
     /// </para>
     /// <para>
@@ -619,69 +628,54 @@ public class Projects
         {
             results = [];
 
-            Task<IEnumerable<Contact>> contactsTask = freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
-            Task<IEnumerable<Project>> projectsTask = freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
-            Task<IEnumerable<User>> usersTask = freeAgentClient.Users?.GetAllUsersAsync(cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<User>());
+            // One request for each kind of resource, whatever the number of projects: FreeAgent limits requests per minute.
+            Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts.GetAllWithActiveProjectsAsync(cancellationToken);
+            Task<IEnumerable<Project>> projectsTask = this.freeAgentClient.Projects.GetAllActiveAsync(cancellationToken);
+            Task<IEnumerable<User>> usersTask = this.freeAgentClient.Users.GetAllUsersAsync(cancellationToken: cancellationToken);
+            Task<IEnumerable<TaskItem>> tasksTask = this.freeAgentClient.Tasks.GetAllAsync(cancellationToken: cancellationToken);
+            Task<IEnumerable<Timeslip>> timeslipsTask = this.freeAgentClient.Timeslips.GetAllAsync(
+                range.Start.ToFreeAgentDateString(), range.End.ToFreeAgentDateString(), cancellationToken: cancellationToken);
 
-            await Task.WhenAll(contactsTask, projectsTask, usersTask).ConfigureAwait(false);
+            await Task.WhenAll(contactsTask, projectsTask, usersTask, tasksTask, timeslipsTask).ConfigureAwait(false);
 
-            List<Contact> contacts = [.. (contactsTask.Result)];
-            List<Project> projects = [.. (projectsTask.Result)];
-            List<User> users = [.. (usersTask.Result)];
+            ILookup<Uri?, Contact> contacts = contactsTask.Result.ToLookup(x => x.Url);
+            ILookup<Uri?, User> users = usersTask.Result.ToLookup(x => x.Url);
+            ILookup<Uri?, TaskItem> tasks = tasksTask.Result.ToLookup(x => x.Url);
+            ILookup<Uri?, Timeslip> timeslips = timeslipsTask.Result
+                .Where(x => x.DatedOn is DateOnly datedOn && range.Contains(LocalDate.FromDateOnly(datedOn)))
+                .Select(x => x with { TaskEntry = tasks[x.Task].FirstOrDefault(), UserEntry = users[x.User].FirstOrDefault() })
+                .ToLookup(x => x.Project);
 
-            for (int i = 0; i < projects.Count; i++)
+            foreach (Project activeProject in projectsTask.Result.Where(x => x.Url is not null))
             {
-                Project project = projects[i];
-
-                List<TaskItem> tasks = project.Url != null ? [.. (await (freeAgentClient.Tasks?.GetAllByProjectUrlAsync(project.Url, cancellationToken) ?? Task.FromResult(Enumerable.Empty<TaskItem>())).ConfigureAwait(false))] : [];
-                List<Timeslip> timeslips = project.Url != null ? [.. (await (freeAgentClient.Timeslips?.GetByProjectUrlAsync(project.Url.ToString(), cancellationToken) ?? Task.FromResult(Enumerable.Empty<Timeslip>())).ConfigureAwait(false)).Where(x => x.DatedOn.HasValue && range.Contains(LocalDate.FromDateTime(x.DatedOn.Value.ToDateTime(TimeOnly.MinValue))))] : [];
-
-                // Update timeslips with their related entries using immutable pattern
-                timeslips = [.. timeslips.Select(timeslip =>
-                    timeslip with
-                    {
-                        TaskEntry = tasks.FirstOrDefault(x => x.Url == timeslip.Task),
-                        UserEntry = users.FirstOrDefault(x => x.Url == timeslip.User)
-                    }
-                )];
-
-                // Update project with contact and timeslips using immutable pattern
-                projects[i] = project with
+                Project project = activeProject with
                 {
-                    ContactEntry = contacts.FirstOrDefault(x => x.Url == project.Contact),
-                    TimeslipEntries = [.. timeslips]
+                    ContactEntry = contacts[activeProject.Contact].FirstOrDefault() ?? activeProject.ContactEntry,
+                    TimeslipEntries = [.. timeslips[activeProject.Url]],
                 };
 
                 List<(string Customer, string Project, string User, DateTimeOffset Date, int Year, int WeekNumber, decimal Effort, decimal? DayRate, decimal? HourlyRate, string Level, decimal? Cost, string Comment)> entries = [];
 
-                foreach (Timeslip timeslip in timeslips)
+                foreach (Timeslip timeslip in project.TimeslipEntries)
                 {
-                    string user = timeslip.UserEntry?.FullName ?? "Unknown";
-                    DateTimeOffset date = timeslip.DatedOn.HasValue ? new DateTimeOffset(timeslip.DatedOn.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : DateTimeOffset.MinValue;
+                    DateOnly datedOn = timeslip.DatedOn!.Value;
+                    LocalDate localDate = LocalDate.FromDateOnly(datedOn);
                     decimal effort = timeslip.Hours ?? 0m;
-                    decimal? dayRate = timeslip.TaskEntry?.BillingRate;
-                    decimal? hourlyRate = dayRate / 8;
-                    string level = timeslip.TaskEntry?.Name ?? string.Empty;
-                    decimal? cost = hourlyRate * effort;
-                    string comment = timeslip.Comment ?? string.Empty;
-                    LocalDate localDate = LocalDate.FromDateTime(date.DateTime);
-
-                    IWeekYearRule rule = WeekYearRules.Iso;
-                    int weekNumber = rule.GetWeekOfWeekYear(localDate);
+                    (decimal? dayRate, decimal? hourlyRate) = GetBillingRates(project, timeslip.TaskEntry);
 
                     entries.Add((
-                        Customer: project.ContactEntry?.OrganisationName ?? string.Empty,
+                        Customer: GetContactName(project.ContactEntry),
                         Project: project.Name ?? string.Empty,
-                        User: user,
-                        Date: date,
-                        Year: date.Year,
-                        WeekNumber: weekNumber,
+                        User: timeslip.UserEntry?.FullName ?? "Unknown",
+                        Date: new DateTimeOffset(datedOn.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+                        Year: WeekYearRules.Iso.GetWeekYear(localDate),
+                        WeekNumber: WeekYearRules.Iso.GetWeekOfWeekYear(localDate),
                         Effort: effort,
                         DayRate: dayRate,
                         HourlyRate: hourlyRate,
-                        Level: level,
-                        Cost: cost,
-                        Comment: comment));
+                        Level: timeslip.TaskEntry?.Name ?? string.Empty,
+                        Cost: timeslip.TaskEntry is { IsBillable: false } ? 0m : hourlyRate * effort,
+                        Comment: timeslip.Comment ?? string.Empty));
                 }
 
                 if (entries.Sum(x => x.Cost) != 0)
@@ -695,6 +689,22 @@ public class Projects
 
         return results ?? [];
     }
+
+    private static (decimal? DayRate, decimal? HourlyRate) GetBillingRates(Project project, TaskItem? task)
+    {
+        decimal hoursPerDay = project.HoursPerDay is > 0 and decimal hours ? hours : DefaultHoursPerDay;
+        decimal? rate = task?.BillingRate;
+        string? period = task?.BillingPeriod ?? project.BillingPeriod;
+
+        return string.Equals(period, "day", StringComparison.OrdinalIgnoreCase)
+            ? (rate, rate / hoursPerDay)
+            : (rate * hoursPerDay, rate);
+    }
+
+    private static string GetContactName(Contact? contact) =>
+        string.IsNullOrWhiteSpace(contact?.OrganisationName)
+            ? $"{contact?.FirstName} {contact?.LastName}".Trim()
+            : contact.OrganisationName;
 
     private async Task<List<Project>> ReadProjectsAsync(string urlSegment, bool? nested, CancellationToken cancellationToken)
     {
