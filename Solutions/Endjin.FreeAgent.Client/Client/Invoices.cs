@@ -685,16 +685,18 @@ public class Invoices
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
-    /// converted invoice (now a credit note) object.
+    /// <see cref="CreditNote"/> that replaces the invoice.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the response does not contain the credit note. The invoice has been converted, so do not repeat the call.
+    /// </exception>
     /// <remarks>
     /// This method calls PUT /v2/invoices/{id}/transitions/convert_to_credit_note to convert a draft invoice
     /// with negative values to a credit note. The invoice must be in draft status and have a negative total.
     /// </remarks>
-    public async Task<Invoice> ConvertToCreditNoteAsync(string id, CancellationToken cancellationToken = default)
+    public async Task<CreditNote> ConvertToCreditNoteAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
@@ -703,9 +705,9 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_credit_note"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadOptionalJsonAsync<CreditNoteRoot>(cancellationToken).ConfigureAwait(false);
 
-        return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
+        return root?.CreditNote ?? throw new InvalidOperationException($"Invoice {id} was converted, but the response did not contain the credit note.");
     }
 
     /// <summary>

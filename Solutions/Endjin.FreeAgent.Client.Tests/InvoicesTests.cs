@@ -597,16 +597,9 @@ public class InvoicesTests
     public async Task ConvertToCreditNoteAsync_WithValidId_ConvertsInvoiceToCreditNote()
     {
         // Arrange
-        Invoice creditNoteInvoice = new()
-        {
-            Url = new Uri("https://api.freeagent.com/v2/invoices/456"),
-            Reference = "CN-001",
-            Status = "Draft",
-            TotalValue = -1000.00m
-        };
-
-        InvoiceRoot responseRoot = new() { Invoice = creditNoteInvoice };
-        string responseJson = JsonSerializer.Serialize(responseRoot, SharedJsonOptions.Instance);
+        const string responseJson = """
+            {"credit_note":{"url":"https://api.freeagent.com/v2/credit_notes/7","reference":"CN-001","status":"Draft","total_value":"-1000.0"}}
+            """;
 
         this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.Created)
         {
@@ -614,10 +607,10 @@ public class InvoicesTests
         };
 
         // Act
-        Invoice result = await this.invoices.ConvertToCreditNoteAsync("456");
+        CreditNote result = await this.invoices.ConvertToCreditNoteAsync("456");
 
         // Assert
-        result.ShouldNotBeNull();
+        result.Url.ShouldBe(new Uri("https://api.freeagent.com/v2/credit_notes/7"));
         result.Reference.ShouldBe("CN-001");
         result.Status.ShouldBe("Draft");
         result.TotalValue.ShouldBe(-1000.00m);
