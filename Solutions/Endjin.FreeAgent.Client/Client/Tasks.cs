@@ -251,7 +251,12 @@ public class Tasks
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(new Uri(this.freeAgentClient.ApiBaseUrl, $"{TasksEndPoint}/{taskId}"), root, cancellationToken)).ConfigureAwait(false);
 
-        TaskRoot? result = await response.Content.ReadFromJsonAsync<TaskRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        TaskRoot? result = await response.Content.ReadOptionalJsonAsync<TaskRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(taskId, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.TaskItem ?? throw new InvalidOperationException("Failed to deserialize task response.");
     }

@@ -108,7 +108,12 @@ public class InvoiceSettings
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken)).ConfigureAwait(false);
 
-        InvoiceDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<InvoiceDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceDefaultAdditionalTextRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceDefaultAdditionalTextRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetDefaultAdditionalTextAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         InvoiceDefaultAdditionalText result = new() { Text = root?.DefaultAdditionalText };
 

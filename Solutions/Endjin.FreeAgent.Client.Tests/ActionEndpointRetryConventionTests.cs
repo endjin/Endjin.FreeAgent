@@ -29,7 +29,7 @@ namespace Endjin.FreeAgent.Client.Tests;
 /// strings those methods use: literals, including the pieces of interpolated strings, and the values of
 /// the string fields they read, whether static (as initialized) or instance (as assigned by a constructor).
 /// If any string contains an action fragment anywhere, the method must send through an action helper and
-/// through no other <see cref="ClientBase"/> send method.
+/// through no other <see cref="ClientBase"/> send method, except inside a public <c>Get</c> method that it calls.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -136,7 +136,14 @@ public class ActionEndpointRetryConventionTests
                 HashSet<MethodBase> reached = ClientIl.Reachable(method, typeof(ClientBase), typeof(CacheGeneration));
 
                 List<string> actionPaths = [.. reached.SelectMany(ClientIl.Strings).Where(IsActionPath).Distinct().Order()];
-                List<MethodBase> sends = [.. reached.SelectMany(ClientIl.Calls).Where(c => c.DeclaringType == typeof(ClientBase))];
+
+                // An action whose response has no body reads the resource through a public Get method. That request
+                // is not the action, so the retry rules for a GET are right for it.
+                HashSet<MethodBase> reads = [.. reached
+                    .Where(m => m != method && m.IsPublic && m.DeclaringType == type && m.Name.StartsWith("Get", StringComparison.Ordinal))
+                    .SelectMany(m => ClientIl.Reachable(m, typeof(ClientBase), typeof(CacheGeneration)))];
+
+                List<MethodBase> sends = [.. reached.Except(reads).SelectMany(ClientIl.Calls).Where(c => c.DeclaringType == typeof(ClientBase))];
 
                 yield return new ResourceMethod(
                     $"{type.Name}.{method.Name}",

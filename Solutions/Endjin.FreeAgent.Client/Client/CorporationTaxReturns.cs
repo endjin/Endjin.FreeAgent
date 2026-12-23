@@ -142,7 +142,12 @@ public class CorporationTaxReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_filed"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CorporationTaxReturnRoot? root = await response.Content.ReadOptionalJsonAsync<CorporationTaxReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as filed");
     }
@@ -172,7 +177,12 @@ public class CorporationTaxReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CorporationTaxReturnRoot? root = await response.Content.ReadOptionalJsonAsync<CorporationTaxReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as unfiled");
     }
@@ -202,7 +212,12 @@ public class CorporationTaxReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_paid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CorporationTaxReturnRoot? root = await response.Content.ReadOptionalJsonAsync<CorporationTaxReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as paid");
     }
@@ -232,7 +247,12 @@ public class CorporationTaxReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/corporation_tax_returns/{periodEndsOnFormatted}/mark_as_unpaid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        CorporationTaxReturnRoot? root = await response.Content.ReadFromJsonAsync<CorporationTaxReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CorporationTaxReturnRoot? root = await response.Content.ReadOptionalJsonAsync<CorporationTaxReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CorporationTaxReturn ?? throw new InvalidOperationException("Failed to mark corporation tax return as unpaid");
     }

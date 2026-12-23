@@ -107,7 +107,12 @@ public class OpeningBalances
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, "/v2/opening_balances"), data, cancellationToken)).ConfigureAwait(false);
 
-        OpeningBalanceRoot? root = await response.Content.ReadFromJsonAsync<OpeningBalanceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        OpeningBalanceRoot? root = await response.Content.ReadOptionalJsonAsync<OpeningBalanceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.OpeningBalance ?? throw new InvalidOperationException("Failed to update opening balance");
     }

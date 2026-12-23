@@ -285,7 +285,12 @@ public class Contacts
             root,
             cancellationToken)).ConfigureAwait(false);
 
-        ContactRoot? result = await response.Content.ReadFromJsonAsync<ContactRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        ContactRoot? result = await response.Content.ReadOptionalJsonAsync<ContactRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Contact ?? throw new InvalidOperationException("Failed to deserialize contact response.");
     }

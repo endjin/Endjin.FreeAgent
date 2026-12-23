@@ -225,7 +225,12 @@ public class JournalSets
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        JournalSetRoot? result = await response.Content.ReadFromJsonAsync<JournalSetRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        JournalSetRoot? result = await response.Content.ReadOptionalJsonAsync<JournalSetRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.JournalSet ?? throw new InvalidOperationException("Failed to deserialize journal set response.");
     }

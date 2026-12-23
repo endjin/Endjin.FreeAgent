@@ -151,7 +151,12 @@ public class VatReturns
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_filed"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadOptionalJsonAsync<VatReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -186,7 +191,12 @@ public class VatReturns
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/mark_as_unfiled"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadOptionalJsonAsync<VatReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -223,7 +233,12 @@ public class VatReturns
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadOptionalJsonAsync<VatReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }
@@ -260,7 +275,12 @@ public class VatReturns
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{VatReturnsEndPoint}/{Uri.EscapeDataString(periodEndsOn)}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        VatReturnRoot? root = await response.Content.ReadFromJsonAsync<VatReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        VatReturnRoot? root = await response.Content.ReadOptionalJsonAsync<VatReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.VatReturn ?? throw new InvalidOperationException("Failed to deserialize VAT return response.");
     }

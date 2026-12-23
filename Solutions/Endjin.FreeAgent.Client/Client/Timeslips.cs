@@ -475,13 +475,12 @@ public class Timeslips
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        if (body.Length == 0)
+        TimeslipRoot? result = await response.Content.ReadOptionalJsonAsync<TimeslipRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
         {
             return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
         }
-
-        TimeslipRoot? result = JsonSerializer.Deserialize<TimeslipRoot>(body, SharedJsonOptions.SourceGenOptions);
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to update timeslip");
     }
@@ -539,7 +538,12 @@ public class Timeslips
             HttpMethod.Post,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), null, cancellationToken)).ConfigureAwait(false);
 
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        TimeslipRoot? result = await response.Content.ReadOptionalJsonAsync<TimeslipRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }
@@ -573,7 +577,12 @@ public class Timeslips
             HttpMethod.Delete,
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}/{Uri.EscapeDataString(id)}/timer"), contentFactory: null, cancellationToken)).ConfigureAwait(false);
 
-        TimeslipRoot? result = await response.Content.ReadFromJsonAsync<TimeslipRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        TimeslipRoot? result = await response.Content.ReadOptionalJsonAsync<TimeslipRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Timeslip ?? throw new InvalidOperationException("Failed to deserialize timeslip response.");
     }

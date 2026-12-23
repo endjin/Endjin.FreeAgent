@@ -215,7 +215,12 @@ public class Categories
             requestRoot,
             cancellationToken)).ConfigureAwait(false);
 
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CategoryRoot? root = await response.Content.ReadOptionalJsonAsync<CategoryRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByNominalCodeAsync(nominalCode, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Category ?? throw new HttpRequestException($"Failed to update category with nominal code {nominalCode}.");
     }
@@ -246,7 +251,7 @@ public class Categories
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.DeleteAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, endpoint), cancellationToken)).ConfigureAwait(false);
 
-        CategoryRoot? root = await response.Content.ReadFromJsonAsync<CategoryRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CategoryRoot? root = await response.Content.ReadOptionalJsonAsync<CategoryRoot>(cancellationToken).ConfigureAwait(false);
 
         return root?.Category ?? throw new HttpRequestException($"Failed to delete category with nominal code {nominalCode}.");
     }
