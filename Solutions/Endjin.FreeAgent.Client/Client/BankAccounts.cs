@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -159,12 +160,54 @@ public class BankAccounts
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/bank_accounts/{id} to update the bank account.
+    /// To change some values of a fetched bank account, or to clear a value, use
+    /// <see cref="UpdateAsync(string, BankAccount, BankAccount, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<BankAccount> UpdateAsync(string id, BankAccount bankAccount, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         BankAccountRoot root = new() { BankAccount = bankAccount };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
+
+        BankAccountRoot? result = await response.Content.ReadOptionalJsonAsync<BankAccountRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result?.BankAccount ?? throw new InvalidOperationException("Failed to deserialize bank account response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a bank account.
+    /// </summary>
+    /// <param name="id">The unique identifier of the bank account.</param>
+    /// <param name="original">The bank account as FreeAgent returned it.</param>
+    /// <param name="updated">The same bank account with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated bank account. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<BankAccount> UpdateAsync(string id, BankAccount original, BankAccount updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("bank_account", original, updated) is not JsonObject root)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);

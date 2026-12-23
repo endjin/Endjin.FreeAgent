@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -202,6 +203,8 @@ public class SalesTaxPeriods
     /// Locked periods (those with associated transactions) may have restrictions on what can be updated.
     /// The effective date cannot be changed to overlap with other existing periods.
     /// </para>
+    /// To change some values of a fetched sales tax period, or to clear a value, use
+    /// <see cref="UpdateAsync(string, SalesTaxPeriod, SalesTaxPeriod, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<SalesTaxPeriod> UpdateAsync(string id, SalesTaxPeriod period, CancellationToken cancellationToken = default)
     {
@@ -219,6 +222,51 @@ public class SalesTaxPeriods
         {
             SalesTaxPeriod = period,
         };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"),
+            payload,
+            cancellationToken)).ConfigureAwait(false);
+
+        SalesTaxPeriodRoot? root = await response.Content.ReadOptionalJsonAsync<SalesTaxPeriodRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return root?.SalesTaxPeriod ?? throw new InvalidOperationException("Response did not contain a sales tax period.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a sales tax period.
+    /// </summary>
+    /// <param name="id">The unique identifier of the sales tax period.</param>
+    /// <param name="original">The sales tax period as FreeAgent returned it.</param>
+    /// <param name="updated">The same sales tax period with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated sales tax period. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<SalesTaxPeriod> UpdateAsync(string id, SalesTaxPeriod original, SalesTaxPeriod updated, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            throw new ArgumentException("Sales tax period ID cannot be null or whitespace.", nameof(id));
+        }
+
+        if (ResourceChanges.Create("sales_tax_period", original, updated) is not JsonObject payload)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(
             new Uri(this.client.ApiBaseUrl, $"/v2/sales_tax_periods/{Uri.EscapeDataString(id)}"),

@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -304,6 +305,8 @@ public class Expenses
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/expenses/{id} to update the expense.
+    /// To change some values of a fetched expense, or to clear a value, use
+    /// <see cref="UpdateAsync(string, Expense, Expense, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<Expense> UpdateAsync(string id, Expense expense, CancellationToken cancellationToken = default)
     {
@@ -311,6 +314,45 @@ public class Expenses
         ArgumentNullException.ThrowIfNull(expense);
 
         ExpenseRoot data = new() { Expense = expense };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
+
+        ExpenseRoot? root = await response.Content.ReadOptionalJsonAsync<ExpenseRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return root?.Expense ?? throw new InvalidOperationException("Failed to update expense");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a expense.
+    /// </summary>
+    /// <param name="id">The unique identifier of the expense.</param>
+    /// <param name="original">The expense as FreeAgent returned it.</param>
+    /// <param name="updated">The same expense with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated expense. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<Expense> UpdateAsync(string id, Expense original, Expense updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("expense", original, updated) is not JsonObject data)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 

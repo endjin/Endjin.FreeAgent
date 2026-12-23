@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Client;
@@ -162,6 +163,8 @@ public class Webhooks
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/webhooks/{id} to update the webhook.
+    /// To change some values of a fetched webhook, or to clear a value, use
+    /// <see cref="UpdateAsync(string, Webhook, Webhook, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<Webhook> UpdateAsync(string id, Webhook webhook, CancellationToken cancellationToken = default)
     {
@@ -169,6 +172,45 @@ public class Webhooks
         ArgumentNullException.ThrowIfNull(webhook);
 
         WebhookRoot data = new() { Webhook = webhook };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
+
+        WebhookRoot? root = await response.Content.ReadOptionalJsonAsync<WebhookRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return root?.Webhook ?? throw new InvalidOperationException("Failed to update webhook");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a webhook.
+    /// </summary>
+    /// <param name="id">The unique identifier of the webhook.</param>
+    /// <param name="original">The webhook as FreeAgent returned it.</param>
+    /// <param name="updated">The same webhook with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated webhook. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<Webhook> UpdateAsync(string id, Webhook original, Webhook updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("webhook", original, updated) is not JsonObject data)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
