@@ -2,6 +2,8 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using Endjin.FreeAgent.Converters;
+
 namespace Endjin.FreeAgent.Domain;
 
 /// <summary>
@@ -127,6 +129,7 @@ public record Category
     /// </value>
     [JsonPropertyName("allowable_for_tax")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(BooleanOrStringJsonConverter))]
     public bool? AllowableForTax { get; init; }
 
     /// <summary>

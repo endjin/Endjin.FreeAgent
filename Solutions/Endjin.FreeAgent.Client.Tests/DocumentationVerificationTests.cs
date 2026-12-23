@@ -1,29 +1,23 @@
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Endjin.FreeAgent.Domain.Tests;
+using Endjin.FreeAgent.Domain;
+
+namespace Endjin.FreeAgent.Client.Tests;
 
 [TestClass]
-public class DocumentationVerificationTests
+public partial class DocumentationVerificationTests
 {
     private static readonly string DocsPath = Path.Combine(AppContext.BaseDirectory, "docs");
-    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    private static readonly JsonSerializerOptions Options = new(SharedJsonOptions.Instance)
     {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = false,
+        // Some examples in the FreeAgent docs have a comma after the last value.
         AllowTrailingCommas = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
-        NumberHandling = JsonNumberHandling.AllowReadingFromString,
-        Converters =
-        {
-            new Converters.CompanyTypeJsonConverter(),
-            new Converters.SalesTaxRegistrationStatusJsonConverter(),
-            new Converters.EcStatusJsonConverter(),
-            new Converters.RecurringPatternJsonConverter(),
-            new Converters.RoleJsonConverter()
-        }
     };
 
     [TestMethod]
@@ -148,7 +142,10 @@ public class DocumentationVerificationTests
         VerifyEndpoint<CategoriesRoot>(markdown, "GET https://api.freeagent.com/v2/categories");
         VerifyEndpoint<CategoriesRoot>(markdown, "GET https://api.freeagent.com/v2/categories?sub_accounts=true");
         VerifyEndpoint<CategoryRoot>(markdown, "GET https://api.freeagent.com/v2/categories/:nominal_code");
-        VerifyEndpoint<CategoryRoot>(markdown, "POST https://api.freeagent.com/v2/categories");
+        
+        // The request and the response of this endpoint have different roots.
+        VerifyEndpoint<CategoryCreateRequestRoot>(markdown, "POST https://api.freeagent.com/v2/categories", x => x.Contains("\"category\":", StringComparison.Ordinal) ? x : null);
+        VerifyEndpoint<CategoryRoot>(markdown, "POST https://api.freeagent.com/v2/categories", x => x.Contains("\"category\":", StringComparison.Ordinal) ? null : x);
     }
 
     [TestMethod]
@@ -165,7 +162,9 @@ public class DocumentationVerificationTests
     {
         string markdown = File.ReadAllText(Path.Combine(DocsPath, "credit_note_reconciliations.md"));
         VerifyEndpoint<CreditNoteReconciliationsRoot>(markdown, "GET https://api.freeagent.com/v2/credit_note_reconciliations");
-        VerifyEndpoint<CreditNoteReconciliationRoot>(markdown, "GET https://api.freeagent.com/v2/credit_note_reconciliations/:id");
+        
+        // The JSON example names the root in the plural. The XML example next to it has the singular.
+        VerifyEndpoint<CreditNoteReconciliationRoot>(markdown, "GET https://api.freeagent.com/v2/credit_note_reconciliations/:id", x => x.Replace("\"credit_note_reconciliations\"", "\"credit_note_reconciliation\"", StringComparison.Ordinal));
         VerifyEndpoint<CreditNoteReconciliationRoot>(markdown, "POST https://api.freeagent.com/v2/credit_note_reconciliations");
     }
 
@@ -239,7 +238,7 @@ public class DocumentationVerificationTests
     public void VerifyNotesDocs()
     {
         string markdown = File.ReadAllText(Path.Combine(DocsPath, "notes.md"));
-        VerifyEndpoint<NotesRoot>(markdown, "GET https://api.freeagent.com/v2/notes");
+        VerifyEndpoint<NotesRoot>(markdown, "GET  https://api.freeagent.com/v2/notes");
         VerifyEndpoint<NoteRoot>(markdown, "GET https://api.freeagent.com/v2/notes/1");
         VerifyEndpoint<NoteRoot>(markdown, "POST https://api.freeagent.com/v2/notes");
     }
@@ -367,8 +366,8 @@ public class DocumentationVerificationTests
     public void VerifyTrialBalanceDocs()
     {
         string markdown = File.ReadAllText(Path.Combine(DocsPath, "trial_balance.md"));
-        VerifyEndpoint<TrialBalanceSummaryRoot>(markdown, "GET https://api.freeagent.com/v2/accounting/trial_balance/summary");
-        VerifyEndpoint<TrialBalanceSummaryRoot>(markdown, "GET https://api.freeagent.com/v2/accounting/trial_balance/summary/opening_balances");
+        VerifyEndpoint<TrialBalanceSummaryRoot>(markdown, "GET https://api.freeagent.com/v2/accounting/trial_balance/summary", x => x.Replace("display_nominal_code:", "display_nominal_code", StringComparison.Ordinal));
+        VerifyEndpoint<TrialBalanceSummaryRoot>(markdown, "GET https://api.freeagent.com/v2/accounting/trial_balance/summary/opening_balances", x => x.Replace("display_nominal_code:", "display_nominal_code", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -390,61 +389,90 @@ public class DocumentationVerificationTests
         VerifyEndpoint<VatReturnRoot>(markdown, "PUT https://api.freeagent.com/v2/vat_returns/:period_ends_on/mark_as_filed");
     }
 
-    private void VerifyEndpoint<T>(string markdown, string endpoint) where T : class
+    /// <summary>
+    /// Reads every JSON example in the section of an endpoint, and writes it again. An attribute that the model lacks,
+    /// has under another name or cannot represent makes the test fail.
+    /// </summary>
+    private static void VerifyEndpoint<T>(string markdown, string endpoint, Func<string, string?>? correct = null) where T : class
     {
-        int endpointIndex = markdown.IndexOf(endpoint);
-        if (endpointIndex == -1)
+        markdown = markdown.ReplaceLineEndings("\n");
+        int start = markdown.IndexOf(endpoint + "\n", StringComparison.Ordinal);
+        start = start < 0 ? markdown.IndexOf(endpoint + "?", StringComparison.Ordinal) : start;
+        start.ShouldBeGreaterThan(-1, $"Could not find endpoint {endpoint}");
+        int end = SectionEnd().Match(markdown, start) is { Success: true } next ? next.Index : markdown.Length;
+        string[] examples = [.. markdown[start..end].Split("```json\n").Skip(1).Select(x => x[..x.IndexOf("```", StringComparison.Ordinal)].Trim()).Where(x => x.StartsWith('{')).Select(x => correct is null ? x : correct(x)).OfType<string>()];
+        examples.ShouldNotBeEmpty($"Could not find JSON for {endpoint}");
+        JsonSerializerOptions strict = new(Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+        List<string> problems = [];
+
+        foreach (string example in examples)
         {
-            throw new Exception($"Could not find endpoint {endpoint}");
-        }
-
-        string jsonStartMarker = "```json";
-        int currentIndex = endpointIndex;
-        string? lastJson = null;
-        Exception? lastException = null;
-
-        while (true)
-        {
-            int jsonStartIndex = markdown.IndexOf(jsonStartMarker, currentIndex);
-            if (jsonStartIndex == -1)
-            {
-                if (lastException != null)
-                {
-                    throw new Exception($"Failed to deserialize any JSON for {endpoint} into {typeof(T).Name}. Last JSON: {lastJson}", lastException);
-                }
-                throw new Exception($"Could not find JSON for {endpoint}");
-            }
-
-            int jsonEndIndex = markdown.IndexOf("```", jsonStartIndex + jsonStartMarker.Length);
-            if (jsonEndIndex == -1)
-            {
-                throw new Exception($"Could not find end of JSON block for {endpoint}");
-            }
-
-            string json = markdown.Substring(jsonStartIndex + jsonStartMarker.Length, jsonEndIndex - (jsonStartIndex + jsonStartMarker.Length)).Trim();
-            
-            // Skip blocks that don't look like JSON objects or arrays
-            if (!json.StartsWith("{") && !json.StartsWith("["))
-            {
-                currentIndex = jsonEndIndex;
-                continue;
-            }
-
-            lastJson = json;
-
             try
             {
-                T? result = JsonSerializer.Deserialize<T>(json, Options);
-                result.ShouldNotBeNull();
-                return; // Success!
+                T value = JsonSerializer.Deserialize<T>(example, strict).ShouldNotBeNull();
+                using JsonDocument before = JsonDocument.Parse(example, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                using JsonDocument after = JsonDocument.Parse(JsonSerializer.Serialize(value, strict));
+                Compare(before.RootElement, after.RootElement, "$", problems);
             }
             catch (JsonException ex)
             {
-                lastException = ex;
-                // Failed to deserialize, try the next block
-                currentIndex = jsonEndIndex;
+                problems.Add(ex.Message);
             }
         }
+
+        problems.ShouldBeEmpty($"{endpoint} as {typeof(T).Name}");
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("\n(?:## |### (?:Batch|Update|Delete|Start|Stop) )")]
+    private static partial System.Text.RegularExpressions.Regex SectionEnd();
+
+    internal static void Compare(JsonElement before, JsonElement after, string path, List<string> problems)
+    {
+        if (before.ValueKind == JsonValueKind.Object && after.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in before.EnumerateObject())
+            {
+                if (after.TryGetProperty(property.Name, out JsonElement value))
+                {
+                    Compare(property.Value, value, $"{path}.{property.Name}", problems);
+                }
+                else if (property.Value.ValueKind != JsonValueKind.Null && property.Value.GetRawText() != "[]")
+                {
+                    problems.Add($"{path}.{property.Name} was {property.Value.GetRawText()} and is lost");
+                }
+            }
+        }
+        else if (before.ValueKind == JsonValueKind.Array && after.ValueKind == JsonValueKind.Array)
+        {
+            JsonElement[] x = [.. before.EnumerateArray()];
+            JsonElement[] y = [.. after.EnumerateArray()];
+            if (x.Length != y.Length)
+            {
+                problems.Add($"{path} had {x.Length} items and has {y.Length}");
+                return;
+            }
+
+            for (int i = 0; i < x.Length; i++)
+            {
+                Compare(x[i], y[i], $"{path}[{i}]", problems);
+            }
+        }
+        else if (!string.Equals(Normalise(before), Normalise(after), StringComparison.Ordinal))
+        {
+            problems.Add($"{path} was {before.GetRawText()} and is {after.GetRawText()}");
+        }
+    }
+
+    /// <summary>
+    /// Gets a scalar in one form, because FreeAgent sends numbers as text and dates in more than one format.
+    /// </summary>
+    private static string Normalise(JsonElement value)
+    {
+        string text = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        return decimal.TryParse(text, NumberStyles.Number, invariant, out decimal number) ? number.ToString("0.############", invariant)
+            : text.Length > 9 && DateTimeOffset.TryParse(text, invariant, DateTimeStyles.AssumeUniversal, out DateTimeOffset date) ? date.UtcDateTime.ToString("O", invariant)
+            : text;
     }
 
     [TestMethod]

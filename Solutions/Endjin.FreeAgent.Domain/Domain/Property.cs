@@ -40,6 +40,16 @@ public record Property
     public Uri? Url { get; init; }
 
     /// <summary>
+    /// Gets the name of the property.
+    /// </summary>
+    /// <value>
+    /// The name, such as "Wayne Manor". The FreeAgent docs show it in examples but do not list it as an attribute.
+    /// </value>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
+    /// <summary>
     /// Gets the first line of the property's address.
     /// </summary>
     /// <value>

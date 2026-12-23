@@ -109,7 +109,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "draft");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=draft");
     }
 
     [TestMethod]
@@ -141,7 +141,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "sent");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=sent");
     }
 
     [TestMethod]
@@ -172,7 +172,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "approved");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=approved");
     }
 
     [TestMethod]
@@ -207,7 +207,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce(); // Only one HTTP call due to caching
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "draft");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=draft");
     }
 
     [TestMethod]
@@ -351,7 +351,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "rejected");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=rejected");
     }
 
     [TestMethod]
@@ -383,7 +383,7 @@ public class EstimatesTests
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveQueryParameter("view", "invoiced");
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/estimates?view=invoiced");
     }
 
     [TestMethod]

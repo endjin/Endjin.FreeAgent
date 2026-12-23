@@ -720,6 +720,8 @@ public class ExpensesTests
         result.ShouldNotBeNull();
         result.VehicleType.ShouldBe(vehicleType);
         result.Mileage.ShouldBe(25.0m);
+        string body = await this.messageHandler.LastRequest!.Content!.ReadAsStringAsync();
+        body.ShouldContain($"\"vehicle_type\":\"{expectedJsonValue}\"");
     }
 
     [TestMethod]

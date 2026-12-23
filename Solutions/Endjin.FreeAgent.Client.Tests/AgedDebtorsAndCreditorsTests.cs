@@ -66,6 +66,7 @@ public class AgedDebtorsAndCreditorsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/sales_aged_debtors");
     }
 
     [TestMethod]
@@ -91,6 +92,7 @@ public class AgedDebtorsAndCreditorsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenGetRequest();
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/purchase_aged_creditors");
     }
 
     [TestMethod]

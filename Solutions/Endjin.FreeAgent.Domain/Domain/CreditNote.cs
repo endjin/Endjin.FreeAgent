@@ -304,6 +304,16 @@ public record CreditNote
     public string? ClientContactName { get; init; }
 
     /// <summary>
+    /// Gets the name of the contact shown on the credit note.
+    /// </summary>
+    /// <value>
+    /// The name of the contact. Returned by FreeAgent.
+    /// </value>
+    [JsonPropertyName("contact_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContactName { get; init; }
+
+    /// <summary>
     /// Gets the payment terms description.
     /// </summary>
     /// <value>

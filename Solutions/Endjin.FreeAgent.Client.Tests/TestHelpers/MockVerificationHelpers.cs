@@ -14,12 +14,21 @@ namespace Endjin.FreeAgent.Client.Tests.TestHelpers;
 public static class MockVerificationHelpers
 {
     /// <summary>
-    /// Verifies that the handler was called with the expected URI.
+    /// Verifies that the last request was sent to exactly this path and query string, or to this absolute URI.
     /// </summary>
     public static void ShouldHaveBeenCalledWithUri(this TestHttpMessageHandler handler, string expectedUri)
     {
         handler.LastRequest.ShouldNotBeNull($"Expected HTTP request to {expectedUri} but no request was made");
-        handler.LastRequest!.RequestUri?.ToString().ShouldContain(expectedUri);
+        string actual = handler.LastRequest!.RequestUri!.ToString();
+        Uri uri = new(new Uri("https://api.freeagent.com"), expectedUri);
+
+        // The client asks for full pages on every list read. PagingTests check that, so it need not be in every expectation.
+        if (!expectedUri.Contains("per_page=", StringComparison.Ordinal))
+        {
+            actual = System.Text.RegularExpressions.Regex.Replace(actual, "[?&]per_page=100$", string.Empty);
+        }
+
+        actual.ShouldBe(uri.ToString(), $"Expected a request to '{expectedUri}' but it went to '{actual}'");
     }
 
     /// <summary>

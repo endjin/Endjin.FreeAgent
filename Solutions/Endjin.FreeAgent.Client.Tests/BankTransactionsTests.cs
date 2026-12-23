@@ -602,7 +602,7 @@ public class BankTransactionsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement?bank_account=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fbank_accounts%2F123");
         this.messageHandler.LastRequest?.RequestUri?.Query.ShouldContain("bank_account=");
         this.messageHandler.LastRequest?.Content?.Headers.ContentType?.MediaType.ShouldBe("multipart/form-data");
     }
@@ -681,7 +681,7 @@ public class BankTransactionsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement");
+        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement?bank_account=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fbank_accounts%2F123");
         this.messageHandler.LastRequest?.RequestUri?.Query.ShouldContain("bank_account=");
         this.messageHandler.LastRequest?.Content?.Headers.ContentType?.MediaType.ShouldBe("application/json");
     }
