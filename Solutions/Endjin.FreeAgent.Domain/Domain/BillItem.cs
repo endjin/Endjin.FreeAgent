@@ -231,15 +231,16 @@ public record BillItem
     public decimal? StockAlteringQuantity { get; init; }
 
     /// <summary>
-    /// Gets the URI reference to the capital asset.
+    /// Gets the capital asset that this bill item buys.
     /// </summary>
     /// <value>
-    /// The URI of the capital asset created for this item when the category is a capital asset category.
-    /// This is a read-only field set automatically by the system.
+    /// In a response, the URI of the asset. In a request, set <see cref="CapitalAssetReference.DepreciationProfile"/> to
+    /// create the asset or to change how it depreciates. An asset that was created with a depreciation profile can be
+    /// changed only with a depreciation profile: FreeAgent rejects the older depreciation schedule for it.
     /// </value>
     [JsonPropertyName("capital_asset")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public Uri? CapitalAsset { get; init; }
+    public CapitalAssetReference? CapitalAsset { get; init; }
 
     /// <summary>
     /// Gets the depreciation schedule for capital assets.
