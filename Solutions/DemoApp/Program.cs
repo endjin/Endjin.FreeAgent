@@ -18,7 +18,7 @@ public static class Program
     {
         // Build configuration
         IConfigurationRoot configuration = new ConfigurationBuilder()
-            .SetBasePath(Directory.GetCurrentDirectory())
+            .SetBasePath(AppContext.BaseDirectory)
             .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
             .AddEnvironmentVariables()
             .AddUserSecrets(typeof(Program).Assembly, optional: true)

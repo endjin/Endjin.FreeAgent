@@ -223,11 +223,11 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 table.AddColumn("Property");
                 table.AddColumn("Value");
 
-                table.AddRow("Name", company.Name ?? "N/A");
-                table.AddRow("Subdomain", company.Subdomain ?? "N/A");
-                table.AddRow("Type", company.Type?.ToString() ?? "N/A");
-                table.AddRow("Currency", company.Currency ?? "N/A");
-                table.AddRow("Mileage Units", company.MileageUnits ?? "N/A");
+                table.AddRow("Name", Text(company.Name, "N/A"));
+                table.AddRow("Subdomain", Text(company.Subdomain, "N/A"));
+                table.AddRow("Type", Text(company.Type?.ToString(), "N/A"));
+                table.AddRow("Currency", Text(company.Currency, "N/A"));
+                table.AddRow("Mileage Units", Text(company.MileageUnits, "N/A"));
 
                 AnsiConsole.Write(new Panel(table)
                     .Header("Company Information")
@@ -252,11 +252,11 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 foreach (Contact contact in contacts.Take(10))
                 {
                     table.AddRow(
-                        contact.OrganisationName ?? "-",
-                        contact.FirstName ?? "-",
-                        contact.LastName ?? "-",
-                        contact.Email ?? "-",
-                        contact.Status ?? "-"
+                        Text(contact.OrganisationName),
+                        Text(contact.FirstName),
+                        Text(contact.LastName),
+                        Text(contact.Email),
+                        Text(contact.Status)
                     );
                 }
 
@@ -282,10 +282,10 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 foreach (Project project in projects.Take(10))
                 {
                     table.AddRow(
-                        project.Name ?? "-",
-                        project.ContactEntry?.OrganisationName ?? project.ContactEntry?.FirstName ?? "-",
-                        project.Status ?? "-",
-                        $"{project.Currency} {project.Budget:N0}"
+                        Text(project.Name),
+                        Text(project.ContactEntry?.OrganisationName ?? project.ContactEntry?.FirstName),
+                        Text(project.Status),
+                        Text($"{project.Currency} {project.Budget:N0}")
                     );
                 }
 
@@ -313,9 +313,9 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     string contactId = bill.Contact?.ToString().Split('/').Last() ?? "-";
 
                     table.AddRow(
-                        bill.Reference ?? "-",
-                        $"Contact #{contactId}",
-                        bill.DueOn?.ToString("yyyy-MM-dd") ?? "-",
+                        Text(bill.Reference),
+                        Text($"Contact #{contactId}"),
+                        Text(bill.DueOn?.ToString("yyyy-MM-dd")),
                         $"{bill.TotalValue:N2}"
                     );
                 }
@@ -345,7 +345,7 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 {
                     foreach (ProfitAndLossDeduction deduction in pnl.Less)
                     {
-                        table.AddRow(deduction.Title ?? "Deduction", $"[red]{deduction.Total:N2}[/]");
+                        table.AddRow(Text(deduction.Title, "Deduction"), $"[red]{deduction.Total:N2}[/]");
                     }
                 }
 
@@ -372,9 +372,9 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 foreach (User user in users)
                 {
                     table.AddRow(
-                        $"{user.FirstName} {user.LastName}",
-                        user.Email ?? "-",
-                        user.Role?.ToString() ?? "-"
+                        Text($"{user.FirstName} {user.LastName}"),
+                        Text(user.Email),
+                        Text(user.Role?.ToString())
                     );
                 }
 
@@ -415,7 +415,7 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     foreach (EcMossSalesTaxRate rate in rates)
                     {
                         table.AddRow(
-                            rate.Band ?? "-",
+                            Text(rate.Band),
                             $"{rate.Percentage}%"
                         );
                     }
@@ -426,7 +426,7 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                 }
                 catch (HttpRequestException ex)
                 {
-                    AnsiConsole.MarkupLine($"[red]Error fetching tax rates: {ex.Message}[/]");
+                    AnsiConsole.MarkupLine($"[red]Error fetching tax rates: {Text(ex.Message)}[/]");
                 }
             });
     }
@@ -458,11 +458,11 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     };
 
                     table.AddRow(
-                        invoice.Reference ?? "-",
-                        invoice.DatedOn?.ToString("yyyy-MM-dd") ?? "-",
-                        invoice.DueOn?.ToString("yyyy-MM-dd") ?? "-",
-                        $"[{statusColor}]{invoice.Status}[/]",
-                        $"{invoice.Currency} {invoice.TotalValue:N2}"
+                        Text(invoice.Reference),
+                        Text(invoice.DatedOn?.ToString("yyyy-MM-dd")),
+                        Text(invoice.DueOn?.ToString("yyyy-MM-dd")),
+                        $"[{statusColor}]{Text(invoice.Status)}[/]",
+                        Text($"{invoice.Currency} {invoice.TotalValue:N2}")
                     );
                 }
 
@@ -496,10 +496,10 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     }
 
                     table.AddRow(
-                        expense.DatedOn?.ToString("yyyy-MM-dd") ?? "-",
-                        category,
-                        expense.Description ?? "-",
-                        $"{expense.Currency} {expense.GrossValue:N2}"
+                        Text(expense.DatedOn?.ToString("yyyy-MM-dd")),
+                        Text(category),
+                        Text(expense.Description),
+                        Text($"{expense.Currency} {expense.GrossValue:N2}")
                     );
                 }
 
@@ -523,7 +523,7 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     return;
                 }
 
-                ctx.Status($"Fetching transactions for {primaryAccount.Name}...");
+                ctx.Status($"Fetching transactions for {Text(primaryAccount.Name)}...");
 
                 DateOnly fromDate = DateOnly.FromDateTime(DateTime.Today.AddMonths(-1));
                 IEnumerable<BankTransaction> transactions = await client.BankTransactions.GetAllAsync(primaryAccount.Url, fromDate: fromDate);
@@ -541,16 +541,21 @@ public class RunDemoCommand : AsyncCommand<RunDemoSettings>
                     string status = isExplained ? "[green]Explained[/]" : "[yellow]Unexplained[/]";
 
                     table.AddRow(
-                        txn.DatedOn?.ToString("yyyy-MM-dd") ?? "-",
-                        txn.Description ?? "-",
+                        Text(txn.DatedOn?.ToString("yyyy-MM-dd")),
+                        Text(txn.Description),
                         $"[{amountColor}]{txn.Amount:N2}[/]",
                         status
                     );
                 }
 
                 AnsiConsole.Write(new Panel(table)
-                    .Header($"Recent Transactions for {primaryAccount.Name}")
+                    .Header($"Recent Transactions for {Text(primaryAccount.Name)}")
                     .Border(BoxBorder.Rounded));
             });
     }
+
+    /// <summary>
+    /// Escapes text from the API, because Spectre.Console reads square brackets as markup.
+    /// </summary>
+    private static string Text(string? value, string fallback = "-") => Markup.Escape(value ?? fallback);
 }
