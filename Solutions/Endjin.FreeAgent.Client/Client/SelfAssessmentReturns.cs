@@ -99,7 +99,7 @@ public class SelfAssessmentReturns
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="userId"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the return is not found or cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/users/{userId}/self_assessment_returns/{periodEndsOn} and caches the result for 5 minutes.
     /// </remarks>

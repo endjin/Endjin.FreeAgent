@@ -10,9 +10,10 @@ namespace Endjin.FreeAgent.Client;
 /// Defines a contract for providing authentication tokens for API requests.
 /// </summary>
 /// <remarks>
-/// An implementation must not call the <see cref="FreeAgentClient"/> that it provides tokens for. The client
-/// awaits <see cref="GetAccessTokenAsync"/> while it holds its initialization or token-refresh lock, so such a
-/// call could never complete. The client detects the call and throws <see cref="InvalidOperationException"/>.
+/// An implementation should avoid calling the <see cref="FreeAgentClient"/> that it provides tokens for. The client awaits
+/// <see cref="GetAccessTokenAsync"/> while it holds its initialization or token-refresh lock. A call that needs that lock,
+/// or whose own token request calls the client again, throws <see cref="InvalidOperationException"/>, because it could
+/// never complete. Any other call works.
 /// </remarks>
 public interface IAuthenticationProvider
 {
@@ -27,8 +28,8 @@ public interface IAuthenticationProvider
     /// Implementations should handle token caching and refreshing automatically.
     /// </para>
     /// <para>
-    /// Do not call the <see cref="FreeAgentClient"/> that asked for the token, directly or through one of its
-    /// resources: that call throws <see cref="InvalidOperationException"/>.
+    /// Avoid calling the <see cref="FreeAgentClient"/> that asked for the token, directly or through one of its
+    /// resources. See the remarks of <see cref="IAuthenticationProvider"/> for the calls that throw.
     /// </para>
     /// </remarks>
     Task<string> GetAccessTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default);

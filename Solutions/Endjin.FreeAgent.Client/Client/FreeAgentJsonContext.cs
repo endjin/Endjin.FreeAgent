@@ -33,7 +33,8 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// This context is used by <see cref="SharedJsonOptions.SourceGenOptions"/> to provide
-/// source-generated serialization throughout the library. The serialization options are configured
+/// source-generated serialization for requests and for most responses. The library reads lists with
+/// <see cref="SharedJsonOptions.Instance"/>, which uses reflection, so it does not support Native AOT as a whole. The serialization options are configured
 /// to match the FreeAgent API requirements (camelCase naming, ignore null values, etc.).
 /// </para>
 /// </remarks>

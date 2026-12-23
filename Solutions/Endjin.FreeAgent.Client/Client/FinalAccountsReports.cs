@@ -91,7 +91,7 @@ public class FinalAccountsReports
     /// <see cref="FinalAccountsReport"/> object with all report details.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the report is not found or cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/final_accounts_reports/{period_ends_on} where period_ends_on is formatted as yyyy-MM-dd.
     /// The result is cached for 5 minutes.

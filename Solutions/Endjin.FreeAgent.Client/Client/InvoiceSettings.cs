@@ -17,13 +17,13 @@ namespace Endjin.FreeAgent.Client;
 /// that appears on all invoices. These settings help standardize invoice presentation across your organization.
 /// </para>
 /// <para>
-/// All methods support optional response caching with a configurable cache duration.
+/// A read is cached for 5 minutes.
 /// </para>
 /// <para>
 /// API Endpoint: /v2/invoices
 /// </para>
 /// <para>
-/// Minimum Access Level: Invoices
+/// Minimum Access Level: Estimates and Invoices
 /// </para>
 /// </remarks>
 /// <seealso cref="InvoiceDefaultAdditionalText"/>

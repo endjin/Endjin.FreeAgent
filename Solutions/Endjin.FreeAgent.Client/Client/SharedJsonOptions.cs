@@ -87,8 +87,8 @@ public static class SharedJsonOptions
     /// </list>
     /// </para>
     /// <para>
-    /// This is the recommended options instance for all production scenarios and is used throughout
-    /// the library by default via <see cref="HttpResponseMessageExtensions"/>.
+    /// The library uses this instance for requests and for most responses. It reads lists, which can have more than one page,
+    /// with <see cref="Instance"/>, which uses reflection. The library as a whole therefore does not support Native AOT.
     /// </para>
     /// </remarks>
     /// <seealso cref="FreeAgentJsonContext"/>

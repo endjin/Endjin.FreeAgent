@@ -359,7 +359,7 @@ public record RecurringInvoice
     /// Gets the Construction Industry Scheme (CIS) deduction rate band for invoices generated from this profile.
     /// </summary>
     /// <value>
-    /// The CIS deduction band (e.g., "standard", "higher", "gross") for UK construction industry invoices.
+    /// The CIS deduction band ("cis_standard", "cis_higher" or "cis_gross") for UK construction industry invoices.
     /// </value>
     [JsonPropertyName("cis_rate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

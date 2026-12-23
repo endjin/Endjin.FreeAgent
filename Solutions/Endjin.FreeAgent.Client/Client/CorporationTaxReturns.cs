@@ -90,7 +90,7 @@ public class CorporationTaxReturns
     /// <see cref="CorporationTaxReturn"/> object with all return details.
     /// </returns>
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the return is not found or cannot be deserialized.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/corporation_tax_returns/{period_ends_on} where period_ends_on is formatted as yyyy-MM-dd.
     /// The result is cached for 5 minutes.

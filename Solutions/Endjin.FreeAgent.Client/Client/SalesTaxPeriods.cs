@@ -205,7 +205,7 @@ public class SalesTaxPeriods
     /// Requires Full Access permission level.
     /// </para>
     /// <para>
-    /// Locked periods (those with associated transactions) may have restrictions on what can be updated.
+    /// A locked period cannot be changed: see <see cref="SalesTaxPeriod.IsLocked"/>.
     /// The effective date cannot be changed to overlap with other existing periods.
     /// </para>
     /// To change some values of a fetched sales tax period, or to clear a value, use

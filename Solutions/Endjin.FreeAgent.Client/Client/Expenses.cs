@@ -261,7 +261,7 @@ public class Expenses
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when no expense with the specified ID is found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls GET /v2/expenses/{id} and caches the result for 5 minutes.
     /// </remarks>
