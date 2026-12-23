@@ -1102,4 +1102,84 @@ public class OAuth2ServiceTests
             throw new InvalidOperationException("Unreachable: the delay ends only by cancellation");
         }
     }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RotatedRefreshToken_CallerCancelsDuringTheCallback_IsStillStored(bool interactive)
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        TaskCompletionSource callbackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseCallback = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<string> stored = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<bool, CancellationToken, Task<string>> getToken = this.CreateTokenSource(interactive, async (newRefreshToken, cancellationToken) =>
+        {
+            callbackStarted.SetResult();
+            await releaseCallback.Task.WaitAsync(cancellationToken);
+            stored.SetResult(newRefreshToken);
+        });
+        using CancellationTokenSource caller = new();
+
+        // Act: the caller stops waiting at once, although the callback has not finished.
+        Task<string> request = getToken(true, caller.Token);
+        await callbackStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => request.WaitAsync(TimeSpan.FromSeconds(10)));
+        releaseCallback.SetResult();
+
+        // Assert
+        (await stored.Task.WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("refresh-2");
+        (await getToken(false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10))).ShouldBe("access-1");
+        this.handler.ShouldHaveBeenCalledTimes(1);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RotatedRefreshToken_CallbackFails_IsReportedAgainAfterTheNextRefresh(bool interactive)
+    {
+        // Arrange: the second refresh does not rotate the token.
+        this.handler.SetupResponseSequence(
+            TokenEndpointPath,
+            CreateTokenResponse("access-1", "refresh-2"),
+            CreateTokenResponse("access-2", "refresh-2"),
+            CreateTokenResponse("access-3", "refresh-2"));
+        List<string> reported = [];
+        Func<bool, CancellationToken, Task<string>> getToken = this.CreateTokenSource(interactive, (newRefreshToken, _) =>
+        {
+            reported.Add(newRefreshToken);
+            return reported.Count == 1 ? throw new IOException("The store is not available.") : Task.CompletedTask;
+        });
+
+        // Act
+        await Should.ThrowAsync<IOException>(() => getToken(true, CancellationToken.None));
+        await getToken(true, CancellationToken.None);
+        await getToken(true, CancellationToken.None);
+
+        // Assert: reported again once, and not after it has been handled.
+        reported.ShouldBe(["refresh-2", "refresh-2"]);
+    }
+
+    [TestMethod]
+    public async Task RefreshTokenCallback_ExceedsTheTimeLimit_ThrowsTimeoutNotCancellation()
+    {
+        // Act and assert
+        await Should.ThrowAsync<TimeoutException>(() => RefreshTokenCallback.InvokeAsync(
+            (_, cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken), "refresh-2", TimeSpan.FromMilliseconds(20)));
+    }
+
+    private Func<bool, CancellationToken, Task<string>> CreateTokenSource(bool interactive, Func<string, CancellationToken, Task> callback)
+    {
+        if (!interactive)
+        {
+            return new OAuth2AuthenticationProvider(this.CreateService("refresh-1", callback)).GetAccessTokenAsync;
+        }
+
+        InteractiveAuthenticationProvider? provider = null;
+        OAuth2Service service = this.CreateService("refresh-1", (token, cancellationToken) => provider!.HandleRefreshTokenRotatedAsync(token, cancellationToken));
+        InteractiveLoginHelper loginHelper = new(new OAuth2OptionsBuilder().Build(), new HttpClient(), Substitute.For<ILogger<InteractiveLoginHelper>>());
+        provider = new(loginHelper, service, Substitute.For<ILogger<InteractiveAuthenticationProvider>>(), "refresh-1") { OnRefreshTokenChanged = callback };
+        return provider.GetAccessTokenAsync;
+    }
 }

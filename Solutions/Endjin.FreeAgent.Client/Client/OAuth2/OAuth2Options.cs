@@ -134,7 +134,13 @@ public record OAuth2Options
     /// returns. Keep the callback quick, and apply your own timeout to any work it does.
     /// </para>
     /// <para>
-    /// Exceptions thrown by the callback propagate to the caller of the refresh.
+    /// The cancellation token that the callback receives is cancelled after one minute. It is not the token of the
+    /// caller that needed the refresh: if that caller cancels, the callback still runs to completion, so that the new
+    /// refresh token is not lost.
+    /// </para>
+    /// <para>
+    /// Exceptions thrown by the callback propagate to the caller of the refresh. The callback is then invoked again
+    /// after the next refresh, with the newest refresh token.
     /// </para>
     /// </remarks>
     public Func<string, CancellationToken, Task>? OnRefreshTokenRotated { get; init; }
