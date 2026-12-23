@@ -559,4 +559,22 @@ public class RecurringInvoicesTests
         exception.ParamName.ShouldBe("contactUri");
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+
+    [TestMethod]
+    [DataRow(null, "/v2/recurring_invoices?per_page=100")]
+    [DataRow("draft", "/v2/recurring_invoices?view=draft&per_page=100")]
+    public async Task GetAllAsync_SendsAViewOnlyIfThereIsOne(string? view, string expected)
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"recurring_invoices":[]}""", Encoding.UTF8, "application/json"),
+        };
+
+        // Act
+        await this.recurringInvoices.GetAllAsync(view);
+
+        // Assert
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe(expected);
+    }
 }
