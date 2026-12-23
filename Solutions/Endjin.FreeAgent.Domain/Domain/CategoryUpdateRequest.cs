@@ -22,6 +22,17 @@ namespace Endjin.FreeAgent.Domain;
 public record CategoryUpdateRequest
 {
     /// <summary>
+    /// Gets the new nominal code of the category.
+    /// </summary>
+    /// <value>
+    /// The new code, with three digits and in the range of the category group, or <see langword="null"/> to keep the
+    /// current code.
+    /// </value>
+    [JsonPropertyName("nominal_code")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NominalCode { get; init; }
+
+    /// <summary>
     /// Gets the descriptive name of the category.
     /// </summary>
     /// <value>
@@ -39,6 +50,12 @@ public record CategoryUpdateRequest
     /// The reporting category for this item on tax returns and statutory accounts.
     /// Valid values vary by jurisdiction and category type.
     /// </value>
+    /// <remarks>
+    /// Requests need the key of the name, such as <c>computer_software_costs</c>. Responses contain its display name, such
+    /// as "Computer software costs", so do not copy <see cref="Category.TaxReportingName"/> of a fetched category to a
+    /// request. See <see href="https://dev.freeagent.com/docs/categories">the FreeAgent API documentation</see> for the
+    /// keys for each company type.
+    /// </remarks>
     [JsonPropertyName("tax_reporting_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TaxReportingName { get; init; }

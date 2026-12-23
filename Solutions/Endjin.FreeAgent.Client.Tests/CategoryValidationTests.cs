@@ -49,6 +49,10 @@ public class CategoryValidationTests
     [DataRow("abc", CategoryGroupType.Income, false)]
     [DataRow("", CategoryGroupType.Income, false)]
     [DataRow("1.5", CategoryGroupType.Income, false)]
+    [DataRow("47", CategoryGroupType.Income, false)]
+    [DataRow("+47", CategoryGroupType.Income, false)]
+    [DataRow(" 47", CategoryGroupType.Income, false)]
+    [DataRow("0047", CategoryGroupType.Income, false)]
     public void IsValidNominalCodeForGroup_ReturnsFalseForInvalidFormats(string nominalCode, CategoryGroupType categoryGroup, bool expectedResult)
     {
         // Act
@@ -181,7 +185,7 @@ public class CategoryValidationTests
             NominalCode = "250",
             Description = "Office Supplies",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = true,
             AutoSalesTaxRate = AutoSalesTaxRateType.StandardRate
         };
@@ -202,7 +206,7 @@ public class CategoryValidationTests
             NominalCode = "500", // Invalid for AdminExpenses (should be 200-399)
             Description = "Office Supplies",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = true
         };
 
@@ -244,7 +248,7 @@ public class CategoryValidationTests
             NominalCode = "250",
             Description = "Office Supplies",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = null // Required for AdminExpenses
         };
 
@@ -265,7 +269,7 @@ public class CategoryValidationTests
             NominalCode = "250",
             Description = "Office Supplies",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = true,
             AutoSalesTaxRate = AutoSalesTaxRateType.Exempt // Invalid for non-income
         };

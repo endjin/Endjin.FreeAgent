@@ -282,7 +282,7 @@ public class CategoriesTests
             NominalCode = "250",
             Description = "New Category",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = true
         };
 
@@ -329,7 +329,7 @@ public class CategoriesTests
         CategoryUpdateRequest request = new()
         {
             Description = "Updated Category Description",
-            TaxReportingName = "Miscellaneous expenses",
+            TaxReportingName = "sundry_expenses",
             AllowableForTax = false
         };
 
@@ -626,5 +626,25 @@ public class CategoriesTests
 
         // Assert
         this.messageHandler.ReceivedRequests.Count(x => x.Method == HttpMethod.Get).ShouldBe(2);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_NewNominalCode_IsSentAndUsedToReadAnEmptyResponse()
+    {
+        // Arrange
+        string? body = null;
+        this.messageHandler.OnRequest = request => body ??= request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+        this.messageHandler.SetupResponse("/v2/categories/047", new HttpResponseMessage(HttpStatusCode.NoContent));
+        this.messageHandler.SetupResponse("/v2/categories/048", new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"income_categories":{"nominal_code":"048"}}""", Encoding.UTF8, "application/json"),
+        });
+
+        // Act
+        Category result = await this.categories.UpdateAsync("047", new CategoryUpdateRequest { Description = "Sales", NominalCode = "048" });
+
+        // Assert
+        body.ShouldBe("""{"category":{"nominal_code":"048","description":"Sales"}}""");
+        result.NominalCode.ShouldBe("048");
     }
 }

@@ -219,7 +219,7 @@ public class Categories
 
         if (root is null)
         {
-            return await this.GetByNominalCodeAsync(nominalCode, cancellationToken).ConfigureAwait(false);
+            return await this.GetByNominalCodeAsync(request.NominalCode ?? nominalCode, cancellationToken).ConfigureAwait(false);
         }
 
         return root?.Category ?? throw new HttpRequestException($"Failed to update category with nominal code {nominalCode}.");
