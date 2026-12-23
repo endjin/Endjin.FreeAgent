@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -290,12 +291,56 @@ public class Users
     /// <para>
     /// Minimum Access Level: Tax, Accounting &amp; Users (level 7).
     /// </para>
+    /// To change some values of a fetched user, or to clear a value, use
+    /// <see cref="UpdateAsync(string, User, User, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<User> UpdateAsync(string userId, User user, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
         UserRoot root = new() { User = user };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"),
+            root,
+            cancellationToken)).ConfigureAwait(false);
+
+        UserRoot? result = await response.Content.ReadOptionalJsonAsync<UserRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(userId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a user.
+    /// </summary>
+    /// <param name="userId">The unique identifier of the user.</param>
+    /// <param name="original">The user as FreeAgent returned it.</param>
+    /// <param name="updated">The same user with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated user. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="userId"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<User> UpdateAsync(string userId, User original, User updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
+        if (ResourceChanges.Create("user", original, updated) is not JsonObject root)
+        {
+            return await this.GetByIdAsync(userId, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}/{Uri.EscapeDataString(userId)}"),

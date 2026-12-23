@@ -2,7 +2,6 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
-using System.ComponentModel.DataAnnotations;
 using Endjin.FreeAgent.Converters;
 
 namespace Endjin.FreeAgent.Domain;
@@ -38,10 +37,10 @@ public record CategoryUpdateRequest
     /// <value>
     /// A human-readable description of what types of transactions this category represents.
     /// </value>
-    /// <remarks>Required field.</remarks>
-    [Required(ErrorMessage = "Description is required")]
+    /// <remarks>Optional. The description does not change if this is <see langword="null"/>.</remarks>
     [JsonPropertyName("description")]
-    public string Description { get; init; } = string.Empty;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
 
     /// <summary>
     /// Gets the tax reporting category name used on statutory accounts and tax returns.

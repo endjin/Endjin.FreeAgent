@@ -148,6 +148,19 @@ The `LoginAsync` method will:
 
 To persist refresh tokens rotated by FreeAgent, set `OnRefreshTokenRotated` on `FreeAgentOptions` or `OAuth2Options`, or pass `onRefreshTokenRotated` to `FreeAgentClient.CreateInteractive`. When a token refresh fails, the client throws `FreeAgentTokenRefreshException` (deriving from `InvalidOperationException`), whose `IsRefreshTokenRejected` property distinguishes a rejected refresh token from transient failures such as timeouts, network errors or 5xx responses. Interactive clients fall back to browser login only when `IsRefreshTokenRejected` is `true`.
 
+### Updating
+
+To change some values of a resource, pass the resource that you fetched and the changed copy to `UpdateAsync`:
+
+```csharp
+Project project = await client.Projects.GetByIdAsync("123");
+await client.Projects.UpdateAsync("123", project, project with { Name = "New name", EndsOn = null });
+```
+
+This sends only the name, and a null that clears the end date. The overload that takes one resource sends every value that is not null. It cannot clear a value, and it also sends values that FreeAgent calculated, such as `native_gross_value` of an expense, which stops FreeAgent from calculating them again.
+
+To delete an item from a list, such as `InvoiceItems`, set `Destroy` to `true` on the item and keep it in the list.
+
 ### Caching
 
 The client caches reads in the `IMemoryCache` you give it. Most resource classes keep a read for 5 minutes (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes), reports (30 minutes) and tax rates (24 hours). A read is never kept longer than that, however often it is read, so changes made in FreeAgent itself appear after at most that time. Treat the objects that you get as read-only: other callers can get the same ones from the cache.

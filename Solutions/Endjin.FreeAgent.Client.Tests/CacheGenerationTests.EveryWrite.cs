@@ -252,7 +252,20 @@ public partial class CacheGenerationTests
     /// </summary>
     private static object? EveryWriteArgument(ParameterInfo parameter) =>
         parameter.HasDefaultValue ? parameter.DefaultValue is null && parameter.ParameterType.IsValueType ? Activator.CreateInstance(parameter.ParameterType) : parameter.DefaultValue
+        : parameter.Name == "updated" ? Changed(EveryWriteValue(parameter.ParameterType)!)
         : EveryWriteValue(parameter.ParameterType);
+
+    /// <summary>
+    /// Changes one value of a resource, because an update without a change sends no request.
+    /// </summary>
+    private static object Changed(object resource)
+    {
+        PropertyInfo property = resource.GetType().GetProperties().First(p => p.CanWrite
+            && (p.PropertyType == typeof(string) || p.PropertyType == typeof(decimal?))
+            && p.GetCustomAttribute<System.Text.Json.Serialization.JsonPropertyNameAttribute>() is not null);
+        property.SetValue(resource, property.PropertyType == typeof(string) ? "changed" : 1m);
+        return resource;
+    }
 
     private static object? EveryWriteValue(Type type)
     {

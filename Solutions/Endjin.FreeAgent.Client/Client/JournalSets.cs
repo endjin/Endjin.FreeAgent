@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -215,12 +216,54 @@ public class JournalSets
     /// To remove journal entries during an update, set the <see cref="JournalEntry.Destroy"/> property to true
     /// for the entries to be removed. Tagged journal sets cannot be edited by users in the FreeAgent app.
     /// </para>
+    /// To change some values of a fetched journal set, or to clear a value, use
+    /// <see cref="UpdateAsync(string, JournalSet, JournalSet, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<JournalSet> UpdateAsync(string id, JournalSet journalSet, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         JournalSetRoot root = new() { JournalSet = journalSet };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
+
+        JournalSetRoot? result = await response.Content.ReadOptionalJsonAsync<JournalSetRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result?.JournalSet ?? throw new InvalidOperationException("Failed to deserialize journal set response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a journal set.
+    /// </summary>
+    /// <param name="id">The unique identifier of the journal set.</param>
+    /// <param name="original">The journal set as FreeAgent returned it.</param>
+    /// <param name="updated">The same journal set with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated journal set. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<JournalSet> UpdateAsync(string id, JournalSet original, JournalSet updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("journal_set", original, updated) is not JsonObject root)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{JournalSetsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);

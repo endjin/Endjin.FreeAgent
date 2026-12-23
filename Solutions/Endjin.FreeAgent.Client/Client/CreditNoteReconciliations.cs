@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -188,12 +189,55 @@ public class CreditNoteReconciliations
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/credit_note_reconciliations/{id} to update the reconciliation.
+    /// To change some values of a fetched credit note reconciliation, or to clear a value, use
+    /// <see cref="UpdateAsync(string, CreditNoteReconciliation, CreditNoteReconciliation, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<CreditNoteReconciliation> UpdateAsync(string id, CreditNoteReconciliation reconciliation, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         CreditNoteReconciliationRoot root = new() { CreditNoteReconciliation = reconciliation };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{Uri.EscapeDataString(id)}"),
+            root, cancellationToken)).ConfigureAwait(false);
+
+        CreditNoteReconciliationRoot? result = await response.Content.ReadOptionalJsonAsync<CreditNoteReconciliationRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result?.CreditNoteReconciliation ?? throw new InvalidOperationException("Failed to deserialize credit note reconciliation response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a credit note reconciliation.
+    /// </summary>
+    /// <param name="id">The unique identifier of the credit note reconciliation.</param>
+    /// <param name="original">The credit note reconciliation as FreeAgent returned it.</param>
+    /// <param name="updated">The same credit note reconciliation with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated credit note reconciliation. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<CreditNoteReconciliation> UpdateAsync(string id, CreditNoteReconciliation original, CreditNoteReconciliation updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("credit_note_reconciliation", original, updated) is not JsonObject root)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{Uri.EscapeDataString(id)}"),

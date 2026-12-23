@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -107,6 +108,8 @@ public class EstimateItems
     /// <remarks>
     /// This method calls PUT /v2/estimate_items/{id} to update the line item. If the response has no body, it returns
     /// the values that were sent, because FreeAgent has no endpoint that reads one estimate item.
+    /// To change some values of a fetched estimate item, or to clear a value, use
+    /// <see cref="UpdateAsync(string, EstimateItem, EstimateItem, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<EstimateItem> UpdateAsync(string id, EstimateItem item, CancellationToken cancellationToken = default)
     {
@@ -124,6 +127,48 @@ public class EstimateItems
         {
             // FreeAgent has no endpoint that reads one estimate item.
             return item with { Url = uri };
+        }
+
+        return result?.EstimateItem ?? throw new InvalidOperationException("Failed to deserialize estimate item response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a estimate item.
+    /// </summary>
+    /// <param name="id">The unique identifier of the estimate item.</param>
+    /// <param name="original">The estimate item as FreeAgent returned it.</param>
+    /// <param name="updated">The same estimate item with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated estimate item. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<EstimateItem> UpdateAsync(string id, EstimateItem original, EstimateItem updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("estimate_item", original, updated) is not JsonObject root)
+        {
+            return updated;
+        }
+
+        Uri uri = new(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}");
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            uri, root, cancellationToken)).ConfigureAwait(false);
+
+        EstimateItemRoot? result = await response.Content.ReadOptionalJsonAsync<EstimateItemRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            // FreeAgent has no endpoint that reads one estimate item.
+            return updated with { Url = uri };
         }
 
         return result?.EstimateItem ?? throw new InvalidOperationException("Failed to deserialize estimate item response.");

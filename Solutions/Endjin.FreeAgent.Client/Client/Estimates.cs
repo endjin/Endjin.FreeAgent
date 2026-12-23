@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 using Endjin.FreeAgent.Domain;
@@ -258,12 +259,55 @@ public partial class Estimates
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
     /// This method calls PUT /v2/estimates/{id} to update the estimate.
+    /// To change some values of a fetched estimate, or to clear a value, use
+    /// <see cref="UpdateAsync(string, Estimate, Estimate, CancellationToken)"/>. This overload sends every value that is not null.
     /// </remarks>
     public async Task<Estimate> UpdateAsync(string id, Estimate estimate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         EstimateRoot root = new() { Estimate = estimate };
+
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"),
+            root, cancellationToken)).ConfigureAwait(false);
+
+        EstimateRoot? result = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
+    }
+
+    /// <summary>
+    /// Changes only the values that differ between two versions of a estimate.
+    /// </summary>
+    /// <param name="id">The unique identifier of the estimate.</param>
+    /// <param name="original">The estimate as FreeAgent returned it.</param>
+    /// <param name="updated">The same estimate with the changes, usually made with a <c>with</c> expression.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The updated estimate. If nothing differs, no update is sent.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="id"/> is null or whitespace, or when <paramref name="updated"/> has no list where
+    /// <paramref name="original"/> has one.
+    /// </exception>
+    /// <exception cref="ArgumentNullException">Thrown when a version is null.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
+    /// <remarks>
+    /// A value that is null only in <paramref name="updated"/> is cleared in FreeAgent. Values that did not change are not
+    /// sent, so FreeAgent recalculates the ones that depend on a change.
+    /// </remarks>
+    public async Task<Estimate> UpdateAsync(string id, Estimate original, Estimate updated, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (ResourceChanges.Create("estimate", original, updated) is not JsonObject root)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"),
