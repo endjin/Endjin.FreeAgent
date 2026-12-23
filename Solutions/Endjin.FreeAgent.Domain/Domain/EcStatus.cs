@@ -38,5 +38,10 @@ public enum EcStatus
     /// <summary>
     /// Indicates the expense is subject to EC VAT MOSS.
     /// </summary>
-    EcVatMoss
+    EcVatMoss,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

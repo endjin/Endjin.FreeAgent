@@ -58,19 +58,19 @@ public class RoleJsonConverter : JsonConverter<Role?>
             return null;
         }
 
-        // Normalize the value: remove underscores and convert to lowercase for comparison
-        string normalizedValue = value.Replace("_", "").Replace("-", "").ToLowerInvariant();
+        // Normalize the value: remove separators and convert to lowercase for comparison
+        string normalizedValue = value.Replace("_", "").Replace("-", "").Replace(" ", "").ToLowerInvariant();
 
         return normalizedValue switch
         {
             "owner" => Role.Owner,
             "director" => Role.Director,
             "partner" => Role.Partner,
-            "companysecretary" or "company_secretary" => Role.CompanySecretary,
+            "companysecretary" => Role.CompanySecretary,
             "employee" => Role.Employee,
             "shareholder" => Role.Shareholder,
             "accountant" => Role.Accountant,
-            _ => throw new JsonException($"Unable to convert '{value}' to Role enum")
+            _ => Role.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

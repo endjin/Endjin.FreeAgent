@@ -38,7 +38,7 @@ public class SalesTaxStatusJsonConverter : JsonConverter<SalesTaxStatus?>
             "TAXABLE" => SalesTaxStatus.Taxable,
             "EXEMPT" => SalesTaxStatus.Exempt,
             "OUT_OF_SCOPE" => SalesTaxStatus.OutOfScope,
-            _ => throw new JsonException($"Unable to convert '{value}' to SalesTaxStatus enum")
+            _ => SalesTaxStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

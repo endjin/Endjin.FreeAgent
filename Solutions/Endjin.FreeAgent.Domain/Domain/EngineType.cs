@@ -42,5 +42,10 @@ public enum EngineType
     /// <summary>
     /// An electric vehicle charged at a public charger.
     /// </summary>
-    ElectricPublicCharger
+    ElectricPublicCharger,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

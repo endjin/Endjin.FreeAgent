@@ -49,7 +49,7 @@ public class RecurringPatternJsonConverter : JsonConverter<RecurringPattern?>
             "biannually" => RecurringPattern.Biannually,
             "annually" => RecurringPattern.Annually,
             "2-yearly" => RecurringPattern.TwoYearly,
-            _ => throw new JsonException($"Unable to convert '{value}' to RecurringPattern enum")
+            _ => RecurringPattern.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

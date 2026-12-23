@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Endjin.FreeAgent.Converters;
 
@@ -104,14 +105,52 @@ public class CaseInsensitiveEnumConverterTests
     }
 
     [TestMethod]
-    public void UnknownValues_StillThrow()
+    public void UnknownValues_InRequestOnlyTypes_Throw()
     {
         Should.Throw<JsonException>(() => Deserialize<AutoSalesTaxRateType?>("Super reduced rate"));
         Should.Throw<JsonException>(() => Deserialize<CategoryGroupType?>("fixed_assets"));
-        Should.Throw<JsonException>(() => Deserialize<EcStatus?>("EC Nonsense"));
-        Should.Throw<JsonException>(() => Deserialize<EngineType?>("Steam"));
-        Should.Throw<JsonException>(() => Deserialize<RecurringPattern?>("Fortnightly"));
-        Should.Throw<JsonException>(() => Deserialize<VehicleType?>("Van"));
+    }
+
+    [TestMethod]
+    public void UnknownValues_InResponses_AreReadAsUnknown_ButNotWritten()
+    {
+        ReadsButDoesNotWrite(new CompanyTypeJsonConverter(), CompanyType.Unknown);
+        ReadsButDoesNotWrite(new CorporationTaxFilingStatusJsonConverter(), CorporationTaxFilingStatus.Unknown);
+        ReadsButDoesNotWrite(new CorporationTaxPaymentStatusJsonConverter(), CorporationTaxPaymentStatus.Unknown);
+        ReadsButDoesNotWrite(new EcStatusJsonConverter(), EcStatus.Unknown);
+        ReadsButDoesNotWrite(new EngineTypeJsonConverter(), EngineType.Unknown);
+        ReadsButDoesNotWrite(new FinalAccountsFilingStatusJsonConverter(), FinalAccountsFilingStatus.Unknown);
+        ReadsButDoesNotWrite(new RebillTypeJsonConverter(), RebillType.Unknown);
+        ReadsButDoesNotWrite(new RecurringPatternJsonConverter(), RecurringPattern.Unknown);
+        ReadsButDoesNotWrite(new RoleJsonConverter(), Role.Unknown);
+        ReadsButDoesNotWrite(new SalesTaxRegistrationStatusJsonConverter(), SalesTaxRegistrationStatus.Unknown);
+        ReadsButDoesNotWrite(new SalesTaxStatusJsonConverter(), SalesTaxStatus.Unknown);
+        ReadsButDoesNotWrite(new VehicleTypeJsonConverter(), VehicleType.Unknown);
+    }
+
+    [TestMethod]
+    [DataRow("Not Registered", SalesTaxRegistrationStatus.NotRegistered)]
+    [DataRow("Registered", SalesTaxRegistrationStatus.Registered)]
+    [DataRow("Registration Applied For", SalesTaxRegistrationStatus.RegistrationAppliedFor)]
+    [DataRow("De-registered", SalesTaxRegistrationStatus.Deregistered)]
+    public void SalesTaxRegistrationStatus_RoundTripsDocumentedValues(string value, SalesTaxRegistrationStatus expected)
+    {
+        JsonSerializerOptions options = new() { Converters = { new SalesTaxRegistrationStatusJsonConverter() } };
+
+        JsonSerializer.Deserialize<SalesTaxRegistrationStatus?>($"\"{value}\"", options).ShouldBe(expected);
+        JsonSerializer.Serialize<SalesTaxRegistrationStatus?>(expected, options).ShouldBe($"\"{value}\"");
+    }
+
+    [TestMethod]
+    [DataRow("unpaid", CorporationTaxPaymentStatus.Unpaid)]
+    [DataRow("marked_as_paid", CorporationTaxPaymentStatus.MarkedAsPaid)]
+    [DataRow("paid", CorporationTaxPaymentStatus.Paid)]
+    public void CorporationTaxPaymentStatus_RoundTripsDocumentedValues(string value, CorporationTaxPaymentStatus expected)
+    {
+        JsonSerializerOptions options = new() { Converters = { new CorporationTaxPaymentStatusJsonConverter() } };
+
+        JsonSerializer.Deserialize<CorporationTaxPaymentStatus?>($"\"{value}\"", options).ShouldBe(expected);
+        JsonSerializer.Serialize<CorporationTaxPaymentStatus?>(expected, options).ShouldBe($"\"{value}\"");
     }
 
     [TestMethod]
@@ -128,5 +167,14 @@ public class CaseInsensitiveEnumConverterTests
     private static T? Deserialize<T>(string value)
     {
         return JsonSerializer.Deserialize<T>($"\"{value}\"", Options);
+    }
+
+    private static void ReadsButDoesNotWrite<T>(JsonConverter<T?> converter, T unknown)
+        where T : struct, Enum
+    {
+        JsonSerializerOptions options = new() { Converters = { converter } };
+
+        JsonSerializer.Deserialize<T?>("\"a value added later\"", options).ShouldBe(unknown);
+        Should.Throw<JsonException>(() => JsonSerializer.Serialize<T?>(unknown, options));
     }
 }

@@ -27,5 +27,10 @@ public enum RebillType
     /// <summary>
     /// Rebill at a fixed price regardless of actual cost.
     /// </summary>
-    Price
+    Price,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

@@ -26,5 +26,15 @@ public enum CorporationTaxPaymentStatus
     /// <summary>
     /// The Corporation Tax payment has been marked as paid.
     /// </summary>
-    MarkedAsPaid
+    MarkedAsPaid,
+
+    /// <summary>
+    /// The Corporation Tax payment has been made. FreeAgent reserves this value for future use.
+    /// </summary>
+    Paid,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

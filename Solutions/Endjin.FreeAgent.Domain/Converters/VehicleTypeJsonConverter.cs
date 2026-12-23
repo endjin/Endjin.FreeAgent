@@ -43,7 +43,7 @@ public class VehicleTypeJsonConverter : JsonConverter<VehicleType?>
             "car" => VehicleType.Car,
             "motorcycle" => VehicleType.Motorcycle,
             "bicycle" => VehicleType.Bicycle,
-            _ => throw new JsonException($"Unable to convert '{value}' to VehicleType enum")
+            _ => VehicleType.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

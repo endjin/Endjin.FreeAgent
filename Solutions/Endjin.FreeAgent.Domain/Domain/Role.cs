@@ -55,4 +55,9 @@ public enum Role
     /// An accountant or bookkeeper providing professional accounting services.
     /// </summary>
     Accountant,
-};
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
+}

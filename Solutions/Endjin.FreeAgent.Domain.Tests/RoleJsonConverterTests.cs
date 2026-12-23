@@ -113,6 +113,7 @@ public class RoleJsonConverterTests
             ("director", Role.Director),
             ("partner", Role.Partner),
             ("company_secretary", Role.CompanySecretary),
+            ("Company Secretary", Role.CompanySecretary),
             ("employee", Role.Employee),
             ("shareholder", Role.Shareholder),
             ("accountant", Role.Accountant)
@@ -131,16 +132,15 @@ public class RoleJsonConverterTests
     }
 
     [TestMethod]
-    public void RoleConverter_ThrowsForInvalidValue()
+    public void RoleConverter_ReadsAnUnrecognisedValueAsUnknown_ButDoesNotWriteIt()
     {
-        // Arrange
-        string json = """{"role": "invalid_role"}""";
+        // Act
+        TestRole? result = JsonSerializer.Deserialize<TestRole>("""{"role": "Bookkeeper"}""", options);
 
-        // Act & Assert
-        JsonException exception = Should.Throw<JsonException>(() =>
-            JsonSerializer.Deserialize<TestRole>(json, options));
-
-        exception.Message.ShouldContain("Unable to convert 'invalid_role' to Role enum");
+        // Assert
+        result.ShouldNotBeNull();
+        result.Role.ShouldBe(Role.Unknown);
+        Should.Throw<JsonException>(() => JsonSerializer.Serialize(result, options));
     }
 
     private class TestRole
