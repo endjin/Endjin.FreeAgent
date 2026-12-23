@@ -11,6 +11,11 @@ namespace Endjin.FreeAgent.Client;
 /// </summary>
 /// <remarks>
 /// <para>
+/// <b>Not in the FreeAgent documentation.</b> /v2/sales_tax_rates is not a documented endpoint.
+/// For the rates of EU countries, use <see cref="EcMossSalesTaxRates"/>.
+/// The endpoint might not exist, so test it with your own account before you depend on it.
+/// </para>
+/// <para>
 /// This service class provides read-only access to FreeAgent sales tax rates (e.g., VAT, GST),
 /// which define the tax percentages applied to sales transactions. Sales tax rates are used
 /// when creating invoices, credit notes, and estimates to calculate the correct tax amounts.

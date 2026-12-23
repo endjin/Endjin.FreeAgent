@@ -31,7 +31,7 @@ The solution consists of two core packages:
 - ✅ **Tax Returns** - VAT, Corporation Tax, Self Assessment, CIS
 - ✅ **Payroll** - RTI payroll data and payroll profiles (UK)
 - ✅ **Assets** - Capital assets, depreciation profiles, and stock items
-- ✅ **Webhooks** - API event notifications
+- ⚠️ **Webhooks** - API event notifications (not in the FreeAgent docs, see [API Coverage](#api-coverage))
 - ✅ **Company Settings** - Company configuration and users
 
 ### Technical Features
@@ -245,7 +245,7 @@ The client currently supports the following FreeAgent API endpoints:
 | Credit Notes                  | Create, Read, Delete, List                              | ✅ Complete |
 | Credit Note Reconciliations   | Create, Read, Delete, List                              | ✅ Complete |
 | Expenses                      | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Mileages                      | Create, Read, Update, Delete, List                      | ✅ Complete |
+| Mileages                      | Create, Read, Update, Delete, List                      | ⚠️ Not in the FreeAgent docs |
 | **Banking**                   |                                                         |            |
 | Bank Accounts                 | Read, List                                              | ✅ Complete |
 | Bank Transactions             | Create, Read, Update, Delete, List                      | ✅ Complete |
@@ -260,11 +260,11 @@ The client currently supports the following FreeAgent API endpoints:
 | Categories                    | List                                                    | ✅ Complete |
 | Journal Sets                  | Create, Read, Delete, List                              | ✅ Complete |
 | Transactions                  | Read, List                                              | ✅ Complete |
-| Opening Balances              | Read, Update                                            | ✅ Complete |
+| Opening Balances              | Read, Update                                            | ⚠️ Not in the FreeAgent docs |
 | **Assets & Inventory**        |                                                         |            |
 | Capital Assets                | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Capital Asset Types           | Read, List                                              | ✅ Complete |
-| Depreciation Profiles         | Read, List                                              | ✅ Complete |
+| Depreciation Profiles         | Read, List                                              | ⚠️ Not in the FreeAgent docs |
 | Stock Items                   | Create, Read, Update, Delete, List                      | ✅ Complete |
 | Price List Items              | Create, Read, Update, Delete, List                      | ✅ Complete |
 | **Reports**                   |                                                         |            |
@@ -273,11 +273,11 @@ The client currently supports the following FreeAgent API endpoints:
 | Profit & Loss                 | Read                                                    | ✅ Complete |
 | Cash Flow                     | Read                                                    | ✅ Complete |
 | Final Accounts                | Read                                                    | ✅ Complete |
-| Aged Debtors & Creditors      | Read                                                    | ✅ Complete |
+| Aged Debtors & Creditors      | Read                                                    | ⚠️ Not in the FreeAgent docs |
 | **Tax**                       |                                                         |            |
 | VAT Returns                   | Read, List, Update (payments)                           | ✅ Complete |
 | Sales Tax Periods             | Read, List                                              | ✅ Complete |
-| Sales Tax Rates               | List                                                    | ✅ Complete |
+| Sales Tax Rates               | List                                                    | ⚠️ Not in the FreeAgent docs |
 | EC MOSS Sales Tax Rates       | List                                                    | ✅ Complete |
 | Corporation Tax Returns       | Read, List                                              | ✅ Complete |
 | Self Assessment Returns       | Read, List                                              | ✅ Complete |
@@ -295,7 +295,9 @@ The client currently supports the following FreeAgent API endpoints:
 | **Other**                     |                                                         |            |
 | Attachments                   | Create, Delete                                          | ✅ Complete |
 | Notes                         | Create, Read, Update, Delete, List                      | ✅ Complete |
-| Webhooks                      | Create, Read, Delete, List                              | ✅ Complete |
+| Webhooks                      | Create, Read, Delete, List                              | ⚠️ Not in the FreeAgent docs |
+
+⚠️ The FreeAgent documentation does not describe these endpoints, and they have not been tested with a live account. Test them with your own account before you depend on them. For mileage claims, use Expenses. For opening balances, use `JournalSets.GetOpeningBalancesAsync`.
 
 ### Regional and Subscription-Specific Features
 
