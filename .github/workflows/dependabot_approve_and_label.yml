@@ -23,7 +23,7 @@ jobs:
       is_auto_release_candidate: ${{ steps.parse_dependabot_pr_autorelease.outputs.is_interesting_package }}
       semver_increment: ${{ steps.parse_dependabot_pr_automerge.outputs.semver_increment }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - name: Read pr-autoflow configuration
         id: get_pr_autoflow_config
         uses: endjin/pr-autoflow/actions/read-configuration@v4
@@ -85,7 +85,7 @@ jobs:
         if: |
           needs.evaluate_dependabot_pr.outputs.is_auto_merge_candidate == 'True' &&
           (needs.evaluate_dependabot_pr.outputs.semver_increment == 'minor' || needs.evaluate_dependabot_pr.outputs.semver_increment == 'patch')
-        uses: actions/github-script@v6
+        uses: actions/github-script@v9
         env:
           DEPENDENCY_NAME: ${{needs.evaluate_dependabot_pr.outputs.dependency_name}}
           VERSION_FROM: ${{needs.evaluate_dependabot_pr.outputs.version_from}}
@@ -107,7 +107,7 @@ jobs:
     steps:
     - name: Check for 'no_release' label on PR
       id: check_for_norelease_label
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         script: |
@@ -139,10 +139,10 @@ jobs:
       #       the usual 'Action' secrets as this workflow is triggered by Dependabot.
       - name: Generate token
         id: generate_token
-        uses: tibdex/github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
-          app_id: ${{ secrets.DEPENDJINBOT_APP_ID }}
-          private_key: ${{ secrets.DEPENDJINBOT_PRIVATE_KEY }}
+          app-id: ${{ secrets.DEPENDJINBOT_APP_ID }}
+          private-key: ${{ secrets.DEPENDJINBOT_PRIVATE_KEY }}
       # Run the auto-merge in the GitHub App context, so the event can trigger other workflows
       - name: 'Set dependabot PR to auto-merge'
         if: |
@@ -160,7 +160,7 @@ jobs:
             (github.actor != 'dependabot[bot]' && github.actor != 'dependjinbot[bot]') ||
             needs.evaluate_dependabot_pr.outputs.is_auto_release_candidate == 'True'
           )
-        uses: actions/github-script@v6
+        uses: actions/github-script@v9
         with:
           github-token: '${{ secrets.GITHUB_TOKEN }}'
           script: |

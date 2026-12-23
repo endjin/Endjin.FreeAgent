@@ -5,6 +5,8 @@ on:
 
 jobs:
   lookup_default_branch:
+    # A pull request that is closed without a merge must not make a release. Every other job needs this one or the next.
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     outputs:
       branch_name: ${{ steps.lookup_default_branch.outputs.result }}
@@ -12,7 +14,7 @@ jobs:
     steps:
     - name: Lookup default branch name
       id: lookup_default_branch
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         result-encoding: string
@@ -28,7 +30,7 @@ jobs:
 
     - name: Lookup HEAD commit on default branch
       id: lookup_default_branch_head
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         result-encoding: string
@@ -44,13 +46,14 @@ jobs:
         echo "default_branch_head_commit : ${{ steps.lookup_default_branch_head.outputs.result }}"
         
   check_for_norelease_label:
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     outputs:
       no_release: ${{ steps.check_for_norelease_label.outputs.result }}
     steps:
     - name: Check for 'no_release' label on PR
       id: check_for_norelease_label
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         script: |
@@ -91,7 +94,7 @@ jobs:
     steps:
     - name: Get Open PRs
       id: get_open_pr_list
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         # find all open PRs that are targetting the default branch (i.e. main/master)
@@ -115,7 +118,7 @@ jobs:
 
     - name: Get 'pending_release' PRs
       id: get_release_pending_pr_list
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ secrets.GITHUB_TOKEN }}
         script: |
@@ -148,7 +151,7 @@ jobs:
         EOF
         echo "is_release_pending : ${{ steps.get_release_pending_pr_list.outputs.is_release_pending }}"
 
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Read pr-autoflow configuration
       id: get_pr_autoflow_config
       uses: endjin/pr-autoflow/actions/read-configuration@v4
@@ -157,7 +160,7 @@ jobs:
 
     - name: Check Human PR
       id: is_human_pr
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         script: |
           return context.payload.pull_request.user.login != 'dependabot[bot]' && context.payload.pull_request.user.login != 'dependjinbot[bot]'
@@ -173,7 +176,7 @@ jobs:
 
     - name: Set Ready for Release
       id: set_ready_for_release
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         script: |
           return ( '${{ steps.is_human_pr.outputs.result }}' == 'true' || '${{ steps.watch_dependabot_prs.outputs.is_complete }}' == 'True') && '${{ steps.get_release_pending_pr_list.outputs.is_release_pending }}' == 'true'
@@ -193,11 +196,11 @@ jobs:
     if: |
       needs.check_ready_to_release.outputs.ready_to_release == 'true'
     steps:
-    - uses: actions/setup-dotnet@v1
+    - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: '6.x'
 
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         # ensure we are creating the release tag on the default branch
         ref: ${{ needs.lookup_default_branch.outputs.branch_name }}
@@ -214,13 +217,13 @@ jobs:
 
     - name: Generate token
       id: generate_token
-      uses: tibdex/github-app-token@v1
+      uses: actions/create-github-app-token@v3
       with:
-        app_id: ${{ secrets.ENDJIN_BOT_APP_ID }}
-        private_key: ${{ secrets.ENDJIN_BOT_PRIVATE_KEY }}
+        app-id: ${{ secrets.ENDJIN_BOT_APP_ID }}
+        private-key: ${{ secrets.ENDJIN_BOT_PRIVATE_KEY }}
 
     - name: Create SemVer tag
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: ${{ steps.generate_token.outputs.token }}
         script: |
@@ -234,7 +237,7 @@ jobs:
 
     - name: Remove 'release_pending' label from PRs
       id: remove_pending_release_labels
-      uses: actions/github-script@v6
+      uses: actions/github-script@v9
       with:
         github-token: '${{ steps.generate_token.outputs.token }}'
         script: |
@@ -243,7 +246,7 @@ jobs:
           core.info(`pr_list: ${pr_list}`)
           for (const i of pr_list) {
             core.info(`Removing label 'pending_release' from issue #${i}`)
-            github.rest.issues.removeLabel({
+            await github.rest.issues.removeLabel({
               owner: context.payload.repository.owner.login,
               repo: context.payload.repository.name,
               issue_number: i,
