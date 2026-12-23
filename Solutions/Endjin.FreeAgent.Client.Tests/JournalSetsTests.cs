@@ -197,10 +197,10 @@ public class JournalSetsTests
         // Verify balance calculation
         decimal totalDebits = inputJournalSet.JournalEntries
             .Where(e => e.DebitValue > 0)
-            .Sum(e => e.DebitValue);
+            .Sum(e => e.DebitValue ?? 0m);
         decimal totalCredits = Math.Abs(inputJournalSet.JournalEntries
             .Where(e => e.DebitValue < 0)
-            .Sum(e => e.DebitValue));
+            .Sum(e => e.DebitValue ?? 0m));
 
         totalDebits.ShouldBe(2500.00m);
         totalCredits.ShouldBe(2500.00m);

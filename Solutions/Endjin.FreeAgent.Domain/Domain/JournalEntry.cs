@@ -49,20 +49,22 @@ public record JournalEntry
     /// </summary>
     /// <value>
     /// The URI of the <see cref="Domain.Category"/> in the chart of accounts that this entry affects.
-    /// This field is required.
+    /// This field is required for a new entry. Leave it out to keep the category of an existing entry.
     /// </value>
     [JsonPropertyName("category")]
-    public required Uri Category { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? Category { get; init; }
 
     /// <summary>
     /// Gets the debit value for this journal entry.
     /// </summary>
     /// <value>
     /// The monetary amount. Positive values represent debits, negative values represent credits.
-    /// This field is required.
+    /// This field is required for a new entry. Leave it out to keep the value of an existing entry.
     /// </value>
     [JsonPropertyName("debit_value")]
-    public required decimal DebitValue { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? DebitValue { get; init; }
 
     /// <summary>
     /// Gets the description explaining this journal entry.

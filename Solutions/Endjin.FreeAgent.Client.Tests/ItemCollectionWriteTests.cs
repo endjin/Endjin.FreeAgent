@@ -291,4 +291,17 @@ public class ItemCollectionWriteTests
         HttpRequestMessage write = handler.ReceivedRequests.Last(request => request.Method != HttpMethod.Get);
         return await write.Content!.ReadAsStringAsync().ConfigureAwait(false);
     }
+
+    [TestMethod]
+    public void JournalEntry_PartialUpdateAndDelete_SendOnlyWhatIsSet()
+    {
+        // Arrange
+        Uri url = new("https://api.freeagent.com/v2/journal_entries/1");
+
+        // Act and assert: the documented examples in Docs/journal_sets.md
+        System.Text.Json.JsonSerializer.Serialize(new JournalEntry { Url = url, Destroy = true }, SharedJsonOptions.SourceGenOptions)
+            .ShouldBe("""{"url":"https://api.freeagent.com/v2/journal_entries/1","_destroy":true}""");
+        System.Text.Json.JsonSerializer.Serialize(new JournalEntry { Url = url, DebitValue = 5m }, SharedJsonOptions.SourceGenOptions)
+            .ShouldBe("""{"url":"https://api.freeagent.com/v2/journal_entries/1","debit_value":5}""");
+    }
 }

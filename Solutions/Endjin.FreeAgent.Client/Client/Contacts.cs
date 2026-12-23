@@ -232,14 +232,17 @@ public class Contacts
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
     /// <see cref="Contact"/> object with the specified organization name.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="organisationName"/> is null or whitespace.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no contact with the specified organization name is found.</exception>
     /// <remarks>
-    /// This method retrieves all contacts (using <c>GetAllAsync</c>) and performs a case-insensitive
-    /// search by organization name. Results are cached for 5 minutes once found.
+    /// This method retrieves the active contacts and performs a case-insensitive search by organization name. It does not
+    /// find a hidden contact. Results are cached for 5 minutes once found.
     /// </remarks>
     public async Task<Contact> GetByOrganisationNameAsync(string organisationName, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organisationName);
+
         // Not "contacts/{name}", which is the key GetByIdAsync uses for a contact whose id is that name.
         string cacheKey = $"{ContactsEndPoint}:organisation-name:{organisationName}";
 

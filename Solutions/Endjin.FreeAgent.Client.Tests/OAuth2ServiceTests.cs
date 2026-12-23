@@ -1182,4 +1182,41 @@ public class OAuth2ServiceTests
         provider = new(loginHelper, service, Substitute.For<ILogger<InteractiveAuthenticationProvider>>(), "refresh-1") { OnRefreshTokenChanged = callback };
         return provider.GetAccessTokenAsync;
     }
+
+    [TestMethod]
+    public async Task ExchangeAuthorizationCodeAsync_SendsTheVerifierAndReportsTheRefreshToken()
+    {
+        // Arrange
+        this.handler.SetupResponseSequence(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"), CreateTokenResponse("access-2", null));
+        OAuth2Options options = new OAuth2OptionsBuilder().WithRefreshToken("refresh-1").WithRedirectUri("http://localhost:5000/callback").Build();
+        options = options with { OnRefreshTokenRotated = this.RecordRotation };
+        OAuth2Service service = new(options, new HttpClient(this.handler, false), this.cache, Substitute.For<ILogger<OAuth2Service>>());
+
+        // Act
+        await service.ExchangeAuthorizationCodeAsync("test-code", "the-verifier");
+        string cached = await service.GetAccessTokenAsync();
+        await service.RefreshAccessTokenAsync("refresh-2");
+
+        // Assert
+        cached.ShouldBe("access-1");
+        this.rotatedTokens.ShouldBe(["refresh-2"]);
+        string body = await this.GetRequestBodyAsync(0);
+        body.ShouldContain("code=test-code");
+        body.ShouldContain("code_verifier=the-verifier");
+        body.ShouldContain("redirect_uri=http%3A%2F%2Flocalhost%3A5000%2Fcallback");
+    }
+
+    [TestMethod]
+    public async Task ExchangeAuthorizationCodeAsync_InsideTheRotationCallback_ThrowsInsteadOfWaitingForever()
+    {
+        // Arrange
+        this.handler.SetupResponse(TokenEndpointPath, CreateTokenResponse("access-1", "refresh-2"));
+        OAuth2Options options = new OAuth2OptionsBuilder().WithRefreshToken("refresh-1").Build();
+        OAuth2Service? service = null;
+        options = options with { OnRefreshTokenRotated = (_, _) => service!.ExchangeAuthorizationCodeAsync("test-code") };
+        service = new(options, new HttpClient(this.handler, false), this.cache, Substitute.For<ILogger<OAuth2Service>>());
+
+        // Act and assert
+        await Should.ThrowAsync<InvalidOperationException>(() => service.RefreshAccessTokenAsync());
+    }
 }
