@@ -16,7 +16,7 @@ namespace Endjin.FreeAgent.Client;
 /// deduction rate (0%, 20%, or 30%) and corresponding accounting nominal codes.
 /// </para>
 /// <para>
-/// CIS bands are read-only reference data that changes infrequently. Results are cached for 24 hours
+/// CIS bands are read-only here and change only with the CIS settings of the company (see <see cref="CisSettings"/>). Results are cached for 24 hours
 /// to minimize API calls, as recommended by FreeAgent. The cache improves performance when repeatedly
 /// accessing the available CIS bands.
 /// </para>

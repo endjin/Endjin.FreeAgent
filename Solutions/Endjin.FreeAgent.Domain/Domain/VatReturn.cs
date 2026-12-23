@@ -114,4 +114,11 @@ public record VatReturn
     /// </value>
     [JsonPropertyName("payments")]
     public required IList<VatReturnPayment> Payments { get; init; }
+
+    /// <summary>
+    /// Gets the boxes of the return.
+    /// </summary>
+    [JsonPropertyName("breakdown")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VatReturnBreakdown? Breakdown { get; init; }
 }

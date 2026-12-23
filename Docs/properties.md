@@ -6,14 +6,16 @@ Only applicable for companies of type `UkUnincorporatedLandlord`. Other company 
 
 ## Attributes
 
- Required | Attribute | Description | Kind ||  | url | The unique identifier for the property | URI |
-| ✔   | address1 | The first line of the address of the property                                                                  | String   |      |
-|     | address2 | The second line of the address of the property (if applicable)                                                 | String \ | null |
-|     | address3 | The third line of the address of the property (if applicable)                                                  | String \ | null |
-|     | town     | The third line of the address of the property (if applicable)                                                  | String \ | null |
-|     | region   | The region of the address of the property                                                                      | String \ | null |
-|     | postcode | The postcode of the address of the property                                                                    | String \ | null |
-|     | country  | The country of the address of the property. This currently defaults to United Kingdom and cannot be overriden. | String   |      |
+| Required | Attribute | Description                                                                                                    | Kind           |
+| -------- | --------- | -------------------------------------------------------------------------------------------------------------- | -------------- |
+|          | url       | The unique identifier for the property                                                                         | URI            |
+| ✔        | address1  | The first line of the address of the property                                                                  | String         |
+|          | address2  | The second line of the address of the property (if applicable)                                                 | String \| null |
+|          | address3  | The third line of the address of the property (if applicable)                                                  | String \| null |
+|          | town      | The third line of the address of the property (if applicable)                                                  | String \| null |
+|          | region    | The region of the address of the property                                                                      | String \| null |
+|          | postcode  | The postcode of the address of the property                                                                    | String \| null |
+|          | country   | The country of the address of the property. This currently defaults to United Kingdom and cannot be overriden. | String         |
 
 ## List all properties
 

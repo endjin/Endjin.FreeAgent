@@ -420,4 +420,39 @@ public record Payslip
     /// </value>
     [JsonPropertyName("updated_at")]
     public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>
+    /// Gets the employee pension contribution percentage. Only if the company uses automatic pension calculations.
+    /// </summary>
+    [JsonPropertyName("employee_pension_percentage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? EmployeePensionPercentage { get; init; }
+
+    /// <summary>
+    /// Gets the employer pension contribution percentage. Only if the company uses automatic pension calculations.
+    /// </summary>
+    [JsonPropertyName("employer_pension_percentage")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? EmployerPensionPercentage { get; init; }
+
+    /// <summary>
+    /// Gets the pensionable earnings. Only if the company uses automatic pension calculations.
+    /// </summary>
+    [JsonPropertyName("pension_earnings_amount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? PensionEarningsAmount { get; init; }
+
+    /// <summary>
+    /// Gets whether the employee makes pension contributions in this period: <c>making_contributions</c>, <c>opted_out</c> or <c>not_eligible</c>.
+    /// </summary>
+    [JsonPropertyName("pension_contribution_selection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PensionContributionSelection { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether this is the last payslip of an employee who is leaving.
+    /// </summary>
+    [JsonPropertyName("leaving_payslip")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LeavingPayslip { get; init; }
 }

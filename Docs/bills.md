@@ -9,6 +9,7 @@
 |          | url                        | The unique identifier for the bill                                                                                                                                                                                                                                                                                                                                                                                                         | URI       |
 | ✔        | contact                    | [Contact](contacts.md) being billed                                                                                                                                                                                                                                                                                                                                                                                                        | URI       |
 | ✔        | reference                  | Free-text reference                                                                                                                                                                                                                                                                                                                                                                                                                        | String    |
+|          | payment_reference          | Reference to quote when paying the bill, for example the reference the supplier asked for. Up to 18 characters, using only letters, numbers and spaces. Omitted from responses when blank.                                                                                                                                                                                                                                                 | String    |
 | ✔        | dated_on                   | Date of bill                                                                                                                                                                                                                                                                                                                                                                                                                               | Date      |
 | ✔        | due_on                     | Due date of bill                                                                                                                                                                                                                                                                                                                                                                                                                           | Date      |
 |          | paid_on                    | Date of most recent payment, only returned for fully paid bills and bill refunds [[Learn more about bill refunds](https://support.freeagent.com/hc/en-gb/articles/115001222824-Record-a-bill-credit-note)]                                                                                                                                                                                                                                 | Date      |
@@ -120,6 +121,7 @@ Status: 200 OK
   "url":"https://api.freeagent.com/v2/bills/1",
   "contact":"https://api.freeagent.com/v2/contacts/1",
   "reference":"acsad",
+  "payment_reference":"acsad",
   "dated_on":"2020-07-28",
   "due_on":"2020-08-27",
   "currency":"GBP",
@@ -164,6 +166,7 @@ Show as XML
       <url>https://api.freeagent.com/v2/bills/1</url>
       <contact>https://api.freeagent.com/v2/contacts/1</contact>
       <reference>acsad</reference>
+      <payment-reference>acsad</payment-reference>
       <dated-on type="date">2020-07-28</dated-on>
       <due-on type="date">2020-08-27</due-on>
       <currency>GBP</currency>
@@ -221,6 +224,7 @@ Status: 200 OK
   "url":"https://api.freeagent.com/v2/bills/1",
   "contact":"https://api.freeagent.com/v2/contacts/1",
   "reference":"REF 001",
+  "payment_reference":"REF 001",
   "dated_on":"2020-07-28",
   "due_on":"2020-08-27",
   "currency":"GBP",
@@ -280,6 +284,7 @@ Show as XML
       <url>https://api.freeagent.com/v2/bills/1</url>
       <contact>https://api.freeagent.com/v2/contacts/1</contact>
       <reference>REF100</reference>
+      <payment-reference>REF100</payment-reference>
       <dated-on type="date">2020-07-28</dated-on>
       <due-on type="date">2020-08-27</due-on>
       <currency>GBP</currency>
@@ -348,6 +353,7 @@ Status: 200 OK
   "url":"https://api.freeagent.com/v2/bills/1",
   "contact":"https://api.freeagent.com/v2/contacts/1",
   "reference":"REF100",
+  "payment_reference":"REF100",
   "dated_on":"2020-09-14",
   "due_on":"2020-10-14",
   "currency":"GBP",
@@ -406,6 +412,7 @@ Show as XML
     <url>https://api.freeagent.com/v2/bills/1</url>
     <contact>https://api.freeagent.com/v2/contacts/1</contact>
     <reference>REF100</reference>
+    <payment-reference>REF100</payment-reference>
     <dated-on type="date">2020-09-14</dated-on>
     <due-on type="date">2020-10-14</due-on>
     <currency>GBP</currency>
@@ -484,6 +491,7 @@ under Attributes.
   "bill": {
     "contact": "https://api.freeagent.com/v2/contacts/1",
     "reference": "REF100",
+    "payment_reference": "REF100",
     "dated_on": "2020-09-14",
     "due_on": "2020-10-14",
     "bill_items": [
@@ -506,6 +514,7 @@ Show as XML
 <bill>
   <contact>https://api.freeagent.com/v2/contacts/1</contact>
   <reference>REF100</reference>
+  <payment-reference>REF100</payment-reference>
   <dated-on type="date">2020-09-14</dated-on>
   <due-on type="date">2020-10-14</due-on>
   <bill-items type="array">
@@ -534,6 +543,7 @@ Location: https://api.freeagent.com/v2/bills/12
   "url":"https://api.freeagent.com/v2/bills/12",
   "contact":"https://api.freeagent.com/v2/contacts/1",
   "reference":"REF100",
+  "payment_reference":"REF100",
   "dated_on":"2020-09-14",
   "due_on":"2020-10-14",
   "currency":"GBP",
@@ -592,6 +602,7 @@ Show as XML
     <url>https://api.freeagent.com/v2/bills/12</url>
     <contact>https://api.freeagent.com/v2/contacts/1</contact>
     <reference>REF100</reference>
+    <payment-reference>REF100</payment-reference>
     <dated-on type="date">2020-09-14</dated-on>
     <due-on type="date">2020-10-14</due-on>
     <currency>GBP</currency>
@@ -657,13 +668,14 @@ bill item.
 
 ### Example Single Item Request Body
 
-This example updates the bill's reference and updates the description & total
-value on the bill item.
+This example updates the bill's reference and payment reference, and updates the
+description & total value on the bill item.
 
 ```json
 {
   "bill": {
     "reference": "REF100",
+    "payment_reference": "REF100",
     "bill_items": [
       {
         "url": "https://api.freeagent.com/v2/bill_items/100001",
@@ -680,6 +692,7 @@ Show as XML
 <?xml version="1.0" encoding="UTF-8"?>
 <bill>
   <reference>REF100</reference>
+  <payment-reference>REF100</payment-reference>
   <bill-items type="array">
     <bill-item>
       <url>https://api.freeagent.com/v2/bill_items/100001</url>

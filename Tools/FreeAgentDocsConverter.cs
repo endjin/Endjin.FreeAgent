@@ -207,6 +207,16 @@ string ExtractContent(string html)
     RemoveNodes(bodyNode, "//ul[not(normalize-space())]");
     RemoveNodes(bodyNode, "//ol[not(normalize-space())]");
 
+    // Put header cells that are directly inside a thead into a row
+    var headers = bodyNode.SelectNodes("//thead[th]");
+    if (headers is not null)
+    {
+        foreach (var header in headers)
+        {
+            header.InnerHtml = $"<tr>{header.InnerHtml}</tr>";
+        }
+    }
+
     // Pre-process colspan rows (section headers within tables)
     PreProcessColspanRows(bodyNode);
 
@@ -415,6 +425,9 @@ string PostProcessLinks(string markdown)
 
 string PostProcessMarkdown(string markdown)
 {
+    // The HTML converter writes the line endings of the operating system, and the patterns below expect \n
+    markdown = markdown.ReplaceLineEndings("\n");
+
     // Remove multiple consecutive <br> tags
     markdown = Regex.Replace(markdown, @"(<br>\s*){2,}", "<br>");
 
@@ -441,8 +454,8 @@ string PostProcessMarkdown(string markdown)
     // Convert HTTP request code blocks from json to http language
     markdown = Regex.Replace(
         markdown,
-        @"```json\n((?:GET|POST|PUT|DELETE|PATCH)\s+https?://[^\n]+)\n```",
-        "```http\n$1\n```");
+        @"```json\n((?:(?:GET|POST|PUT|DELETE|PATCH)\s+https?://[^\n]+\n)+)```",
+        "```http\n$1```");
 
     // Convert HTTP status code blocks from json to http language (handles multi-line with Location headers)
     markdown = Regex.Replace(
@@ -666,8 +679,8 @@ List<string> FormatSingleTable(List<string> tableLines)
 
 List<string> ParseTableRow(string line)
 {
-    // Split by | and trim each cell
-    return line.Split('|')
+    // Split by |, but not by an escaped \|, and trim each cell
+    return Regex.Split(line, @"(?<!\\)\|")
         .Skip(1)  // Skip empty before first |
         .SkipLast(1)  // Skip empty after last |
         .Select(c => c.Trim())

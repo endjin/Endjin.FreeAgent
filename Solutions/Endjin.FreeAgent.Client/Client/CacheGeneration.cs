@@ -67,10 +67,6 @@ internal sealed class CacheGeneration
     /// </remarks>
     internal static readonly IReadOnlySet<Type> ReferenceData = new HashSet<Type>
     {
-        // The Construction Industry Scheme deduction bands chosen in the company's CIS settings, which no
-        // write through this client changes.
-        typeof(CisBands),
-
         // The EU member states' published VAT rates by country and date, set by each state.
         typeof(EcMossSalesTaxRates),
     };

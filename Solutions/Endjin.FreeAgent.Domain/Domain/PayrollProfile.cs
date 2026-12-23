@@ -167,4 +167,25 @@ public record PayrollProfile
     /// </value>
     [JsonPropertyName("updated_at")]
     public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>
+    /// Gets the employee number of the employee, which HMRC also uses.
+    /// </summary>
+    [JsonPropertyName("payroll_reference")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PayrollReference { get; init; }
+
+    /// <summary>
+    /// Gets the date when the employment ends. Only if the employee is leaving in this tax year.
+    /// </summary>
+    [JsonPropertyName("employment_ends_on")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? EmploymentEndsOn { get; init; }
+
+    /// <summary>
+    /// Gets whether the employee makes pension contributions: <c>making_contributions</c>, <c>opted_out</c> or <c>not_eligible</c>.
+    /// </summary>
+    [JsonPropertyName("pension_contribution_selection")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PensionContributionSelection { get; init; }
 }

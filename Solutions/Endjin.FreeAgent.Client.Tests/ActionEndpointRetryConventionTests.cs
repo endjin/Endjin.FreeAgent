@@ -38,7 +38,7 @@ public class ActionEndpointRetryConventionTests
     /// <summary>
     /// The number of public methods that call action endpoints. Update it when an action is added or removed.
     /// </summary>
-    private const int ExpectedActionMethodCount = 36;
+    private const int ExpectedActionMethodCount = 40;
 
     /// <summary>
     /// Fragments that appear in action endpoint paths and in no resource path.

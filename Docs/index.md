@@ -22,3 +22,12 @@ organises resources according to REST.
 - Talk to other developers about the FreeAgent API at the [FreeAgent API
 Discussion Group](https://api-discuss.freeagent.com)
 - Learn about the [API for Accountancy Practices](accountancy_practice_api.md), which provides accountants and bookkeepers who use FreeAgent secure access their clients' accounts
+
+## How to join our [Integrations Directory](https://www.freeagent.com/integrations/)
+
+Please email your request to integrationsrequests@freeagent.com.
+
+To qualify for a listing, your integration must have at least three 
+paying customers, and you must commit to providing first-line support 
+and ongoing maintenance. Integrations without paying customers are 
+evaluated on a case by case basis.

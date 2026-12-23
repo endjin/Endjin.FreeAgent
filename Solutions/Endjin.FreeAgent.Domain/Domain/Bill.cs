@@ -460,4 +460,11 @@ public record Bill
     [JsonPropertyName("updated_at")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>
+    /// Gets the reference to quote when paying the bill. Up to 18 letters, numbers and spaces.
+    /// </summary>
+    [JsonPropertyName("payment_reference")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PaymentReference { get; init; }
 }

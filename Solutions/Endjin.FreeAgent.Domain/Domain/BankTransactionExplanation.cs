@@ -545,4 +545,25 @@ public record BankTransactionExplanation
     [JsonPropertyName("updated_at")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? UpdatedAt { get; init; }
+
+    /// <summary>
+    /// Gets the URI of the contact whose opening balance this explanation pays. Only valid in the categories for initial debtors (681) and initial creditors (796).
+    /// </summary>
+    [JsonPropertyName("direct_contact")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? DirectContact { get; init; }
+
+    /// <summary>
+    /// Gets the tracking groups and the labels that apply. <see langword="null"/> if there are none. FreeAgent ignores this in requests: use <see cref="TrackingGroupLabels"/>.
+    /// </summary>
+    [JsonPropertyName("tracking_groups")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<TrackingGroup>? TrackingGroups { get; init; }
+
+    /// <summary>
+    /// Gets the URIs of the tracking group labels to set. They replace the current labels, and an empty list removes them all. Never in a response: read <see cref="TrackingGroups"/>.
+    /// </summary>
+    [JsonPropertyName("tracking_group_labels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<Uri>? TrackingGroupLabels { get; init; }
 }

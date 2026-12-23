@@ -17,13 +17,13 @@ public class ResourceConventionTests
     /// <summary>
     /// The number of resource classes exposed as properties of <see cref="FreeAgentClient"/>.
     /// </summary>
-    private const int ExpectedExposedResourceCount = 52;
+    private const int ExpectedExposedResourceCount = 57;
 
     /// <summary>
     /// The number of public resource classes in the client assembly, including those that callers
     /// construct directly rather than reach through a <see cref="FreeAgentClient"/> property.
     /// </summary>
-    private const int ExpectedResourceTypeCount = 52;
+    private const int ExpectedResourceTypeCount = 57;
 
     /// <summary>
     /// Methods allowed to omit a trailing <see cref="CancellationToken"/>, as "Type.Method(ParameterTypes)".

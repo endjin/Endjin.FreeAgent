@@ -323,7 +323,7 @@ public class DocumentationVerificationTests
     [TestMethod]
     public void VerifySelfAssessmentReturnsDocs()
     {
-        string markdown = File.ReadAllText(Path.Combine(DocsPath, "self_assessment_returns.md"));
+        string markdown = File.ReadAllText(Path.Combine(DocsPath, "income_tax_returns.md"));
         VerifyEndpoint<SelfAssessmentReturnsRoot>(markdown, "GET https://api.freeagent.com/v2/users/:user_id/self_assessment_returns");
         VerifyEndpoint<SelfAssessmentReturnRoot>(markdown, "GET https://api.freeagent.com/v2/users/:user_id/self_assessment_returns/:period_ends_on");
         VerifyEndpoint<SelfAssessmentReturnRoot>(markdown, "PUT https://api.freeagent.com/v2/users/:user_id/self_assessment_returns/:period_ends_on/mark_as_filed");
@@ -445,5 +445,33 @@ public class DocumentationVerificationTests
                 currentIndex = jsonEndIndex;
             }
         }
+    }
+
+    [TestMethod]
+    [DataRow("account_locks", "GET https://api.freeagent.com/v2/account_locks", typeof(AccountLocksRoot))]
+    [DataRow("account_locks", "PUT https://api.freeagent.com/v2/account_locks", typeof(AccountLockRoot))]
+    [DataRow("cis_settings", "GET https://api.freeagent.com/v2/cis_settings", typeof(CisSettingsRoot))]
+    [DataRow("cis_settings", "PUT https://api.freeagent.com/v2/cis_settings", typeof(CisSettingsRoot))]
+    [DataRow("tracking_groups", "GET https://api.freeagent.com/v2/tracking_groups", typeof(TrackingGroupsRoot))]
+    [DataRow("tracking_groups", "GET https://api.freeagent.com/v2/tracking_groups/:id", typeof(TrackingGroupRoot))]
+    [DataRow("mtd_income_tax_returns", "GET https://api.freeagent.com/v2/users/:user_id/income_tax", typeof(IncomeTaxReturnsRoot))]
+    [DataRow("mtd_income_tax_returns", "GET https://api.freeagent.com/v2/users/:user_id/income_tax/mtd", typeof(IncomeTaxReturnsRoot))]
+    [DataRow("mtd_income_tax_returns", "GET https://api.freeagent.com/v2/users/:user_id/income_tax/mtd/:period_ends_on", typeof(IncomeTaxReturnRoot))]
+    [DataRow("accountancy_practice_api", "GET https://api.freeagent.com/v2/account_managers", typeof(AccountManagersRoot))]
+    [DataRow("accountancy_practice_api", "GET https://api.freeagent.com/v2/account_managers/:id", typeof(AccountManagerRoot))]
+    [DataRow("accountancy_practice_api", "GET https://api.freeagent.com/v2/practice", typeof(AccountancyPractice))]
+    [DataRow("vat_returns", "GET https://api.freeagent.com/v2/vat_returns/:period_ends_on", typeof(VatReturnRoot))]
+    public void DocumentedExample_HasNoAttributeThatTheModelLacks(string page, string endpoint, Type root)
+    {
+        // Arrange
+        string markdown = File.ReadAllText(Path.Combine(DocsPath, page + ".md")).ReplaceLineEndings("\n");
+        int start = markdown.IndexOf(endpoint + "\n", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(-1);
+        int json = markdown.IndexOf("```json\n{", start, StringComparison.Ordinal) + "```json\n".Length;
+        string example = markdown[json..markdown.IndexOf("```", json, StringComparison.Ordinal)];
+
+        // Act and assert
+        JsonSerializerOptions strict = new(Options) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+        JsonSerializer.Deserialize(example, root, strict).ShouldNotBeNull();
     }
 }
