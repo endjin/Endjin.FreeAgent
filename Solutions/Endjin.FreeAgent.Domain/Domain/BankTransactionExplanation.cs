@@ -423,15 +423,16 @@ public record BankTransactionExplanation
     public int? StockAlteringQuantity { get; init; }
 
     /// <summary>
-    /// Gets the URI reference to the capital asset (read-only).
+    /// Gets the capital asset that this explanation buys.
     /// </summary>
     /// <value>
-    /// The URI of the capital asset associated with this explanation. This is a read-only field
-    /// set by the system for capital asset transactions.
+    /// In a response, the URI of the asset. In a request, set <see cref="CapitalAssetReference.DepreciationProfile"/> to
+    /// create the asset or to change how it depreciates. An asset that was created with a depreciation profile can be
+    /// changed only with a depreciation profile: FreeAgent rejects the older depreciation schedule for it.
     /// </value>
     [JsonPropertyName("capital_asset")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public Uri? CapitalAsset { get; init; }
+    public CapitalAssetReference? CapitalAsset { get; init; }
 
     /// <summary>
     /// Gets the URI reference to the asset being disposed.
@@ -464,6 +465,66 @@ public record BankTransactionExplanation
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     [Obsolete("This field is deprecated in the FreeAgent API.")]
     public int? AssetLifeYears { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether FreeAgent guessed this explanation and it awaits approval.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> if the explanation awaits approval; otherwise, <see langword="false"/>.
+    /// </value>
+    [JsonPropertyName("marked_for_review")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? MarkedForReview { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the explanation cannot be changed. This is read-only.
+    /// </summary>
+    /// <value>
+    /// <see langword="true"/> if the explanation is locked; otherwise, <see langword="false"/>.
+    /// </value>
+    [JsonPropertyName("is_locked")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsLocked { get; init; }
+
+    /// <summary>
+    /// Gets the names of the attributes that cannot be changed. This is read-only.
+    /// </summary>
+    /// <value>
+    /// The names of the attributes, as in the FreeAgent API.
+    /// </value>
+    [JsonPropertyName("locked_attributes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<string>? LockedAttributes { get; init; }
+
+    /// <summary>
+    /// Gets the reason why the explanation is locked. This is read-only.
+    /// </summary>
+    /// <value>
+    /// The reason, or <see langword="null"/> if the explanation is not locked.
+    /// </value>
+    [JsonPropertyName("locked_reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LockedReason { get; init; }
+
+    /// <summary>
+    /// Gets the URI of the explanation of the other side of a transfer between bank accounts. This is read-only.
+    /// </summary>
+    /// <value>
+    /// The URI of the explanation in the other bank account.
+    /// </value>
+    [JsonPropertyName("linked_transfer_explanation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? LinkedTransferExplanation { get; init; }
+
+    /// <summary>
+    /// Gets the URI of the bank account on the other side of a transfer. This is read-only.
+    /// </summary>
+    /// <value>
+    /// The URI of the other bank account.
+    /// </value>
+    [JsonPropertyName("linked_transfer_account")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? LinkedTransferAccount { get; init; }
 
     /// <summary>
     /// Gets the date and time when this explanation was created.
