@@ -39,7 +39,7 @@ public class OAuth2Service : IOAuth2Service
     private readonly IMemoryCache cache;
     private readonly ILogger<OAuth2Service> logger;
     private readonly SemaphoreSlim tokenRefreshSemaphore = new(1, 1);
-    private const string TokenCacheKey = "FreeAgent:OAuth2:Token";
+    private readonly string tokenCacheKey;
 
     // The refresh whose OnRefreshTokenRotated callback this execution flow is part of, if any. That refresh holds the
     // refresh lock until the callback returns. Work that outlives the callback waits for the lock as usual.
@@ -70,6 +70,13 @@ public class OAuth2Service : IOAuth2Service
         this.logger = logger;
 
         options.Validate();
+
+        // The key must identify the account, because services for different accounts can use the same cache, and it must
+        // not change when the refresh token is rotated.
+        CacheScope scope = string.IsNullOrEmpty(options.RefreshToken)
+            ? CacheScope.ForOwner(options.TokenEndpoint, this)
+            : CacheScope.ForCredentials(options.TokenEndpoint, options.ClientId, options.RefreshToken);
+        this.tokenCacheKey = $"FreeAgent:{scope.Key}:OAuth2:Token";
     }
 
     /// <summary>
@@ -88,7 +95,7 @@ public class OAuth2Service : IOAuth2Service
     public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default)
     {
         // Try to get token from cache
-        if (cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
+        if (cache.TryGetValue<TokenInfo>(tokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
         {
             // Check if token is still valid (with buffer)
             if (cachedToken.ExpiresAt > DateTime.UtcNow.AddSeconds(options.TokenRefreshBufferSeconds))
@@ -145,7 +152,7 @@ public class OAuth2Service : IOAuth2Service
     /// <returns>The cached access token, or <see langword="null"/> if there is none.</returns>
     internal string? PeekCachedAccessToken()
     {
-        return cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) ? cachedToken?.AccessToken : null;
+        return cache.TryGetValue<TokenInfo>(tokenCacheKey, out TokenInfo? cachedToken) ? cachedToken?.AccessToken : null;
     }
 
     /// <summary>
@@ -192,7 +199,7 @@ public class OAuth2Service : IOAuth2Service
         try
         {
             // Double-check after acquiring lock. A token the server rejected is never reused, even if it has not expired.
-            if (reuseCachedToken && cache.TryGetValue<TokenInfo>(TokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
+            if (reuseCachedToken && cache.TryGetValue<TokenInfo>(tokenCacheKey, out TokenInfo? cachedToken) && cachedToken != null)
             {
                 if (cachedToken.ExpiresAt > DateTime.UtcNow.AddSeconds(options.TokenRefreshBufferSeconds)
                     && !string.Equals(cachedToken.AccessToken, rejectedAccessToken, StringComparison.Ordinal))
@@ -282,7 +289,7 @@ public class OAuth2Service : IOAuth2Service
                 AbsoluteExpiration = expiresAt
             };
 
-            cache.Set(TokenCacheKey, tokenInfo, cacheOptions);
+            cache.Set(tokenCacheKey, tokenInfo, cacheOptions);
 
             this.logger.LogInformation("Access token refreshed successfully, expires at {ExpiresAt}", expiresAt);
 
@@ -430,7 +437,7 @@ public class OAuth2Service : IOAuth2Service
         {
             AbsoluteExpiration = expiresAt
         };
-        cache.Set(TokenCacheKey, tokenInfo, cacheOptions);
+        cache.Set(tokenCacheKey, tokenInfo, cacheOptions);
 
         logger.LogInformation("Authorization code exchanged successfully");
 
@@ -447,7 +454,7 @@ public class OAuth2Service : IOAuth2Service
     /// </remarks>
     public void ClearTokenCache()
     {
-        cache.Remove(TokenCacheKey);
+        cache.Remove(tokenCacheKey);
         logger.LogDebug("Token cache cleared");
     }
 

@@ -308,4 +308,123 @@ public class CacheSharingTests
             ? $$"""{"url":"{{url}}","organisation_name":"{{this.secondContactName}}","account_balance":"{{this.secondContactBalance}}"}"""
             : $$"""{"url":"{{url}}","organisation_name":"First","account_balance":"0"}""";
     }
+
+    [TestMethod]
+    public async Task SharedCache_DifferentAccountsAndSandbox_UseTheirOwnTokensAndData()
+    {
+        // Arrange: each client has its own credentials, and the server answers with the account of the token it gets.
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        AccountServer server = new();
+        FreeAgentClient[] clients =
+        [
+            CreateAccountClient(cache, server, "acme", useSandbox: false),
+            CreateAccountClient(cache, server, "globex", useSandbox: false),
+            CreateAccountClient(cache, server, "acme", useSandbox: true),
+        ];
+
+        // Act
+        List<string?> names = [];
+        foreach (FreeAgentClient client in clients)
+        {
+            names.Add((await client.Company.GetAsync()).Name);
+            names.Add((await client.Company.GetAsync()).Name);
+        }
+
+        // Assert
+        names.ShouldBe(
+        [
+            "acme@api.freeagent.com", "acme@api.freeagent.com",
+            "globex@api.freeagent.com", "globex@api.freeagent.com",
+            "acme@api.sandbox.freeagent.com", "acme@api.sandbox.freeagent.com",
+        ]);
+        server.TokenRequests.ShouldBe(3);
+        server.Reads.ShouldBe(3);
+    }
+
+    [TestMethod]
+    public async Task SharedCache_SameCredentials_ShareTheTokenAndData()
+    {
+        // Arrange
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        AccountServer server = new();
+
+        // Act
+        await CreateAccountClient(cache, server, "acme", useSandbox: false).Company.GetAsync();
+        await CreateAccountClient(cache, server, "acme", useSandbox: false).Company.GetAsync();
+
+        // Assert
+        server.TokenRequests.ShouldBe(1);
+        server.Reads.ShouldBe(1);
+    }
+
+    [TestMethod]
+    public void SharedCache_CustomProviders_ShareOnlyForTheSameProviderInstance()
+    {
+        // Arrange
+        using MemoryCache cache = new(new MemoryCacheOptions());
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        ILoggerFactory loggers = Substitute.For<ILoggerFactory>();
+        IAuthenticationProvider provider = Substitute.For<IAuthenticationProvider>();
+        FreeAgentClient first = new(provider, cache, factory, loggers);
+
+        // Act and assert
+        new FreeAgentClient(provider, cache, factory, loggers).GetCacheGeneration<Invoices>(cache)
+            .ShouldBeSameAs(first.GetCacheGeneration<Invoices>(cache));
+        new FreeAgentClient(provider, cache, factory, loggers, FreeAgentOptions.SandboxApiBaseUrl).GetCacheGeneration<Invoices>(cache)
+            .ShouldNotBeSameAs(first.GetCacheGeneration<Invoices>(cache));
+        new FreeAgentClient(Substitute.For<IAuthenticationProvider>(), cache, factory, loggers).GetCacheGeneration<Invoices>(cache)
+            .ShouldNotBeSameAs(first.GetCacheGeneration<Invoices>(cache));
+    }
+
+    [TestMethod]
+    public void CacheKeys_DoNotContainCredentials()
+    {
+        // Act
+        string key = CacheScope.ForCredentials(FreeAgentOptions.ProductionApiBaseUrl, "client-id", "refresh-token").Key;
+
+        // Assert
+        key.ShouldNotContain("client-id");
+        key.ShouldNotContain("refresh-token");
+    }
+
+    private static FreeAgentClient CreateAccountClient(IMemoryCache cache, AccountServer server, string account, bool useSandbox)
+    {
+        IHttpClientFactory factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(server, disposeHandler: false));
+        FreeAgentOptions options = new() { ClientId = "app", ClientSecret = "secret", RefreshToken = account, UseSandbox = useSandbox };
+
+        return new FreeAgentClient(options, cache, factory, Substitute.For<ILoggerFactory>());
+    }
+
+    /// <summary>
+    /// A server where the refresh token is the account's name, and the company's name is the access token's.
+    /// </summary>
+    private sealed class AccountServer : HttpMessageHandler
+    {
+        public int TokenRequests { get; private set; }
+
+        public int Reads { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string host = request.RequestUri!.Host;
+            string body;
+            if (request.RequestUri.AbsolutePath == "/v2/token_endpoint")
+            {
+                this.TokenRequests++;
+                string form = await request.Content!.ReadAsStringAsync(cancellationToken);
+                string account = form.Split('&').Single(p => p.StartsWith("refresh_token=", StringComparison.Ordinal))["refresh_token=".Length..];
+
+                // Rotate the refresh token, which must not change what the client shares.
+                body = $$"""{"access_token":"{{account}}@{{host}}","token_type":"bearer","expires_in":3600,"refresh_token":"rotated-{{account}}"}""";
+            }
+            else
+            {
+                this.Reads++;
+                body = $$$"""{"company":{"name":"{{{request.Headers.Authorization!.Parameter}}}"}}""";
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        }
+    }
 }

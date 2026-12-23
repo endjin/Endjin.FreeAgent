@@ -46,6 +46,10 @@ namespace Endjin.FreeAgent.Client;
 /// classes' data after each write. Only <see cref="ReferenceData"/>, which no write can change, keeps a
 /// generation per class. See <see cref="For"/>.
 /// </para>
+/// <para>
+/// Generations and cache keys belong to a <see cref="CacheScope"/>, so clients for different accounts that use the same
+/// cache neither read nor expire each other's entries.
+/// </para>
 /// </remarks>
 internal sealed class CacheGeneration
 {
@@ -75,9 +79,10 @@ internal sealed class CacheGeneration
     /// The generations of each cache. A weak table, so a cache and its generations are collected together;
     /// it is not an entry in the cache, so eviction or compaction cannot drop it.
     /// </summary>
-    private static readonly ConditionalWeakTable<IMemoryCache, Generations> GenerationsByCache = new();
+    private static readonly ConditionalWeakTable<IMemoryCache, CacheGenerations> GenerationsByCache = new();
 
     private readonly IMemoryCache cache;
+    private readonly string keyPrefix;
     private readonly Lock invalidating = new();
     private CancellationTokenSource source = new();
 
@@ -85,9 +90,11 @@ internal sealed class CacheGeneration
     /// Initializes a new instance of the <see cref="CacheGeneration"/> class.
     /// </summary>
     /// <param name="cache">The cache the entries are added to.</param>
-    internal CacheGeneration(IMemoryCache cache)
+    /// <param name="keyPrefix">Text added to the start of every cache key.</param>
+    internal CacheGeneration(IMemoryCache cache, string keyPrefix = "")
     {
         this.cache = cache;
+        this.keyPrefix = keyPrefix;
     }
 
     /// <summary>
@@ -96,22 +103,24 @@ internal sealed class CacheGeneration
     /// </summary>
     /// <param name="resource">The resource class.</param>
     /// <param name="cache">The cache the resource class adds its entries to.</param>
-    /// <returns>The generation. The same instance is returned for the same class and cache.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="resource"/> or <paramref name="cache"/> is null.</exception>
+    /// <param name="scope">The account whose data is cached.</param>
+    /// <returns>The generation. The same instance is returned for the same class, cache and scope.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
     /// <remarks>
-    /// The cache keys are the same for every client, so the generations must be too: if two clients that
-    /// share a cache had their own generations, a write through one would not expire what the other cached
+    /// The cache keys are the same for every client in a scope, so the generations must be too: if two clients for one
+    /// account that share a cache had their own generations, a write through one would not expire what the other cached
     /// under the same key, and the writer would read the other client's stale entry. Separate caches keep
     /// separate generations.
     /// </remarks>
-    internal static CacheGeneration For(Type resource, IMemoryCache cache)
+    internal static CacheGeneration For(Type resource, IMemoryCache cache, CacheScope scope)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(scope);
 
-        Generations generations = GenerationsByCache.GetValue(cache, static c => new Generations(c));
+        Generations generations = GenerationsByCache.GetValue(cache, static c => new CacheGenerations(c)).For(scope);
         return ReferenceData.Contains(resource)
-            ? generations.Reference.GetOrAdd(resource, static (_, c) => new CacheGeneration(c), cache)
+            ? generations.Reference.GetOrAdd(resource, static (_, g) => g.Create(), generations)
             : generations.Shared;
     }
 
@@ -173,7 +182,7 @@ internal sealed class CacheGeneration
     /// </returns>
     internal bool TryGet<T>(string key, out T? value)
     {
-        if (this.cache.TryGetValue(key, out object? stored)
+        if (this.cache.TryGetValue(this.keyPrefix + key, out object? stored)
             && stored is Entry<T> entry
             && !entry.Generation.IsCancellationRequested)
         {
@@ -225,7 +234,7 @@ internal sealed class CacheGeneration
         };
         options.AddExpirationToken(new CancellationChangeToken(generation));
 
-        this.cache.Set(key, new Entry<T>(value, generation), options);
+        this.cache.Set(this.keyPrefix + key, new Entry<T>(value, generation), options);
     }
 
     /// <summary>
@@ -272,20 +281,45 @@ internal sealed class CacheGeneration
     internal sealed record Entry<T>(T Value, CancellationToken Generation);
 
     /// <summary>
-    /// The generations of one cache: the one shared by every class whose data writes can change, and one
+    /// The generations of one cache, by scope.
+    /// </summary>
+    /// <param name="cache">The cache.</param>
+    private sealed class CacheGenerations(IMemoryCache cache)
+    {
+        // A client created later with the same credentials can read entries that are still cached, so these must last
+        // as long as the cache: with a new generation, a write would not expire the older entries.
+        private readonly ConcurrentDictionary<string, Generations> byCredentials = new();
+
+        // Nothing can join these scopes once their owner has gone, so they are collected with it.
+        private readonly ConditionalWeakTable<object, ConcurrentDictionary<string, Generations>> byOwner = new();
+
+        public Generations For(CacheScope scope) =>
+            (scope.Owner is null ? this.byCredentials : this.byOwner.GetValue(scope.Owner, static _ => new()))
+                .GetOrAdd(scope.Key, static (key, c) => new Generations(c, $"FreeAgent:{key}:"), cache);
+    }
+
+    /// <summary>
+    /// The generations of one scope in one cache: the one shared by every class whose data writes can change, and one
     /// for each class in <see cref="ReferenceData"/>.
     /// </summary>
     /// <param name="cache">The cache.</param>
-    private sealed class Generations(IMemoryCache cache)
+    /// <param name="keyPrefix">The text that starts the key of every entry in the scope.</param>
+    private sealed class Generations(IMemoryCache cache, string keyPrefix)
     {
         /// <summary>
         /// Gets the generation shared by every class whose data writes can change.
         /// </summary>
-        public CacheGeneration Shared { get; } = new(cache);
+        public CacheGeneration Shared { get; } = new(cache, keyPrefix);
 
         /// <summary>
         /// Gets the generation of each reference data class.
         /// </summary>
         public ConcurrentDictionary<Type, CacheGeneration> Reference { get; } = new();
+
+        /// <summary>
+        /// Creates a generation for a reference data class.
+        /// </summary>
+        /// <returns>The new generation.</returns>
+        public CacheGeneration Create() => new(cache, keyPrefix);
     }
 }
