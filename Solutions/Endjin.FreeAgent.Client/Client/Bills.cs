@@ -309,7 +309,12 @@ public class Bills
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        BillRoot? result = await response.Content.ReadFromJsonAsync<BillRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BillRoot? result = await response.Content.ReadOptionalJsonAsync<BillRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Bill ?? throw new InvalidOperationException("Failed to deserialize bill response.");
     }

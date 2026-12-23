@@ -274,7 +274,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? result = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? result = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -322,7 +327,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -352,7 +362,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -382,7 +397,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_approved"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -412,7 +432,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_rejected"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -443,7 +468,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_invoice"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -507,7 +537,7 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }
@@ -543,7 +573,12 @@ public partial class Estimates
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimatesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken)).ConfigureAwait(false);
 
-        EstimateRoot? root = await response.Content.ReadFromJsonAsync<EstimateRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Estimate ?? throw new InvalidOperationException("Failed to deserialize estimate response.");
     }

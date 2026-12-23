@@ -172,7 +172,12 @@ public class Webhooks
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/webhooks/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
-        WebhookRoot? root = await response.Content.ReadFromJsonAsync<WebhookRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        WebhookRoot? root = await response.Content.ReadOptionalJsonAsync<WebhookRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Webhook ?? throw new InvalidOperationException("Failed to update webhook");
     }

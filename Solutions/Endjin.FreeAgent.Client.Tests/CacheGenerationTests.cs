@@ -852,9 +852,9 @@ public partial class CacheGenerationTests
         {
             await WriteCases[resourceName](this.freeAgentClient, this.cache);
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException { StatusCode: null })
         {
-            // The response arrived, and the cache was invalidated, before its empty body was read.
+            // The response arrived, and the cache was invalidated, before its body, which has no resource, was read.
         }
     }
 
@@ -928,7 +928,7 @@ public partial class CacheGenerationTests
 
     /// <summary>
     /// Answers every GET with the list body, counting them, and can hold one GET until released.
-    /// Every other request is counted as a write and gets an empty body with the write status.
+    /// Every other request is counted as a write and gets the write body with the write status.
     /// </summary>
     private sealed class GatedHandler : HttpMessageHandler
     {
@@ -939,6 +939,8 @@ public partial class CacheGenerationTests
         private int holdNextList;
 
         public string ListBody { get; set; } = "{}";
+
+        public string WriteBody { get; set; } = "{}";
 
         public HttpStatusCode WriteStatus { get; set; } = HttpStatusCode.OK;
 
@@ -975,7 +977,7 @@ public partial class CacheGenerationTests
             }
 
             Interlocked.Increment(ref this.writeRequests);
-            return new HttpResponseMessage(this.WriteStatus) { Content = new StringContent(string.Empty) };
+            return new HttpResponseMessage(this.WriteStatus) { Content = new StringContent(this.WriteBody) };
         }
     }
 }

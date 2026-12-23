@@ -373,4 +373,72 @@ public partial class CacheGenerationTests
             };
         }
     }
+
+    /// <summary>
+    /// Gets the writes that need a response body, with the reason. FreeAgent documents a body for all of them.
+    /// </summary>
+    private static Dictionary<string, string> WritesThatNeedABody { get; } = new(StringComparer.Ordinal)
+    {
+        ["Categories.DeleteAsync(String, CancellationToken)"] = "The category it returns no longer exists.",
+        ["Estimates.DuplicateAsync(String, CancellationToken)"] = "Only the body has the new estimate's URL.",
+        ["Invoices.ConvertToCreditNoteAsync(String, CancellationToken)"] = "Only the body has the new credit note's URL.",
+        ["Invoices.DuplicateAsync(String, CancellationToken)"] = "Only the body has the new invoice's URL.",
+    };
+
+    /// <summary>
+    /// Gets the updates and actions that return the resource they changed.
+    /// </summary>
+    public static IEnumerable<object[]> WritesThatReturnAnExistingResource => EveryWriteMethods()
+        .Where(m => m.ReturnType.IsGenericType
+            && !m.Name.StartsWith("Create", StringComparison.Ordinal)
+            && !m.Name.StartsWith("Upload", StringComparison.Ordinal)
+            && !m.Name.StartsWith("Add", StringComparison.Ordinal)
+            && !WritesThatNeedABody.ContainsKey(Signature(m)))
+        .Select(m => new object[] { Signature(m) });
+
+    [TestMethod]
+    [DynamicData(nameof(WritesThatReturnAnExistingResource))]
+    public async Task WriteWhoseResponseHasNoBody_ReadsTheResourceInstead(string signature)
+    {
+        // Arrange: the write succeeds without a body, and the read that follows gets a 404, which identifies it.
+        List<(HttpMethod Method, string Path)> requests = [];
+        this.handler.Responder = request =>
+        {
+            requests.Add((request.Method, request.RequestUri!.AbsolutePath));
+            return Task.FromResult(new HttpResponseMessage(requests.Count == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound) { Content = new StringContent(string.Empty) });
+        };
+
+        // Act
+        Exception? failure = await Catch(Invoke(this.freeAgentClient, this.cache, EveryWriteMethods().Single(m => Signature(m) == signature)));
+
+        // Assert
+        if (signature.StartsWith("EstimateItems.", StringComparison.Ordinal))
+        {
+            // FreeAgent has no endpoint that reads one estimate item.
+            failure.ShouldBeNull();
+            requests.Count.ShouldBe(1);
+            return;
+        }
+
+        failure.ShouldBeOfType<FreeAgentApiException>().StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        requests.Count.ShouldBe(2);
+        requests[1].Method.ShouldBe(HttpMethod.Get);
+        requests[0].Path.ShouldStartWith(requests[1].Path);
+    }
+
+    [TestMethod]
+    public async Task ActionWhoseResponseHasNoBody_ReturnsTheResourceItReads()
+    {
+        // Arrange
+        this.handler.WriteBody = string.Empty;
+        this.handler.ListBody = """{"invoice":{"url":"https://api.freeagent.com/v2/invoices/1","status":"Sent"}}""";
+
+        // Act
+        Invoice invoice = await this.freeAgentClient.Invoices.SendEmailAsync("1", new InvoiceEmail());
+
+        // Assert: the email was requested once.
+        invoice.Status.ShouldBe("Sent");
+        this.handler.WriteRequests.ShouldBe(1);
+        this.handler.ListRequests.ShouldBe(1);
+    }
 }

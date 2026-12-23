@@ -169,7 +169,12 @@ public class BankAccounts
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankAccountsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        BankAccountRoot? result = await response.Content.ReadFromJsonAsync<BankAccountRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BankAccountRoot? result = await response.Content.ReadOptionalJsonAsync<BankAccountRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.BankAccount ?? throw new InvalidOperationException("Failed to deserialize bank account response.");
     }

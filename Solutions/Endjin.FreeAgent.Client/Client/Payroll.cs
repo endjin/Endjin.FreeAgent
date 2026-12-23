@@ -162,8 +162,12 @@ public class Payroll
             new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_paid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        PayrollYearRoot? root = await response.Content.ReadOptionalJsonAsync<PayrollYearRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetPayrollYearAsync(year, cancellationToken).ConfigureAwait(false);
+        }
 
         if (root == null)
         {
@@ -198,8 +202,12 @@ public class Payroll
             HttpMethod.Get,
             new Uri(this.client.ApiBaseUrl, $"/v2/payroll/{year}/payments/{Uri.EscapeDataString(paymentDate)}/mark_as_unpaid"), contentFactory: null, cancellationToken)).ConfigureAwait(false);
 
-        PayrollYearRoot? root = await response.Content.ReadFromJsonAsync<PayrollYearRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        PayrollYearRoot? root = await response.Content.ReadOptionalJsonAsync<PayrollYearRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetPayrollYearAsync(year, cancellationToken).ConfigureAwait(false);
+        }
 
         if (root == null)
         {

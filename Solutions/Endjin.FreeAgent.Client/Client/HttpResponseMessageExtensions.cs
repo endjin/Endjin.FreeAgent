@@ -47,6 +47,25 @@ public static class HttpResponseMessageExtensions
             ?? throw new InvalidOperationException("Failed to deserialize JSON response.");
     }
 
+    /// <summary>
+    /// Reads the content as JSON, or returns <see langword="null"/> if there is no content.
+    /// </summary>
+    /// <typeparam name="T">The type to deserialize the JSON content to.</typeparam>
+    /// <param name="content">The HTTP content of a successful response.</param>
+    /// <param name="cancellationToken">A cancellation token to cancel the operation.</param>
+    /// <returns>The deserialized object, or <see langword="null"/> if the content is empty.</returns>
+    /// <exception cref="JsonException">Thrown when the content is not empty and is not valid JSON.</exception>
+    /// <remarks>
+    /// FreeAgent's documentation shows only a status code, without a body, for most updates and actions. When such a
+    /// response arrives the write has already happened, so it must not look like a failure: the caller would repeat it.
+    /// </remarks>
+    internal static async Task<T?> ReadOptionalJsonAsync<T>(this HttpContent content, CancellationToken cancellationToken)
+        where T : class
+    {
+        byte[] body = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+
+        return body.Length == 0 ? null : JsonSerializer.Deserialize<T>(body, SharedJsonOptions.SourceGenOptions);
+    }
 
     /// <summary>
     /// Ensures the HTTP response was successful and reads the content as JSON in a single operation.

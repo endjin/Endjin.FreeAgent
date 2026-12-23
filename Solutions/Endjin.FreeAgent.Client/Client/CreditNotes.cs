@@ -307,7 +307,12 @@ public class CreditNotes
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken)).ConfigureAwait(false);
 
-        CreditNoteRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CreditNoteRoot? result = await response.Content.ReadOptionalJsonAsync<CreditNoteRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -391,7 +396,12 @@ public class CreditNotes
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadOptionalJsonAsync<CreditNoteRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -421,7 +431,12 @@ public class CreditNotes
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new { }), cancellationToken)).ConfigureAwait(false);
 
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadOptionalJsonAsync<CreditNoteRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }
@@ -458,7 +473,12 @@ public class CreditNotes
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNotesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken)).ConfigureAwait(false);
 
-        CreditNoteRoot? root = await response.Content.ReadFromJsonAsync<CreditNoteRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CreditNoteRoot? root = await response.Content.ReadOptionalJsonAsync<CreditNoteRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CreditNote ?? throw new InvalidOperationException("Failed to deserialize credit note response.");
     }

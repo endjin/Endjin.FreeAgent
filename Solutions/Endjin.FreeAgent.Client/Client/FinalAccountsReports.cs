@@ -143,7 +143,12 @@ public class FinalAccountsReports
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_filed"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        FinalAccountsReportRoot? root = await response.Content.ReadOptionalJsonAsync<FinalAccountsReportRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.FinalAccountsReport ?? throw new InvalidOperationException("Failed to mark Final Accounts report as filed");
     }
@@ -173,7 +178,12 @@ public class FinalAccountsReports
             new Uri(this.client.ApiBaseUrl, $"/v2/final_accounts_reports/{periodEndsOnFormatted}/mark_as_unfiled"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        FinalAccountsReportRoot? root = await response.Content.ReadFromJsonAsync<FinalAccountsReportRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        FinalAccountsReportRoot? root = await response.Content.ReadOptionalJsonAsync<FinalAccountsReportRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndDateAsync(periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.FinalAccountsReport ?? throw new InvalidOperationException("Failed to mark Final Accounts report as unfiled");
     }

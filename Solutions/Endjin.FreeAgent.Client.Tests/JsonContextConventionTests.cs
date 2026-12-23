@@ -80,7 +80,7 @@ public class JsonContextConventionTests
         HashSet<MethodInfo> methods =
         [
             .. typeof(ClientBase).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "PostJsonAsync" or "PutJsonAsync" or "SendActionJsonAsync" or "ExecuteRequestAndFollowLinksAsync" or "ExecuteRequestAndFollowLinksAsyncEnumerable"),
-            .. typeof(HttpResponseMessageExtensions).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "ReadAsAsync" or "ReadContentAsJsonAsync"),
+            .. typeof(HttpResponseMessageExtensions).GetMethods(AllDeclared).Where(m => m.IsGenericMethodDefinition && m.Name is "ReadAsAsync" or "ReadContentAsJsonAsync" or "ReadOptionalJsonAsync"),
             .. typeof(HttpContentJsonExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.IsGenericMethodDefinition && m.Name == "ReadFromJsonAsync"),
         ];
 

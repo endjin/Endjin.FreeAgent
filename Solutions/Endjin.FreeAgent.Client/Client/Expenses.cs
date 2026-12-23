@@ -314,7 +314,12 @@ public class Expenses
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/{ExpensesEndPoint}/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
-        ExpenseRoot? root = await response.Content.ReadFromJsonAsync<ExpenseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        ExpenseRoot? root = await response.Content.ReadOptionalJsonAsync<ExpenseRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Expense ?? throw new InvalidOperationException("Failed to update expense");
     }

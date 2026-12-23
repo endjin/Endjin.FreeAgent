@@ -199,7 +199,12 @@ public class Mileages
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/mileages/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
-        MileageRoot? root = await response.Content.ReadFromJsonAsync<MileageRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        MileageRoot? root = await response.Content.ReadOptionalJsonAsync<MileageRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Mileage ?? throw new InvalidOperationException("Failed to update mileage");
     }

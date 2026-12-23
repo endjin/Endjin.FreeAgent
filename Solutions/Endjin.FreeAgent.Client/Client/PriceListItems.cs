@@ -185,7 +185,12 @@ public class PriceListItems
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, $"/v2/price_list_items/{Uri.EscapeDataString(id)}"), data, cancellationToken)).ConfigureAwait(false);
 
-        PriceListItemRoot? root = await response.Content.ReadFromJsonAsync<PriceListItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        PriceListItemRoot? root = await response.Content.ReadOptionalJsonAsync<PriceListItemRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.PriceListItem ?? throw new InvalidOperationException("Failed to update price list item");
     }

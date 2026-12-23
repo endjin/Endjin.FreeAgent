@@ -162,7 +162,12 @@ public class Properties
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{PropertiesEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        PropertyRoot? result = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        PropertyRoot? result = await response.Content.ReadOptionalJsonAsync<PropertyRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Property ?? throw new InvalidOperationException("Failed to deserialize property response.");
     }

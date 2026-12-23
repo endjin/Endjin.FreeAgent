@@ -405,7 +405,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? result = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -460,7 +465,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/send_email"),
             emailRoot, cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -490,7 +500,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_sent"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -520,7 +535,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_cancelled"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -549,7 +569,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_scheduled"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -579,7 +604,12 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/mark_as_draft"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -643,7 +673,7 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/duplicate"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? result = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? result = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
 
         return result?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }
@@ -673,7 +703,7 @@ public class Invoices
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}/{Uri.EscapeDataString(id)}/transitions/convert_to_credit_note"),
             () => JsonContent.Create(new object()), cancellationToken)).ConfigureAwait(false);
 
-        InvoiceRoot? root = await response.Content.ReadFromJsonAsync<InvoiceRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        InvoiceRoot? root = await response.Content.ReadOptionalJsonAsync<InvoiceRoot>(cancellationToken).ConfigureAwait(false);
 
         return root?.Invoice ?? throw new InvalidOperationException("Failed to deserialize invoice response.");
     }

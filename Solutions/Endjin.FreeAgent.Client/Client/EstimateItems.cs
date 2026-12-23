@@ -98,7 +98,8 @@ public class EstimateItems
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls PUT /v2/estimate_items/{id} to update the line item.
+    /// This method calls PUT /v2/estimate_items/{id} to update the line item. If the response has no body, it returns
+    /// the values that were sent, because FreeAgent has no endpoint that reads one estimate item.
     /// </remarks>
     public async Task<EstimateItem> UpdateAsync(string id, EstimateItem item, CancellationToken cancellationToken = default)
     {
@@ -106,11 +107,17 @@ public class EstimateItems
 
         EstimateItemRoot root = new() { EstimateItem = item };
 
+        Uri uri = new(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}");
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{EstimateItemsEndPoint}/{Uri.EscapeDataString(id)}"),
-            root, cancellationToken)).ConfigureAwait(false);
+            uri, root, cancellationToken)).ConfigureAwait(false);
 
-        EstimateItemRoot? result = await response.Content.ReadFromJsonAsync<EstimateItemRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateItemRoot? result = await response.Content.ReadOptionalJsonAsync<EstimateItemRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            // FreeAgent has no endpoint that reads one estimate item.
+            return item with { Url = uri };
+        }
 
         return result?.EstimateItem ?? throw new InvalidOperationException("Failed to deserialize estimate item response.");
     }

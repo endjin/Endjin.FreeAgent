@@ -185,8 +185,12 @@ public class CapitalAssetTypes
             payload,
             cancellationToken)).ConfigureAwait(false);
 
-        CapitalAssetTypeRoot? root = await response.Content.ReadFromJsonAsync<CapitalAssetTypeRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CapitalAssetTypeRoot? root = await response.Content.ReadOptionalJsonAsync<CapitalAssetTypeRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.CapitalAssetType ?? throw new InvalidOperationException("Response did not contain a capital asset type.");
     }

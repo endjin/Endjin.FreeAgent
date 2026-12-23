@@ -162,7 +162,12 @@ public class SelfAssessmentReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_filed"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadOptionalJsonAsync<SelfAssessmentReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndAsync(userId, periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark self assessment return as filed");
     }
@@ -196,7 +201,12 @@ public class SelfAssessmentReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/mark_as_unfiled"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadOptionalJsonAsync<SelfAssessmentReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndAsync(userId, periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark self assessment return as unfiled");
     }
@@ -233,7 +243,12 @@ public class SelfAssessmentReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_paid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadOptionalJsonAsync<SelfAssessmentReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndAsync(userId, periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark payment as paid");
     }
@@ -270,7 +285,12 @@ public class SelfAssessmentReturns
             new Uri(this.client.ApiBaseUrl, $"/v2/users/{Uri.EscapeDataString(userId)}/self_assessment_returns/{periodEndsOnFormatted}/payments/{paymentDateFormatted}/mark_as_unpaid"),
             null, cancellationToken)).ConfigureAwait(false);
 
-        SelfAssessmentReturnRoot? root = await response.Content.ReadFromJsonAsync<SelfAssessmentReturnRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        SelfAssessmentReturnRoot? root = await response.Content.ReadOptionalJsonAsync<SelfAssessmentReturnRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByPeriodEndAsync(userId, periodEndsOn, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.SelfAssessmentReturn ?? throw new InvalidOperationException("Failed to mark payment as unpaid");
     }

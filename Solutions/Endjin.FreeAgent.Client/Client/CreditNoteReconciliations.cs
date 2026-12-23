@@ -199,7 +199,12 @@ public class CreditNoteReconciliations
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{CreditNoteReconciliationsEndPoint}/{Uri.EscapeDataString(id)}"),
             root, cancellationToken)).ConfigureAwait(false);
 
-        CreditNoteReconciliationRoot? result = await response.Content.ReadFromJsonAsync<CreditNoteReconciliationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        CreditNoteReconciliationRoot? result = await response.Content.ReadOptionalJsonAsync<CreditNoteReconciliationRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.CreditNoteReconciliation ?? throw new InvalidOperationException("Failed to deserialize credit note reconciliation response.");
     }

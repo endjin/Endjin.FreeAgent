@@ -301,7 +301,12 @@ public class Users
             root,
             cancellationToken)).ConfigureAwait(false);
 
-        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        UserRoot? result = await response.Content.ReadOptionalJsonAsync<UserRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(userId, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
     }
@@ -334,7 +339,12 @@ public class Users
             root,
             cancellationToken)).ConfigureAwait(false);
 
-        UserRoot? result = await response.Content.ReadFromJsonAsync<UserRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        UserRoot? result = await response.Content.ReadOptionalJsonAsync<UserRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetCurrentUserAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.User ?? throw new InvalidOperationException("Failed to deserialize user response.");
     }

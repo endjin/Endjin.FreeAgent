@@ -225,8 +225,12 @@ public class SalesTaxPeriods
             payload,
             cancellationToken)).ConfigureAwait(false);
 
-        SalesTaxPeriodRoot? root = await response.Content.ReadFromJsonAsync<SalesTaxPeriodRoot>(
-            SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        SalesTaxPeriodRoot? root = await response.Content.ReadOptionalJsonAsync<SalesTaxPeriodRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return root?.SalesTaxPeriod ?? throw new InvalidOperationException("Response did not contain a sales tax period.");
     }

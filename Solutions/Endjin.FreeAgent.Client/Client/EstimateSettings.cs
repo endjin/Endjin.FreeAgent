@@ -109,7 +109,12 @@ public class EstimateSettings
 
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PutJsonAsync(new Uri(this.client.ApiBaseUrl, DefaultAdditionalTextEndpoint), wrapper, cancellationToken)).ConfigureAwait(false);
 
-        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadFromJsonAsync<EstimateDefaultAdditionalTextRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        EstimateDefaultAdditionalTextRoot? root = await response.Content.ReadOptionalJsonAsync<EstimateDefaultAdditionalTextRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (root is null)
+        {
+            return await this.GetDefaultAdditionalTextAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         EstimateDefaultAdditionalText result = root?.Estimate ?? new EstimateDefaultAdditionalText();
 

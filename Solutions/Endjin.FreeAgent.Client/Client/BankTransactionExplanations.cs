@@ -278,7 +278,12 @@ public class BankTransactionExplanations
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}/{Uri.EscapeDataString(id)}"), root, cancellationToken)).ConfigureAwait(false);
 
-        BankTransactionExplanationRoot? result = await response.Content.ReadFromJsonAsync<BankTransactionExplanationRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BankTransactionExplanationRoot? result = await response.Content.ReadOptionalJsonAsync<BankTransactionExplanationRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
+        }
 
         return result?.BankTransactionExplanation ?? throw new InvalidOperationException("Failed to deserialize bank transaction explanation response.");
     }
@@ -381,7 +386,14 @@ public class BankTransactionExplanations
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PutJsonAsync(
             this.AttachmentsUri(id), root, cancellationToken)).ConfigureAwait(false);
 
-        return await ReadAttachmentsAsync(response, cancellationToken).ConfigureAwait(false);
+        AttachmentsRoot? result = await response.Content.ReadOptionalJsonAsync<AttachmentsRoot>(cancellationToken).ConfigureAwait(false);
+
+        if (result is null)
+        {
+            return await this.GetAttachmentsAsync(id, cancellationToken).ConfigureAwait(false);
+        }
+
+        return result.Attachments;
     }
 
     /// <summary>
