@@ -141,15 +141,16 @@ public record SalesTaxPeriod
     public bool? IsLocked { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether there is a reason for the period being locked.
+    /// Gets the reason for the period being locked.
     /// </summary>
     /// <value>
-    /// <c>true</c> if there is a specific reason why this period is locked;
-    /// <c>false</c> or <see langword="null"/> otherwise.
+    /// The reason, or <see langword="null"/> if the period is not locked. The FreeAgent documentation gives the type as
+    /// Boolean but describes a reason, so a Boolean is read as <c>"true"</c> or <c>"false"</c>.
     /// </value>
     [JsonPropertyName("locked_reason")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? LockedReason { get; init; }
+    [JsonConverter(typeof(StringOrBooleanJsonConverter))]
+    public string? LockedReason { get; init; }
 
     /// <summary>
     /// Gets the name of the second sales tax (Universal companies only).

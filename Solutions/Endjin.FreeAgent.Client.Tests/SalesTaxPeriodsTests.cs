@@ -73,7 +73,7 @@ public class SalesTaxPeriodsTests
                 SalesTaxRate2 = 5m,
                 SalesTaxRate3 = 0m,
                 IsLocked = true,
-                LockedReason = true
+                LockedReason = "The VAT return is filed"
             }
         ];
 
@@ -501,6 +501,7 @@ public class SalesTaxPeriodsTests
             SalesTaxRegistrationStatus = SalesTaxRegistrationStatus.Registered,
             SalesTaxIsValueAdded = true,
             EffectiveDate = new DateOnly(2024, 1, 1),
+            SalesTaxRate1 = 20m,
         };
 
         using CancellationTokenSource cts = new();
@@ -523,6 +524,7 @@ public class SalesTaxPeriodsTests
             SalesTaxRegistrationStatus = SalesTaxRegistrationStatus.Registered,
             SalesTaxIsValueAdded = true,
             EffectiveDate = new DateOnly(2024, 1, 1),
+            SalesTaxRate1 = 20m,
         };
 
         const string errorBody = "{\"errors\":[{\"message\":\"Effective date overlaps an existing period\"}]}";
@@ -544,5 +546,42 @@ public class SalesTaxPeriodsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_ThrowsArgumentException_WhenSalesTaxRate1IsMissing()
+    {
+        // Arrange
+        SalesTaxPeriod period = new()
+        {
+            SalesTaxName = "VAT",
+            SalesTaxRegistrationStatus = SalesTaxRegistrationStatus.Registered,
+            SalesTaxIsValueAdded = true,
+            EffectiveDate = new DateOnly(2024, 7, 1),
+        };
+
+        // Act and assert
+        ArgumentException exception = await Should.ThrowAsync<ArgumentException>(() => this.salesTaxPeriods.CreateAsync(period));
+        exception.Message.ShouldStartWith("SalesTaxRate1");
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
+
+    [TestMethod]
+    [DataRow("\"The VAT return is filed\"", "The VAT return is filed")]
+    [DataRow("true", "true")]
+    [DataRow("null", null)]
+    public async Task GetAllAsync_LockedReason_IsReadAsTextOrBoolean(string json, string? expected)
+    {
+        // Arrange
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent($$"""{"sales_tax_periods":[{"is_locked":true,"locked_reason":{{json}}}]}""", Encoding.UTF8, "application/json"),
+        };
+
+        // Act
+        IEnumerable<SalesTaxPeriod> result = await this.salesTaxPeriods.GetAllAsync();
+
+        // Assert
+        result.ShouldHaveSingleItem().LockedReason.ShouldBe(expected);
     }
 }

@@ -62,6 +62,7 @@ public partial class CacheGenerationTests
             SalesTaxName = "VAT",
             SalesTaxRegistrationStatus = default(SalesTaxRegistrationStatus),
             SalesTaxIsValueAdded = true,
+            SalesTaxRate1 = 20m,
             EffectiveDate = new DateOnly(2024, 4, 1),
         }),
         ["Tasks.CreateAsync(TaskItem, CancellationToken)"] = c => c.Tasks.CreateAsync(new TaskItem { Name = "T", IsBillable = false, Status = "Active", Project = new Uri(c.ApiBaseUrl, "v2/projects/1") }),
