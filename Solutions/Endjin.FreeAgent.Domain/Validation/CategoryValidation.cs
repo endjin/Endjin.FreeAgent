@@ -2,6 +2,9 @@
 // Copyright (c) Endjin Limited. All rights reserved.
 // </copyright>
 
+using System.Globalization;
+using System.Linq;
+
 using Endjin.FreeAgent.Domain;
 
 namespace Endjin.FreeAgent.Validation;
@@ -26,10 +29,13 @@ public static class CategoryValidation
     {
         ArgumentNullException.ThrowIfNull(nominalCode);
 
-        if (!int.TryParse(nominalCode, out int code))
+        // FreeAgent's codes have exactly three digits, such as "047".
+        if (nominalCode.Length != 3 || !nominalCode.All(char.IsAsciiDigit))
         {
             return false;
         }
+
+        int code = int.Parse(nominalCode, CultureInfo.InvariantCulture);
 
         return categoryGroup switch
         {

@@ -183,7 +183,7 @@ public class CategoryEnumConverterTests
             NominalCode = "250",
             Description = "Office Supplies",
             CategoryGroup = CategoryGroupType.AdminExpenses,
-            TaxReportingName = "Other business expenses",
+            TaxReportingName = "other_business_expenses",
             AllowableForTax = true,
             AutoSalesTaxRate = AutoSalesTaxRateType.StandardRate
         };
@@ -195,7 +195,7 @@ public class CategoryEnumConverterTests
         json.ShouldContain("\"nominal_code\":\"250\"");
         json.ShouldContain("\"description\":\"Office Supplies\"");
         json.ShouldContain("\"category_group\":\"admin_expenses\"");
-        json.ShouldContain("\"tax_reporting_name\":\"Other business expenses\"");
+        json.ShouldContain("\"tax_reporting_name\":\"other_business_expenses\"");
         json.ShouldContain("\"allowable_for_tax\":true");
         json.ShouldContain("\"auto_sales_tax_rate\":\"Standard rate\"");
     }
@@ -207,7 +207,7 @@ public class CategoryEnumConverterTests
         CategoryUpdateRequest request = new()
         {
             Description = "Updated Description",
-            TaxReportingName = "Miscellaneous expenses",
+            TaxReportingName = "sundry_expenses",
             AllowableForTax = false,
             AutoSalesTaxRate = AutoSalesTaxRateType.ZeroRate
         };
@@ -217,7 +217,7 @@ public class CategoryEnumConverterTests
 
         // Assert
         json.ShouldContain("\"description\":\"Updated Description\"");
-        json.ShouldContain("\"tax_reporting_name\":\"Miscellaneous expenses\"");
+        json.ShouldContain("\"tax_reporting_name\":\"sundry_expenses\"");
         json.ShouldContain("\"allowable_for_tax\":false");
         json.ShouldContain("\"auto_sales_tax_rate\":\"Zero rate\"");
     }
@@ -230,7 +230,7 @@ public class CategoryEnumConverterTests
             ""nominal_code"": ""250"",
             ""description"": ""Office Supplies"",
             ""category_group"": ""admin_expenses"",
-            ""tax_reporting_name"": ""Other business expenses"",
+            ""tax_reporting_name"": ""other_business_expenses"",
             ""allowable_for_tax"": true,
             ""auto_sales_tax_rate"": ""Standard rate""
         }";
@@ -243,7 +243,7 @@ public class CategoryEnumConverterTests
         result.NominalCode.ShouldBe("250");
         result.Description.ShouldBe("Office Supplies");
         result.CategoryGroup.ShouldBe(CategoryGroupType.AdminExpenses);
-        result.TaxReportingName.ShouldBe("Other business expenses");
+        result.TaxReportingName.ShouldBe("other_business_expenses");
         result.AllowableForTax.ShouldBe(true);
         result.AutoSalesTaxRate.ShouldBe(AutoSalesTaxRateType.StandardRate);
     }
