@@ -38,7 +38,7 @@ public class RebillTypeJsonConverter : JsonConverter<RebillType?>
             "cost" => RebillType.Cost,
             "markup" => RebillType.Markup,
             "price" => RebillType.Price,
-            _ => throw new JsonException($"Unable to convert '{value}' to RebillType enum")
+            _ => RebillType.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

@@ -27,5 +27,10 @@ public enum SalesTaxStatus
     /// <summary>
     /// Indicates the expense is out of scope for sales tax.
     /// </summary>
-    OutOfScope
+    OutOfScope,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

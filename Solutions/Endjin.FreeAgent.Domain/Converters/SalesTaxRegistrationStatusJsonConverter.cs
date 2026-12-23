@@ -66,7 +66,9 @@ public class SalesTaxRegistrationStatusJsonConverter : JsonConverter<SalesTaxReg
         {
             "not registered" => SalesTaxRegistrationStatus.NotRegistered,
             "registered" => SalesTaxRegistrationStatus.Registered,
-            _ => throw new JsonException($"Unable to convert '{value}' to SalesTaxRegistrationStatus enum")
+            "registration applied for" => SalesTaxRegistrationStatus.RegistrationAppliedFor,
+            "de-registered" => SalesTaxRegistrationStatus.Deregistered,
+            _ => SalesTaxRegistrationStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 
@@ -99,6 +101,8 @@ public class SalesTaxRegistrationStatusJsonConverter : JsonConverter<SalesTaxReg
         {
             SalesTaxRegistrationStatus.NotRegistered => "Not Registered",
             SalesTaxRegistrationStatus.Registered => "Registered",
+            SalesTaxRegistrationStatus.RegistrationAppliedFor => "Registration Applied For",
+            SalesTaxRegistrationStatus.Deregistered => "De-registered",
             _ => throw new JsonException($"Unknown SalesTaxRegistrationStatus value: {value}")
         };
 

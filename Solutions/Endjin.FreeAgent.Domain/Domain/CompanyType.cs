@@ -69,4 +69,9 @@ public enum CompanyType
     /// Universal Company - A company type for entities operating outside UK and US jurisdictions.
     /// </summary>
     UniversalCompany,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

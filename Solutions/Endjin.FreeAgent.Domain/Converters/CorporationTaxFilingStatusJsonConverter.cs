@@ -69,7 +69,7 @@ public class CorporationTaxFilingStatusJsonConverter : JsonConverter<Corporation
             "rejected" => CorporationTaxFilingStatus.Rejected,
             "filed" => CorporationTaxFilingStatus.Filed,
             "marked_as_filed" => CorporationTaxFilingStatus.MarkedAsFiled,
-            _ => throw new JsonException($"Unable to convert '{value}' to CorporationTaxFilingStatus enum")
+            _ => CorporationTaxFilingStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

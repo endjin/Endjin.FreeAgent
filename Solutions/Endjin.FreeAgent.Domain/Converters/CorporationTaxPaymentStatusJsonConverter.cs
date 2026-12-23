@@ -64,8 +64,9 @@ public class CorporationTaxPaymentStatusJsonConverter : JsonConverter<Corporatio
         return normalizedValue switch
         {
             "unpaid" => CorporationTaxPaymentStatus.Unpaid,
+            "paid" => CorporationTaxPaymentStatus.Paid,
             "marked_as_paid" => CorporationTaxPaymentStatus.MarkedAsPaid,
-            _ => throw new JsonException($"Unable to convert '{value}' to CorporationTaxPaymentStatus enum")
+            _ => CorporationTaxPaymentStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 
@@ -97,6 +98,7 @@ public class CorporationTaxPaymentStatusJsonConverter : JsonConverter<Corporatio
         string stringValue = value switch
         {
             CorporationTaxPaymentStatus.Unpaid => "unpaid",
+            CorporationTaxPaymentStatus.Paid => "paid",
             CorporationTaxPaymentStatus.MarkedAsPaid => "marked_as_paid",
             _ => throw new JsonException($"Unknown CorporationTaxPaymentStatus value: {value}")
         };

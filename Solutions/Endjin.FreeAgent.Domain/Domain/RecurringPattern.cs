@@ -52,5 +52,10 @@ public enum RecurringPattern
     /// <summary>
     /// Expense recurs every two years.
     /// </summary>
-    TwoYearly
+    TwoYearly,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

@@ -47,5 +47,10 @@ public enum FinalAccountsFilingStatus
     /// <summary>
     /// The report has been marked as filed manually.
     /// </summary>
-    MarkedAsFiled
+    MarkedAsFiled,
+
+    /// <summary>
+    /// A value that this version of the library does not recognise. It is read, but cannot be sent to FreeAgent.
+    /// </summary>
+    Unknown = -1,
 }

@@ -69,7 +69,7 @@ public class FinalAccountsFilingStatusJsonConverter : JsonConverter<FinalAccount
             "rejected" => FinalAccountsFilingStatus.Rejected,
             "filed" => FinalAccountsFilingStatus.Filed,
             "marked_as_filed" => FinalAccountsFilingStatus.MarkedAsFiled,
-            _ => throw new JsonException($"Unable to convert '{value}' to FinalAccountsFilingStatus enum")
+            _ => FinalAccountsFilingStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

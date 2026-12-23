@@ -49,7 +49,7 @@ public class CompanyTypeJsonConverter : JsonConverter<CompanyType?>
             "usccorp" => CompanyType.UsCCorp,
             "usscorp" => CompanyType.UsSCorp,
             "universalcompany" => CompanyType.UniversalCompany,
-            _ => throw new JsonException($"Unknown company type value: {value}")
+            _ => CompanyType.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

@@ -45,7 +45,7 @@ public class EcStatusJsonConverter : JsonConverter<EcStatus?>
             "ec services" => EcStatus.EcServices,
             "reverse charge" => EcStatus.ReverseCharge,
             "ec vat moss" => EcStatus.EcVatMoss,
-            _ => throw new JsonException($"Unable to convert '{value}' to EcStatus enum")
+            _ => EcStatus.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 

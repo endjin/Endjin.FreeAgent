@@ -46,7 +46,7 @@ public class EngineTypeJsonConverter : JsonConverter<EngineType?>
             "electric" => EngineType.Electric,
             "electric (home charger)" => EngineType.ElectricHomeCharger,
             "electric (public charger)" => EngineType.ElectricPublicCharger,
-            _ => throw new JsonException($"Unable to convert '{value}' to EngineType enum")
+            _ => EngineType.Unknown, // One new value must not make the whole response unreadable.
         };
     }
 
