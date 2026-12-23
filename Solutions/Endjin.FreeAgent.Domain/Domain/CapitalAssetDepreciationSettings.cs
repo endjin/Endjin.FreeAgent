@@ -20,12 +20,11 @@ namespace Endjin.FreeAgent.Domain;
 /// - no_depreciation: No depreciation calculations performed
 /// </para>
 /// <para>
-/// This is an inline structure embedded in capital asset responses, distinct from the
-/// DepreciationProfile entity available at the /v2/depreciation_profiles endpoint.
+/// Capital asset responses contain this structure. To set it for a new asset, send it with the expense, bill item or
+/// bank transaction explanation that buys the asset: see <see cref="CapitalAssetReference"/>.
 /// </para>
 /// </remarks>
 /// <seealso cref="CapitalAsset"/>
-/// <seealso cref="DepreciationProfile"/>
 public record CapitalAssetDepreciationSettings
 {
     /// <summary>

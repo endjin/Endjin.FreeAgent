@@ -59,11 +59,10 @@ internal sealed class CacheGeneration
     /// </summary>
     /// <remarks>
     /// When it is unclear whether a write can change a class's data, the class shares the generation: a
-    /// needless refetch is cheaper than a stale read. Considered and left shared: SalesTaxRates (a
-    /// non-UK company's sales tax rates come from its sales tax periods, which SalesTaxPeriods writes),
-    /// BankFeeds (deleting a bank account removes its feed), EmailAddresses (the verified sender addresses
-    /// include users' email addresses, which Users writes change), and Company, DepreciationProfiles and
-    /// PayrollProfiles (settings and payroll that other writes can affect).
+    /// needless refetch is cheaper than a stale read. Considered and left shared: BankFeeds (deleting a
+    /// bank account removes its feed), EmailAddresses (the verified sender addresses include users' email
+    /// addresses, which Users writes change), and Company and PayrollProfiles (settings and payroll that
+    /// other writes can affect).
     /// </remarks>
     internal static readonly IReadOnlySet<Type> ReferenceData = new HashSet<Type>
     {

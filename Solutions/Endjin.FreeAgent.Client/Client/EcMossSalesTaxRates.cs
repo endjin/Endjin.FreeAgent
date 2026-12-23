@@ -25,7 +25,6 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// </remarks>
 /// <seealso cref="EcMossSalesTaxRate"/>
-/// <seealso cref="SalesTaxRate"/>
 public class EcMossSalesTaxRates
 {
     private readonly FreeAgentClient client;

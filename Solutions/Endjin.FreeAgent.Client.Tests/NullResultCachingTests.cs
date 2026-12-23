@@ -40,7 +40,7 @@ public class NullResultCachingTests
         // Guards the filter the data-driven test relies on.
         List<string> names = [.. GetByIdMethods().Select(Name)];
 
-        names.Count.ShouldBeGreaterThan(30);
+        names.Count.ShouldBeGreaterThan(28);
         names.ShouldContain("Contacts.GetByIdAsync");
         names.ShouldContain("Bills.GetByIdAsync");
         names.ShouldNotContain("Invoices.GetPdfAsync");

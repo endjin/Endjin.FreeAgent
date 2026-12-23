@@ -52,7 +52,7 @@ public class CacheConventionTests
     /// <summary>
     /// The number of resource classes that send writes. Update it when a class gains or loses its writes.
     /// </summary>
-    private const int ExpectedWritingClassCount = 37;
+    private const int ExpectedWritingClassCount = 34;
 
     private static readonly Type[] BannedCacheTypes =
         [typeof(IMemoryCache), typeof(MemoryCache), typeof(CacheExtensions), typeof(ICacheEntry)];
