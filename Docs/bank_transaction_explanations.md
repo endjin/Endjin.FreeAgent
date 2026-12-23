@@ -23,7 +23,7 @@
 | ?        | description             | Description Not required for transfers or invoice receipts                                                                                                                                                                                                                                                                                                                                                                                                                     | String  |
 |          | category                | [Accounting category](categories.md) of the explanation                                                                                                                                                                                                                                                                                                                                                                                                                        | URI     |
 |          | cheque_number           | Cheque number                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | String  |
-|          | attachment              | Explanation [attachment](attachments.md) (max 5MB), in the following format: `data` (binary data of the file being attached encoded as base64), `file_name`, `description`, `content_type` can be one of the following: `image/png` `image/x-png` `image/jpeg` `image/jpg` `image/gif` `application/x-pdf`, `image/png`, `image/x-png`, `image/jpeg`, `image/jpg`, `image/gif`, `application/x-pdf`                                                                            | Object  |
+|          | attachments             | An array of explanation [attachments](bank_transaction_explanation_attachments.md), in the following format, sorted by creation time in ascending order: `url` (the `url` of the attachment) Read-only. Use the [Bank Transaction Explanation Attachments](bank_transaction_explanation_attachments.md) endpoints to add, update or remove attachments.                                                                                                                        | Array   |
 |          | marked_for_review       | `true` if the explanation has been guessed and awaiting approval, `false` otherwise                                                                                                                                                                                                                                                                                                                                                                                            | Boolean |
 |          | is_money_in             | `true` if money in, `false` otherwise                                                                                                                                                                                                                                                                                                                                                                                                                                          | Boolean |
 |          | is_money_out            | `true` if money out, `false` otherwise                                                                                                                                                                                                                                                                                                                                                                                                                                         | Boolean |
@@ -48,6 +48,9 @@
 |          | asset_life_years        | Note! This field is deprecated. Fetch the capital asset using the link in the capital_asset field of the response to view full details of its depreciation profile. Number of years over which the [asset](capital_assets.md) should be depreciated for straight line depreciation, otherwise 0 for backwards compatibility while the field is deprecated. Only relevant for capital asset purchase.                                                                           | String  |
 | ?        | disposed_asset          | [Asset](capital_assets.md) which is disposed of. No need to specify category in this case. Required for capital asset disposal                                                                                                                                                                                                                                                                                                                                                 | URI     |
 | ?        | property                | The [property](properties.md) linked to the explanation                                                                                                                                                                                                                                                                                                                                                                                                                        | URI     |
+|          | direct_contact          | The [contact](contacts.md) for which this represents an opening balance Only valid when the explanation category is "Receipt from Initial Debtor" (681) or "Payment to Initial Creditor" (796). When set on a bank account entry in one of these categories, the transaction will be tracked against the opening balance of the given category for the specified contact.                                                                                                      | URI     |
+|          | tracking_groups         | A list of [Tracking Groups](tracking_groups.md) and Tracking Group labels linked to the explanation. Only returned when Tracking Group labels have been applied. Read-only.                                                                                                                                                                                                                                                                                                    | Array   |
+| ?        | tracking_group_labels   | Used only when creating or updating a bank transaction explanation and never included in the response. Lets you set labels using a flat list of [Tracking Group label](tracking_groups.md) URIs, without needing the nested `tracking_groups` structure. To read the labels on a bank transaction explanation, use `tracking_groups`, above. Replaces any existing Tracking Group labels. Send an empty array to remove all labels.                                            | Array   |
 
 ## List all bank transaction explanations
 
@@ -95,14 +98,17 @@ Status: 200 OK
     "sales_tax_rate": "0.0",
     "sales_tax_value": "0.0",
     "is_deletable": true,
-    "attachment":
+    "attachments": [
       {
-        "url":"https://api.freeagent.com/v2/attachments/3",
-        "content_src":"https://s3.amazonaws.com/freeagent-dev/attachments/2/original.pdf?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&Expires=1316186571&Signature=tA4V5%2BJEE%2Fc3JTg5AiIO494m0cA%3D",
-        "content_type":"application/pdf",
-        "file_name":"About Stacks.pdf",
-        "file_size":466028
+        "url":"https://api.freeagent.com/v2/attachments/3"
+      },
+      {
+        "url":"https://api.freeagent.com/v2/attachments/4"
+      },
+      {
+        "url":"https://api.freeagent.com/v2/attachments/9"
       }
+    ]
   }]
 }
 ```
@@ -128,13 +134,17 @@ Show as XML
       <sales-tax-rate type="decimal">0.0</sales-tax-rate>
       <sales-tax-value type="decimal">0.0</sales-tax-value>
       <is-deletable type="boolean">true</is-deletable>
-      <attachment>
-        <url>https://api.freeagent.com/v2/attachments/3</url>
-        <content-src>https://s3.amazonaws.com/freeagent-dev/attachments/2/original.pdf?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&amp;Expires=1316186508&amp;Signature=R0jkClXSS5TYvvmFlOP%2F6UIRuBY%3D</content-src>
-        <content-type>application/pdf</content-type>
-        <file-name>About Stacks.pdf</file-name>
-        <file-size type="integer">466028</file-size>
-      </attachment>
+      <attachments>
+        <attachment>
+          <url>https://api.freeagent.com/v2/attachments/3</url>
+        </attachment>
+        <attachment>
+          <url>https://api.freeagent.com/v2/attachments/4</url>
+        </attachment>
+        <attachment>
+          <url>https://api.freeagent.com/v2/attachments/9</url>
+        </attachment>
+      </attachments>
     </bank-transaction-explanation>
   </bank-transaction-explanations>
 </freeagent>
@@ -169,14 +179,17 @@ Status: 200 OK
     "sales_tax_rate": "20.0",
     "sales_tax_value": "-121.67",
     "is_deletable": true,
-    "attachment":
+    "attachments": [
       {
-        "url":"https://api.freeagent.com/v2/attachments/3",
-        "content_src":"https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&Expires=1314281186&Signature=GFAKDo%2Bi%2FsUMTYEgg6ZWGysB4k4%3D",
-        "content_type":"image/png",
-        "file_name":"barcode.png",
-        "file_size":7673
+        "url":"https://api.freeagent.com/v2/attachments/3"
+      },
+      {
+        "url":"https://api.freeagent.com/v2/attachments/4"
+      },
+      {
+        "url":"https://api.freeagent.com/v2/attachments/9"
       }
+    ]
   }
 }
 ```
@@ -200,13 +213,17 @@ Show as XML
     <sales-tax-rate type="decimal">20.0</sales-tax-rate>
     <sales-tax-value type="decimal">-121.67</sales-tax-value>
     <is-deletable type="boolean">true</is-deletable>
-    <attachment>
-      <url>https://api.freeagent.com/v2/attachments/3</url>
-      <content-src>https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&amp;Expires=1314281298&amp;Signature=jhGeAgqdnDwyFKHJoPI6AKU%2Fb2s%3D</content-src>
-      <content-type>image/png</content-type>
-      <file-name>barcode.png</file-name>
-      <file-size type="integer">7673</file-size>
-    </attachment>
+    <attachments>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/3</url>
+      </attachment>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/4</url>
+      </attachment>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/9</url>
+      </attachment>
+    </attachments>
   </bank-transaction-explanation>
 </freeagent>
 ```
@@ -258,14 +275,11 @@ Location: https://api.freeagent.com/v2/bank_transaction_explanations/12
     "sales_tax_rate": "20.0",
     "sales_tax_value": "-121.67",
     "is_deletable": true,
-    "attachment":
+    "attachments": [
       {
-        "url":"https://api.freeagent.com/v2/attachments/3",
-        "content_src":"https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&Expires=1314281186&Signature=GFAKDo%2Bi%2FsUMTYEgg6ZWGysB4k4%3D",
-        "content_type":"image/png",
-        "file_name":"barcode.png",
-        "file_size":7673
+        "url": "https://api.freeagent.com/v2/attachments/3"
       }
+    ]
   }
 }
 ```
@@ -289,13 +303,11 @@ Show as XML
     <sales-tax-rate type="decimal">20.0</sales-tax-rate>
     <sales-tax-value type="decimal">-121.67</sales-tax-value>
     <is-deletable type="boolean">true</is-deletable>
-    <attachment>
-      <url>https://api.freeagent.com/v2/attachments/3</url>
-      <content-src>https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&amp;Expires=1314281298&amp;Signature=jhGeAgqdnDwyFKHJoPI6AKU%2Fb2s%3D</content-src>
-      <content-type>image/png</content-type>
-      <file-name>barcode.png</file-name>
-      <file-size type="integer">7673</file-size>
-    </attachment>
+    <attachments>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/3</url>
+      </attachment>
+    </attachments>
   </bank-transaction-explanation>
 </freeagent>
 ```
@@ -375,14 +387,17 @@ Status: 200 OK
     "sales_tax_rate": "20.0",
     "sales_tax_value": "-28.33",
     "is_deletable": true,
-    "attachment":
+    "attachments": [
       {
-        "url":"https://api.freeagent.com/v2/attachments/3",
-        "content_src":"https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&Expires=1314281186&Signature=GFAKDo%2Bi%2FsUMTYEgg6ZWGysB4k4%3D",
-        "content_type":"image/png",
-        "file_name":"barcode.png",
-        "file_size":7673
+        "url": "https://api.freeagent.com/v2/attachments/3"
+      },
+      {
+        "url": "https://api.freeagent.com/v2/attachments/4"
+      },
+      {
+        "url": "https://api.freeagent.com/v2/attachments/9"
       }
+    ]
   }
 }
 ```
@@ -406,14 +421,17 @@ Show as XML
     <sales-tax-rate type="decimal">20.0</sales-tax-rate>
     <sales-tax-value type="decimal">-121.67</sales-tax-value>
     <is-deletable type="boolean">true</is-deletable>
-    <attachment>
-      <url>https://api.freeagent.com/v2/attachments/3</url>
-      <content-src>https://s3.amazonaws.com/freeagent-dev/attachments/1/original.png?AWSAccessKeyId=1K3MW21E6T8KWBY84B02&amp;Expires=1314281298&amp;Signature=jhGeAgqdnDwyFKHJoPI6AKU%2Fb2s%3D</content-src>
-      <content-type>image/png</content-type>
-      <file-name>barcode.png</file-name>
-      <file-size type="integer">7673</file-size>
-    </attachment>
-
+    <attachments>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/3</url>
+      </attachment>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/4</url>
+      </attachment>
+      <attachment>
+        <url>https://api.freeagent.com/v2/attachments/9</url>
+      </attachment>
+    </attachments>
   </bank-transaction-explanation>
 </freeagent>
 ```

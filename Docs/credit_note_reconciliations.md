@@ -24,7 +24,7 @@ GET https://api.freeagent.com/v2/credit_note_reconciliations
 
 #### Date Filters
 
-```json
+```http
 GET https://api.freeagent.com/v2/credit_note_reconciliations?updated_since=2017-05-22T09:00:00.000Z
 GET https://api.freeagent.com/v2/credit_note_reconciliations?from_date=2017-05-22
 GET https://api.freeagent.com/v2/credit_note_reconciliations?to_date=2017-05-22

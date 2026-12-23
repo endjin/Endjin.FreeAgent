@@ -55,6 +55,7 @@ public partial class CacheGenerationTests
     /// </summary>
     private static Dictionary<string, Func<FreeAgentClient, IMemoryCache, Task>> WriteCases { get; } = new()
     {
+        [nameof(AccountLocks)] = (c, m) => c.AccountLocks.DeleteUserLockAsync(),
         [nameof(Attachments)] = (c, m) => c.Attachments.DeleteAsync("1"),
         [nameof(BankAccounts)] = (c, m) => c.BankAccounts.DeleteAsync("1"),
         [nameof(BankStatementUploads)] = (c, m) => c.BankStatementUploads.UploadStatementAsync(new Uri(c.ApiBaseUrl, "v2/bank_accounts/1"), Convert.ToBase64String([1, 2, 3]), "csv"),
@@ -63,6 +64,7 @@ public partial class CacheGenerationTests
         [nameof(Bills)] = (c, m) => c.Bills.DeleteAsync("1"),
         [nameof(CapitalAssetTypes)] = (c, m) => c.CapitalAssetTypes.DeleteAsync("1"),
         [nameof(Categories)] = (c, m) => c.Categories.DeleteAsync("270"),
+        [nameof(CisSettings)] = (c, m) => c.CisSettings.RemoveContractorDetailsAsync(),
         [nameof(Contacts)] = (c, m) => c.Contacts.DeleteAsync("1"),
         [nameof(CorporationTaxReturns)] = (c, m) => c.CorporationTaxReturns.MarkAsFiledAsync(new DateOnly(2024, 3, 31)),
         [nameof(CreditNoteReconciliations)] = (c, m) => c.CreditNoteReconciliations.DeleteAsync("1"),
@@ -72,6 +74,7 @@ public partial class CacheGenerationTests
         [nameof(EstimateSettings)] = (c, m) => new EstimateSettings(c, m).DeleteDefaultAdditionalTextAsync(),
         [nameof(Expenses)] = (c, m) => c.Expenses.DeleteAsync("1"),
         [nameof(FinalAccountsReports)] = (c, m) => c.FinalAccountsReports.MarkAsFiledAsync(new DateOnly(2024, 3, 31)),
+        [nameof(IncomeTaxReturns)] = (c, m) => c.IncomeTaxReturns.MarkMtdUpdatesAsFiledAsync("1", new DateOnly(2027, 4, 5), new DateOnly(2026, 7, 5)),
         [nameof(Invoices)] = (c, m) => c.Invoices.MarkAsSentAsync("1"),
         [nameof(InvoiceSettings)] = (c, m) => c.InvoiceSettings.DeleteDefaultAdditionalTextAsync(),
         [nameof(JournalSets)] = (c, m) => c.JournalSets.DeleteAsync("1"),
@@ -104,6 +107,7 @@ public partial class CacheGenerationTests
         [nameof(Bills)] = new((c, m) => c.Bills.GetAllAsync(), """{"bills":[]}"""),
         [nameof(CapitalAssetTypes)] = new((c, m) => c.CapitalAssetTypes.GetAllAsync(), """{"capital_asset_types":[]}"""),
         [nameof(Categories)] = new((c, m) => c.Categories.GetAllAsync(), "{}"),
+        [nameof(CisBands)] = new((c, m) => new CisBands(c, m).GetAvailableBandsAsync(), "{}"),
         [nameof(Contacts)] = new((c, m) => c.Contacts.GetAllAsync("active", cancellationToken: CancellationToken.None), """{"contacts":[]}"""),
         [nameof(CorporationTaxReturns)] = new((c, m) => c.CorporationTaxReturns.GetAllAsync(), """{"corporation_tax_returns":[]}"""),
         [nameof(CreditNoteReconciliations)] = new((c, m) => c.CreditNoteReconciliations.GetAllAsync(), """{"credit_note_reconciliations":[]}"""),
@@ -135,7 +139,6 @@ public partial class CacheGenerationTests
     /// </summary>
     private static Dictionary<string, ReadCase> ReferenceReadCases { get; } = new()
     {
-        [nameof(CisBands)] = new((c, m) => new CisBands(c, m).GetAvailableBandsAsync(), "{}"),
         [nameof(EcMossSalesTaxRates)] = new((c, m) => new EcMossSalesTaxRates(c, m).GetAsync("DE", new DateOnly(2024, 1, 1)), "{}"),
     };
 
@@ -595,7 +598,7 @@ public partial class CacheGenerationTests
         // Assert: every class whose data writes can change shares the generation; reference data does not.
         second.ShouldBeSameAs(first);
         this.freeAgentClient.GetCacheGeneration<Contacts>(this.cache).ShouldBeSameAs(first);
-        this.freeAgentClient.GetCacheGeneration<CisBands>(this.cache).ShouldNotBeSameAs(first);
+        this.freeAgentClient.GetCacheGeneration<EcMossSalesTaxRates>(this.cache).ShouldNotBeSameAs(first);
     }
 
     [TestMethod]
@@ -776,7 +779,6 @@ public partial class CacheGenerationTests
     }
 
     [TestMethod]
-    [DataRow(nameof(CisBands))]
     [DataRow(nameof(EcMossSalesTaxRates))]
     public async Task AnyWrite_TheNextReadOfReferenceData_IsServedFromTheCache(string readerName)
     {

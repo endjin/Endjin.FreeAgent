@@ -59,6 +59,13 @@ internal sealed class CacheScope
     }
 
     /// <summary>
+    /// Creates the scope for a client company that this account manager can access.
+    /// </summary>
+    /// <param name="subdomain">The subdomain of the company.</param>
+    /// <returns>The scope, which lasts as long as this one.</returns>
+    internal CacheScope ForClientCompany(string subdomain) => new($"{this.Key}/{subdomain}", this.Owner);
+
+    /// <summary>
     /// Gets the scope for clients of a server that share an object, such as an authentication provider.
     /// </summary>
     /// <param name="serverUri">Any address on the FreeAgent server that the client uses.</param>

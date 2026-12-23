@@ -285,6 +285,51 @@ public class FreeAgentClient : ClientBase
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="FreeAgentClient"/> class that sends requests for a client company of
+    /// an accountancy practice.
+    /// </summary>
+    /// <param name="practice">The client of the account manager.</param>
+    /// <param name="subdomain">The subdomain of the client company.</param>
+    private FreeAgentClient(FreeAgentClient practice, string subdomain)
+    {
+        this.AuthenticationProvider = practice.AuthenticationProvider;
+        this.ApiBaseUrl = practice.ApiBaseUrl;
+        this.CacheScope = practice.CacheScope.ForClientCompany(subdomain);
+        this.Subdomain = subdomain;
+        this.RetryStrategyFactory = practice.RetryStrategyFactory;
+        this.RetryPolicy = practice.RetryPolicy;
+
+        this.InitializeServices(practice.MemoryCache!, practice.HttpClientFactory!, practice.LoggerFactory!);
+    }
+
+    /// <summary>
+    /// Creates a client that sends requests for one client company of an accountancy practice.
+    /// </summary>
+    /// <param name="subdomain">
+    /// The subdomain of the company, from <see cref="Domain.PracticeClient.Subdomain"/>. See
+    /// <see cref="AccountancyPractices.GetClientsAsync"/>.
+    /// </param>
+    /// <returns>
+    /// A client that sends the <c>X-Subdomain</c> header with each request. It uses the access token of this client, so
+    /// only one token is refreshed however many companies there are, and it caches the data of each company separately.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="subdomain"/> is not a valid subdomain.</exception>
+    /// <remarks>
+    /// Only the account managers of an accountancy practice can do this.
+    /// </remarks>
+    public FreeAgentClient ForClientCompany(string subdomain)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subdomain);
+
+        if (!subdomain.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+        {
+            throw new ArgumentException("A subdomain contains only letters, digits and hyphens.", nameof(subdomain));
+        }
+
+        return new FreeAgentClient(this, subdomain.ToLowerInvariant());
+    }
+
+    /// <summary>
     /// Initializes all API service instances and configures dependencies.
     /// </summary>
     /// <param name="cache">The memory cache for caching tokens and API responses.</param>
@@ -310,6 +355,11 @@ public class FreeAgentClient : ClientBase
         // Set the logger factory - required for creating loggers
         this.SetLoggerFactory(loggerFactory);
 
+        this.AccountancyPractices = new AccountancyPractices(this);
+        this.AccountLocks = new AccountLocks(this, cache);
+        this.CisSettings = new CisSettings(this, cache);
+        this.IncomeTaxReturns = new IncomeTaxReturns(this, cache);
+        this.TrackingGroups = new TrackingGroups(this);
         this.AgedDebtorsAndCreditors = new AgedDebtorsAndCreditors(this, cache);
         this.Attachments = new Attachments(this, cache);
         this.BalanceSheetReports = new BalanceSheetReports(this, cache);
@@ -683,5 +733,35 @@ public class FreeAgentClient : ClientBase
     /// </summary>
     /// <value>The <see cref="Webhooks"/> service instance.</value>
     public Webhooks Webhooks { get; private set; }
+
+    /// <summary>
+    /// Gets the service for the Accountancy Practice API.
+    /// </summary>
+    /// <value>The <see cref="AccountancyPractices"/> service instance.</value>
+    public AccountancyPractices AccountancyPractices { get; private set; }
+
+    /// <summary>
+    /// Gets the service for account locks.
+    /// </summary>
+    /// <value>The <see cref="AccountLocks"/> service instance.</value>
+    public AccountLocks AccountLocks { get; private set; }
+
+    /// <summary>
+    /// Gets the service for Construction Industry Scheme settings.
+    /// </summary>
+    /// <value>The <see cref="CisSettings"/> service instance.</value>
+    public CisSettings CisSettings { get; private set; }
+
+    /// <summary>
+    /// Gets the service for income tax returns, including those under Making Tax Digital.
+    /// </summary>
+    /// <value>The <see cref="IncomeTaxReturns"/> service instance.</value>
+    public IncomeTaxReturns IncomeTaxReturns { get; private set; }
+
+    /// <summary>
+    /// Gets the service for tracking groups.
+    /// </summary>
+    /// <value>The <see cref="TrackingGroups"/> service instance.</value>
+    public TrackingGroups TrackingGroups { get; private set; }
 }
 #pragma warning restore CS8618

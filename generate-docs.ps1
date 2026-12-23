@@ -7,11 +7,14 @@ $urls = @(
     "versioning",
     "rotating_client_secrets",
     "changes",
-    #"accountancy_practice_api",
+    "accountancy_practice_api",
+    "account_locks",
+    "api_terms",
     "attachments",
     "balance_sheet",
     "bank_accounts",
     "bank_feeds",
+    "bank_transaction_explanation_attachments",
     "bank_transaction_explanations",
     "bank_transactions",
     "bills",
@@ -20,6 +23,7 @@ $urls = @(
     "cashflow",
     "categories",
     "cis_bands",
+    "cis_settings",
     "company",
     "contacts",
     "corporation_tax_returns",
@@ -30,8 +34,10 @@ $urls = @(
     "expenses",
     "final_accounts_reports",
     "hire_purchases",
+    "income_tax_returns",
     "invoices",
     "journal_sets",
+    "mtd_income_tax_returns",
     "notes",
     "oauth",
     "payroll",
@@ -46,6 +52,7 @@ $urls = @(
     "stock_items",
     "tasks",
     "timeslips",
+    "tracking_groups",
     "transactions",
     "trial_balance",
     "users",
@@ -53,7 +60,6 @@ $urls = @(
     "sales_tax",
     "currencies",
     "depreciation_profiles"
-    #"api_terms"
 )
 
 foreach ($doc in $urls) {

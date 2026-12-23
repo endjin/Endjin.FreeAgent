@@ -10,7 +10,7 @@ GET https://api.freeagent.com/v2/accounting/trial_balance/summary
 
 Date Filters
 
-```json
+```http
 GET https://api.freeagent.com/v2/accounting/trial_balance/summary?to_date=2014-05-01
 GET https://api.freeagent.com/v2/accounting/trial_balance/summary?from_date=2014-01-01&to_date=2014-05-01
 ```

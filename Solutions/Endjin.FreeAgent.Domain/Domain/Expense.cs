@@ -505,4 +505,18 @@ public record Expense
     [JsonPropertyName("attachment")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExpenseAttachment? Attachment { get; init; }
+
+    /// <summary>
+    /// Gets the tracking groups and the labels that apply. <see langword="null"/> if there are none. FreeAgent ignores this in requests: use <see cref="TrackingGroupLabels"/>.
+    /// </summary>
+    [JsonPropertyName("tracking_groups")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<TrackingGroup>? TrackingGroups { get; init; }
+
+    /// <summary>
+    /// Gets the URIs of the tracking group labels to set. They replace the current labels, and an empty list removes them all. Never in a response: read <see cref="TrackingGroups"/>.
+    /// </summary>
+    [JsonPropertyName("tracking_group_labels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableList<Uri>? TrackingGroupLabels { get; init; }
 }

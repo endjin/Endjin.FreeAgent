@@ -118,6 +118,27 @@ public abstract class ClientBase
         set;
     }
 
+    /// <summary>
+    /// Gets or sets the subdomain of the client company whose data to use, or null for the company that authorized the
+    /// client. Set it before the client is initialized.
+    /// </summary>
+    internal string? Subdomain { get; set; }
+
+    /// <summary>
+    /// Gets the HTTP client factory.
+    /// </summary>
+    internal IHttpClientFactory? HttpClientFactory => this.httpClientFactory;
+
+    /// <summary>
+    /// Gets the memory cache.
+    /// </summary>
+    internal IMemoryCache? MemoryCache => this.memoryCache;
+
+    /// <summary>
+    /// Gets the logger factory.
+    /// </summary>
+    internal ILoggerFactory? LoggerFactory => this.loggerFactory;
+
     // HTTP clients - will be initialized in InitializeAndAuthorizeAsync
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor
     /// <summary>
@@ -259,6 +280,12 @@ public abstract class ClientBase
             // cancelled attempt leaves nothing behind for the next attempt to replace.
             HttpClient httpClient = this.httpClientFactory.CreateClient("FreeAgent");
             InitializeHttpClient(httpClient);
+
+            if (this.Subdomain is not null)
+            {
+                httpClient.DefaultRequestHeaders.Add("X-Subdomain", this.Subdomain);
+            }
+
             httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
             lock (this.syncRoot)

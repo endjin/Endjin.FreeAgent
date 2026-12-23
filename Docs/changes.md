@@ -1,5 +1,74 @@
 # Changes
 
+## 2026
+
+## 1 December
+
+- **Breaking change:** each [Bank Transaction Explanation](bank_transaction_explanations.md) now always includes an `attachments` array containing each attachment's `url`, regardless of the `X-Api-Version` header. This applies to the Bank Transaction Explanation endpoints and to the explanations nested in [Bank Transaction](bank_transactions.md) responses. The singular `attachment` attribute has been removed.
+- Bank Transaction Explanation file attachments can no longer be created, updated or removed via the `attachment` parameter when creating or updating a Bank Transaction Explanation; the parameter is ignored. Use the [Bank Transaction Explanation Attachments](bank_transaction_explanation_attachments.md) endpoints instead.
+
+## 24 November
+
+- Add `payment_reference` to the [bills](bills.md) endpoint, so it can be read as well as set
+
+## 23 November
+
+- Add [MTD Income Tax Returns](mtd_income_tax_returns.md) endpoints for the tax years a user reports under Making Tax Digital for Income Tax, and an endpoint to [list all Income Tax Returns for a user](mtd_income_tax_returns.md#list-all-income-tax-returns-for-a-user)
+
+## 20 November
+
+- Add `pension_contribution_selection` field to the [payroll](payroll.md) endpoint, for payslips, and to the [payroll profiles](payroll_profiles.md) endpoint
+
+## 11 November
+
+- Add [Tracking Groups](tracking_groups.md) API endpoint with associated use in bank transaction explanations and expenses
+
+## 7 October
+
+- Add employee and employer pension percentage attributes to the [Payroll endpoint](payroll.md)
+
+## 5 October
+
+- Add pensionable earnings attribute to the [Payroll endpoint](payroll.md)
+
+## 1 September
+
+- Add [Bank Transaction Explanation Attachments endpoints](bank_transaction_explanation_attachments.md). See the [API forum for more details](https://api-discuss.freeagent.com/t/breaking-change-notice-multiple-attachments-for-bank-transaction-explanations/6717).
+
+## 20 August
+
+- Add [CIS Settings](cis_settings.md) endpoints
+
+## 17 August
+
+- Add an endpoint to [get details of the current account manager](accountancy_practice_api.md#get-details-of-the-current-account-manager)
+
+## 3 Jul
+
+- Add breakdown fields to the [VAT Return endpoints](vat_returns.md).
+
+## 1 May
+
+- Add `leaving_payslip` field to the [payroll](payroll.md) endpoint, for payslips
+- Add `employment_ends_on` field to the [payroll profiles](payroll_profiles.md) endpoint
+
+## 27 April
+
+- Add `payroll_reference` field to the [payroll profiles](payroll_profiles.md) endpoint
+
+## 31 March
+
+- Add [Account Locks](account_locks.md) endpoints
+
+## 19 February
+
+- Validate that `gross_value` is correctly negative or positive when adding bank transaction explanations rather
+than silently switching the sign if it is not (e.g. validate a negative value for bill payments)
+
+## 28 January
+
+- Adds a new `minimal_data` parameter to the Accountancy Practice API [Clients](accountancy_practice_api.md#list-clients) endpoint
+
 ## 2025
 
 ## 12 August

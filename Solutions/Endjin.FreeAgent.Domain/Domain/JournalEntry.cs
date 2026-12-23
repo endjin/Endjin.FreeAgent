@@ -148,4 +148,11 @@ public record JournalEntry
     [JsonPropertyName("_destroy")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Destroy { get; init; }
+
+    /// <summary>
+    /// Gets the URI of the contact whose opening balance this entry sets. Only valid in the opening balances journal set, in the trade debtors (681) and trade creditors (796) categories.
+    /// </summary>
+    [JsonPropertyName("contact")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Uri? Contact { get; init; }
 }
