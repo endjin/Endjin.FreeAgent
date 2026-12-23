@@ -153,29 +153,41 @@ public class CreditNotes
     /// <summary>
     /// Retrieves all credit notes with a specific status from FreeAgent.
     /// </summary>
-    /// <param name="status">The status to filter by (e.g., "draft", "open", "overdue", "refunded").</param>
+    /// <param name="status">The status to filter by: <c>Draft</c>, <c>Open</c>, <c>Overdue</c>, <c>Refunded</c>, <c>Written-off</c> or <c>all</c>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="CreditNote"/> objects with the specified status.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="status"/> is not one of these.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method maps the status parameter to the corresponding view and calls <see cref="GetAllAsync"/>.
-    /// Status values are case-insensitive. Unrecognized status values default to "all".
+    /// This method calls <see cref="GetAllAsync"/> with the view for the status. For a status without a view, it gets all
+    /// items and filters them. Status values are case-insensitive.
     /// </remarks>
     public async Task<IEnumerable<CreditNote>> GetAllByStatusAsync(string status, CancellationToken cancellationToken = default)
     {
-        string view = status.ToLowerInvariant() switch
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+
+        string? view = status.ToLowerInvariant() switch
         {
+            "all" => "all",
             "draft" => "draft",
             "open" => "open",
             "overdue" => "overdue",
             "refunded" => "refunded",
-            _ => "all"
+            "written-off" => null,
+            _ => throw new ArgumentException($"'{status}' is not a status that FreeAgent documents.", nameof(status)),
         };
 
-        return await this.GetAllAsync(view, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (view is not null)
+        {
+            return await this.GetAllAsync(view, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        // FreeAgent has no view for these statuses.
+        IEnumerable<CreditNote> all = await this.GetAllAsync("all", cancellationToken: cancellationToken).ConfigureAwait(false);
+        return [.. all.Where(x => string.Equals(x.Status, status, StringComparison.OrdinalIgnoreCase))];
     }
 
     /// <summary>
