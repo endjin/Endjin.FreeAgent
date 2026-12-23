@@ -41,6 +41,9 @@ public class OAuth2Service : IOAuth2Service
     private readonly SemaphoreSlim tokenRefreshSemaphore = new(1, 1);
     private readonly string tokenCacheKey;
 
+    // The refresh token that OnRefreshTokenRotated has not handled yet, if any. Used only with the refresh lock held.
+    private string? unreportedRefreshToken;
+
     // The refresh whose OnRefreshTokenRotated callback this execution flow is part of, if any. That refresh holds the
     // refresh lock until the callback returns. Work that outlives the callback waits for the lock as usual.
     private readonly AsyncLocal<RotationCallbackScope?> rotationCallbackInFlow = new();
@@ -114,7 +117,12 @@ public class OAuth2Service : IOAuth2Service
     /// <remarks>
     /// When the response contains a refresh token that differs from the one sent, the new refresh token
     /// is used for later refreshes and <see cref="OAuth2Options.OnRefreshTokenRotated"/> is invoked with it,
-    /// after the new tokens have been cached. Exceptions thrown by the callback propagate to the caller.
+    /// after the new tokens have been cached. Exceptions thrown by the callback propagate to the caller, and the
+    /// callback is invoked again after the next refresh.
+    /// <para>
+    /// Cancelling <paramref name="cancellationToken"/> after the request has been sent stops the wait, but not the
+    /// refresh or the callback, because the server may already have replaced the refresh token.
+    /// </para>
     /// <para>
     /// The callback runs while the refresh lock is held, so no other refresh starts until it has returned, and
     /// the callbacks report rotated refresh tokens one at a time, in the order they were issued. A callback that
@@ -180,10 +188,6 @@ public class OAuth2Service : IOAuth2Service
         string? rejectedAccessToken,
         CancellationToken cancellationToken)
     {
-        string accessToken;
-        string? rotatedRefreshToken = null;
-        Func<string, CancellationToken, Task>? onRefreshTokenRotated = null;
-
         // A nested rotation could persist a newer token before the outer callback stores the older one.
         if (this.rotationCallbackInFlow.Value is { IsRunning: true } runningCallback)
         {
@@ -196,6 +200,17 @@ public class OAuth2Service : IOAuth2Service
         }
 
         await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        // Once the request is sent, the server may replace the refresh token whether or not the caller still waits.
+        // Finish the refresh and report the new token in any case, and only let the caller stop waiting.
+        return await RefreshTokenCallback.WaitForAsync(
+            this.RefreshAndReleaseLockAsync(refreshToken, reuseCachedToken, rejectedAccessToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Must be called with tokenRefreshSemaphore held, which it releases. HttpClient.Timeout limits the request.
+    private async Task<string> RefreshAndReleaseLockAsync(string? refreshToken, bool reuseCachedToken, string? rejectedAccessToken)
+    {
+        string accessToken;
         try
         {
             // Double-check after acquiring lock. A token the server rejected is never reused, even if it has not expired.
@@ -225,12 +240,12 @@ public class OAuth2Service : IOAuth2Service
             {
                 tokenResponse = await tokenClient.RequestRefreshTokenAsync(
                     tokenToUse,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken: CancellationToken.None).ConfigureAwait(false);
             }
-            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex)
             {
-                // Duende rethrows cancellations, so the HttpClient's own timeout arrives here. The caller did not
-                // cancel, so report it as a failed refresh that did not get a response, not as a cancellation.
+                // Duende rethrows cancellations, so the HttpClient's own timeout arrives here. It is not the caller's
+                // cancellation, so report it as a failed refresh that did not get a response, not as a cancellation.
                 this.logger.LogError(ex, "Token refresh failed: the request to the token endpoint timed out or was cancelled");
                 throw new FreeAgentTokenRefreshException(
                     $"Failed to refresh token: {ex.Message}",
@@ -267,8 +282,8 @@ public class OAuth2Service : IOAuth2Service
 
                 if (!string.Equals(tokenResponse.RefreshToken, tokenToUse, StringComparison.Ordinal))
                 {
-                    rotatedRefreshToken = tokenResponse.RefreshToken;
-                    onRefreshTokenRotated = options.OnRefreshTokenRotated;
+                    this.logger.LogInformation("The authorization server issued a new refresh token");
+                    this.unreportedRefreshToken = tokenResponse.RefreshToken;
                 }
             }
 
@@ -299,24 +314,26 @@ public class OAuth2Service : IOAuth2Service
             // token, until this callback has returned. Otherwise a slow callback could store its token after a
             // later one, leaving storage with a refresh token the server no longer accepts. A token request from
             // the callback does not wait for the lock: see rotationCallbackInFlow.
-            if (rotatedRefreshToken != null)
+            if (this.unreportedRefreshToken is string newRefreshToken && options.OnRefreshTokenRotated is { } onRefreshTokenRotated)
             {
-                this.logger.LogInformation("The authorization server issued a new refresh token");
-
-                if (onRefreshTokenRotated != null)
+                // The AsyncLocal value flows into the callback and anything it starts, and is restored for the
+                // caller when this method returns. The scope stops matching once the callback has returned.
+                RotationCallbackScope scope = new(accessToken);
+                this.rotationCallbackInFlow.Value = scope;
+                try
                 {
-                    // The AsyncLocal value flows into the callback and anything it starts, and is restored for the
-                    // caller when this method returns. The scope stops matching once the callback has returned.
-                    RotationCallbackScope scope = new(accessToken);
-                    this.rotationCallbackInFlow.Value = scope;
-                    try
-                    {
-                        await onRefreshTokenRotated(rotatedRefreshToken, cancellationToken).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        scope.End();
-                    }
+                    await RefreshTokenCallback.InvokeAsync(onRefreshTokenRotated, newRefreshToken, RefreshTokenCallback.DefaultTimeout).ConfigureAwait(false);
+                    this.unreportedRefreshToken = null;
+                }
+                catch (Exception ex)
+                {
+                    // The caller may no longer be waiting for this exception.
+                    this.logger.LogError(ex, "OnRefreshTokenRotated failed. The new refresh token will be reported again after the next refresh");
+                    throw;
+                }
+                finally
+                {
+                    scope.End();
                 }
             }
         }

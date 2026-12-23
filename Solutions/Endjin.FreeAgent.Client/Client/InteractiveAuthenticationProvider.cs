@@ -47,6 +47,9 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
     // The refresh token most recently rotated by the OAuth2 service, set during a refresh under refreshLock.
     private string? rotatedRefreshToken;
 
+    // The refresh token that OnRefreshTokenChanged has not handled yet, if any. Used only with refreshLock held.
+    private string? unreportedRefreshToken;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="InteractiveAuthenticationProvider"/> class.
     /// </summary>
@@ -113,11 +116,19 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         int generationOnEntry = Volatile.Read(ref this.accessTokenGeneration);
 
         await this.refreshLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        // The caller can stop waiting, but a refresh that has started must finish and report its new refresh token.
+        return await RefreshTokenCallback.WaitForAsync(this.RefreshAndReleaseLockAsync(generationOnEntry, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Must be called with refreshLock held, which it releases.
+    private async Task<string> RefreshAndReleaseLockAsync(int generationOnEntry, CancellationToken cancellationToken)
+    {
         try
         {
             // If another caller obtained a new access token while this one waited, use it. Refreshing again
             // would at best waste a request, and the refresh token may have been rotated meanwhile.
-            currentAccessToken = this.accessToken;
+            string? currentAccessToken = this.accessToken;
             if (Volatile.Read(ref this.accessTokenGeneration) != generationOnEntry && !string.IsNullOrEmpty(currentAccessToken))
             {
                 return currentAccessToken;
@@ -155,10 +166,9 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         return Task.CompletedTask;
     }
 
-    // Must be called with refreshLock held.
+    // Must be called with refreshLock held. Only an interactive login observes the cancellation token.
     private async Task<string> RefreshOrLoginAsync(CancellationToken cancellationToken)
     {
-        string? newRefreshToken = null;
         string? newAccessToken = null;
 
         // Try to refresh using existing refresh token
@@ -169,8 +179,8 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
             {
                 this.logger.LogDebug("Attempting to refresh token using existing refresh token.");
                 this.rotatedRefreshToken = null;
-                newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, cancellationToken).ConfigureAwait(false);
-                newRefreshToken = this.rotatedRefreshToken;
+                newAccessToken = await this.oauth2Service.RefreshAccessTokenAsync(currentRefreshToken, CancellationToken.None).ConfigureAwait(false);
+                this.unreportedRefreshToken = this.rotatedRefreshToken ?? this.unreportedRefreshToken;
             }
             catch (FreeAgentTokenRefreshException ex) when (ex.IsRefreshTokenRejected)
             {
@@ -191,13 +201,15 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
 
         if (newAccessToken == null)
         {
-            // Interactive login
+            // Do not open a browser for a caller that is no longer waiting.
+            cancellationToken.ThrowIfCancellationRequested();
+
             this.logger.LogInformation("Starting interactive login...");
             InteractiveLoginResult result = await this.loginHelper.LoginAsync(this.RedirectPort, cancellationToken).ConfigureAwait(false);
 
             this.refreshToken = result.RefreshToken;
             newAccessToken = result.AccessToken;
-            newRefreshToken = result.RefreshToken;
+            this.unreportedRefreshToken = result.RefreshToken;
 
             this.logger.LogInformation("Interactive login successful.");
         }
@@ -205,15 +217,16 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         this.accessToken = newAccessToken;
         Interlocked.Increment(ref this.accessTokenGeneration);
 
-        if (newRefreshToken != null)
+        if (this.unreportedRefreshToken != null)
         {
-            await this.NotifyRefreshTokenChangedAsync(newRefreshToken, cancellationToken).ConfigureAwait(false);
+            await this.NotifyRefreshTokenChangedAsync(this.unreportedRefreshToken).ConfigureAwait(false);
+            this.unreportedRefreshToken = null;
         }
 
         return newAccessToken;
     }
 
-    private async Task NotifyRefreshTokenChangedAsync(string refreshToken, CancellationToken cancellationToken)
+    private async Task NotifyRefreshTokenChangedAsync(string refreshToken)
     {
         Func<string, CancellationToken, Task>? callback = this.OnRefreshTokenChanged;
         if (callback == null)
@@ -229,7 +242,13 @@ public class InteractiveAuthenticationProvider : IAuthenticationProvider
         this.activeCallbackScope = scope;
         try
         {
-            await callback(refreshToken, cancellationToken).ConfigureAwait(false);
+            await RefreshTokenCallback.InvokeAsync(callback, refreshToken, RefreshTokenCallback.DefaultTimeout).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The caller may no longer be waiting for this exception.
+            this.logger.LogError(ex, "The callback for a new refresh token failed. The token will be reported again after the next refresh");
+            throw;
         }
         finally
         {
