@@ -555,9 +555,9 @@ public partial class CacheGenerationTests
 
         generation.Invalidate();
 
-        // Assert: the only state is the cache it writes to, the current generation's source, and the lock
-        // that serializes invalidations.
-        fields.Select(f => f.FieldType).OrderBy(t => t.Name).ShouldBe([typeof(CancellationTokenSource), typeof(IMemoryCache), typeof(Lock)]);
+        // Assert: the only state is the cache it writes to, the current generation's source, the lock that
+        // serializes invalidations, and the prefix that every key gets.
+        fields.Select(f => f.FieldType).OrderBy(t => t.Name).ShouldBe([typeof(CancellationTokenSource), typeof(IMemoryCache), typeof(Lock), typeof(string)]);
     }
 
     [TestMethod]

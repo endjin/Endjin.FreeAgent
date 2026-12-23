@@ -109,6 +109,15 @@ public abstract class ClientBase
     /// </value>
     internal Uri ApiBaseUrl { get; set; } = FreeAgentOptions.ProductionApiBaseUrl;
 
+    /// <summary>
+    /// Gets or sets the scope of the client's cache entries, which keeps them apart from those of other accounts.
+    /// </summary>
+    internal CacheScope CacheScope
+    {
+        get => field ??= CacheScope.ForOwner(this.ApiBaseUrl, this);
+        set;
+    }
+
     // HTTP clients - will be initialized in InitializeAndAuthorizeAsync
 #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor
     /// <summary>
@@ -625,8 +634,8 @@ public abstract class ClientBase
     /// <param name="cache">The cache the resource class adds its entries to.</param>
     /// <returns>The generation. The same instance is returned for the same class and cache.</returns>
     /// <remarks>
-    /// Every class whose data a write can change shares one generation per cache, so any write through any
-    /// client that uses the cache invalidates what all of them have cached. Only reference data, listed in
+    /// Every class whose data a write can change shares one generation per cache and <see cref="CacheScope"/>, so any
+    /// write through any client for the account that uses the cache invalidates what all of them have cached. Only reference data, listed in
     /// <see cref="CacheGeneration.ReferenceData"/>, has a generation of its own.
     /// </remarks>
     internal CacheGeneration GetCacheGeneration<TResource>(IMemoryCache cache)
@@ -649,7 +658,7 @@ public abstract class ClientBase
     /// <param name="cache">The cache the resource class adds its entries to.</param>
     /// <returns>The generation. See <see cref="CacheGeneration.For"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="cache"/> is null.</exception>
-    internal CacheGeneration GetCacheGeneration(Type resource, IMemoryCache cache) => CacheGeneration.For(resource, cache);
+    internal CacheGeneration GetCacheGeneration(Type resource, IMemoryCache cache) => CacheGeneration.For(resource, cache, this.CacheScope);
 
     /// <summary>
     /// Serializes a JSON body once, and returns a factory that wraps those bytes in new content for each attempt.

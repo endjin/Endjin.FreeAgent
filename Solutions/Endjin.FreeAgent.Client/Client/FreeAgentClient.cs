@@ -210,6 +210,7 @@ public class FreeAgentClient : ClientBase
         options.Validate();
 
         this.ApiBaseUrl = options.ApiBaseUrl;
+        this.CacheScope = CacheScope.ForCredentials(options.ApiBaseUrl, options.ClientId, options.RefreshToken);
 
         OAuth2Options oauth2Options = new()
         {
@@ -278,6 +279,7 @@ public class FreeAgentClient : ClientBase
 
         this.AuthenticationProvider = authenticationProvider;
         this.ApiBaseUrl = apiBaseUrl ?? FreeAgentOptions.ProductionApiBaseUrl;
+        this.CacheScope = CacheScope.ForOwner(this.ApiBaseUrl, authenticationProvider);
 
         this.InitializeServices(cache, httpClientFactory, loggerFactory);
     }
