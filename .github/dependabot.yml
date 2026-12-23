@@ -12,4 +12,9 @@ updates:
     microsoft-extensions:
       patterns:
       - Microsoft.Extensions.*
+  ignore:
+  # The libraries target net10.0, so they stay on the 10.x packages. A newer major version would reach every
+  # application that uses them. Remove this when the libraries target a newer .NET version.
+  - dependency-name: Microsoft.Extensions.*
+    update-types: ["version-update:semver-major"]
 
