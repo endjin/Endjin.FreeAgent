@@ -38,7 +38,7 @@ public class Categories
     public Categories(FreeAgentClient freeAgentClient, IMemoryCache cache)
     {
         this.freeAgentClient = freeAgentClient;
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(30)); // Categories don't change often
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(30)); // Categories don't change often
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Categories>(cache);
     }
 
@@ -114,7 +114,14 @@ public class Categories
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
-        return results;
+        // A copy, so that a caller that changes it does not change what is cached.
+        return results with
+        {
+            AdminExpensesCategories = [.. results.AdminExpensesCategories],
+            CostOfSalesCategories = [.. results.CostOfSalesCategories],
+            IncomeCategories = [.. results.IncomeCategories],
+            GeneralCategories = [.. results.GeneralCategories],
+        };
     }
 
     /// <summary>

@@ -41,7 +41,7 @@ public class Company
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Company>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(10));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(10));
     }
 
     /// <summary>
@@ -119,7 +119,8 @@ public class Company
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
-        return results ?? [];
+        // A copy, so that a caller that changes it does not change what is cached.
+        return [.. results ?? []];
     }
 
     /// <summary>

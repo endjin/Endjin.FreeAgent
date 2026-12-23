@@ -72,10 +72,11 @@ public class Users
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: not true, Role: Role.Employee }).OrderBy(x => x.LastName)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
-        return results ?? [];
+        // A copy, so that a caller that changes it does not change what is cached.
+        return [.. results ?? []];
     }
 
     /// <summary>
@@ -108,7 +109,7 @@ public class Users
             IEnumerable<User> users = response.SelectMany(x => x.Users);
 
             results = [.. users.Where(x => x is { Hidden: not true, Role: Role.Director })];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -150,7 +151,7 @@ public class Users
                 new Uri(this.freeAgentClient.ApiBaseUrl, $"{UsersEndPoint}{queryString}"), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Users)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -190,7 +191,7 @@ public class Users
 
             // Throw before caching, so a response without a user is not served from the cache.
             results = response.FirstOrDefault()?.User ?? throw new InvalidOperationException($"User with ID {userId} not found.");
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results;
@@ -229,7 +230,7 @@ public class Users
 
             // Throw before caching, so a response without a user is not served from the cache.
             results = root?.User ?? throw new InvalidOperationException("Failed to retrieve current user.");
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results;

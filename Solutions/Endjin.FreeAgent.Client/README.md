@@ -150,7 +150,7 @@ To persist refresh tokens rotated by FreeAgent, set `OnRefreshTokenRotated` on `
 
 ### Caching
 
-The client caches reads in the `IMemoryCache` you give it. Most resource classes keep a read for 5 minutes: 20 with a sliding expiration and 13 with an absolute one (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes, sliding), reports (30 minutes) and tax rates (24 hours). Notes sets no expiration, so a cached note lasts until a write expires it or the cache evicts it.
+The client caches reads in the `IMemoryCache` you give it. Most resource classes keep a read for 5 minutes (Expenses keeps some reads for 30 minutes). Some data is kept longer, such as categories (30 minutes), reports (30 minutes) and tax rates (24 hours). A read is never kept longer than that, however often it is read, so changes made in FreeAgent itself appear after at most that time. Treat the objects that you get as read-only: other callers can get the same ones from the cache.
 
 ```csharp
 // Cache is automatically used for GET operations

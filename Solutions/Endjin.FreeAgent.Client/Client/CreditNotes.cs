@@ -43,7 +43,7 @@ public class CreditNotes
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<CreditNotes>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>

@@ -95,7 +95,7 @@ public class Properties
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Properties)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -131,7 +131,7 @@ public class Properties
             PropertyRoot? root = await response.Content.ReadFromJsonAsync<PropertyRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Property;
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? throw new InvalidOperationException($"Property with ID {id} not found.");

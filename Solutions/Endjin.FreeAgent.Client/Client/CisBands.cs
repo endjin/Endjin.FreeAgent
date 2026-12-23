@@ -48,7 +48,7 @@ public class CisBands
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<CisBands>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromHours(24)); // CIS bands rarely change
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromHours(24)); // CIS bands rarely change
     }
 
     /// <summary>

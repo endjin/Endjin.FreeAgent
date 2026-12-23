@@ -169,7 +169,7 @@ public partial class CacheGenerationTests
     {
         // Arrange
         CacheGeneration generation = new(this.cache);
-        generation.Set("key", "value", generation.Capture(), slidingExpiration: TimeSpan.FromMinutes(5));
+        generation.Set("key", "value", generation.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         generation.TryGet("key", out string? before).ShouldBeTrue();
         before.ShouldBe("value");
 
@@ -219,7 +219,7 @@ public partial class CacheGenerationTests
         CacheGeneration generation = new(this.cache);
 
         // Act
-        generation.Set<string?>("key", null, generation.Capture(), slidingExpiration: TimeSpan.FromMinutes(5));
+        generation.Set<string?>("key", null, generation.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         // Assert
         this.cache.TryGetValue("key", out object? _).ShouldBeFalse();
@@ -414,7 +414,7 @@ public partial class CacheGenerationTests
                         await Task.Yield();
                     }
 
-                    generation.Set(key, result, captured, slidingExpiration: TimeSpan.FromMinutes(5));
+                    generation.Set(key, result, captured, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
                 }
 
                 if (result < floor)
@@ -553,7 +553,7 @@ public partial class CacheGenerationTests
         // Act: cache many distinct keys, as a long-running reader varying date ranges would.
         for (int i = 0; i < 1000; i++)
         {
-            generation.Set($"v2/timeslips?from_date={i}", i, generation.Capture(), slidingExpiration: TimeSpan.FromMinutes(5));
+            generation.Set($"v2/timeslips?from_date={i}", i, generation.Capture(), absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         generation.Invalidate();
@@ -981,5 +981,55 @@ public partial class CacheGenerationTests
             Interlocked.Increment(ref this.writeRequests);
             return new HttpResponseMessage(this.WriteStatus) { Content = new StringContent(this.WriteBody) };
         }
+    }
+
+    [TestMethod]
+    public void Set_EveryEntry_HasAnAbsoluteAndNoSlidingExpiration()
+    {
+        // Arrange
+        IMemoryCache recorder = Substitute.For<IMemoryCache>();
+        ICacheEntry entry = Substitute.For<ICacheEntry>();
+        entry.ExpirationTokens.Returns([]);
+        recorder.CreateEntry(Arg.Any<object>()).Returns(entry);
+        CacheGeneration generation = new(recorder);
+
+        // Act
+        generation.Set("key", "value", generation.Capture());
+
+        // Assert
+        entry.AbsoluteExpirationRelativeToNow.ShouldBe(CacheGeneration.DefaultExpiration);
+        entry.SlidingExpiration.ShouldBeNull();
+    }
+
+    [TestMethod]
+    public void ResourceClasses_SetNoSlidingExpiration()
+    {
+        // Act
+        List<string> sliding = [.. ClientIl.ResourceTypes
+            .SelectMany(ClientIl.MethodsIncludingNested, (type, method) => (type, method))
+            .Concat(ClientIl.ResourceTypes.SelectMany(type => type.GetConstructors(), (type, constructor) => (type, method: (MethodBase)constructor)))
+            .Where(x => ClientIl.Calls(x.method).Any(c => c.Name.Contains("SlidingExpiration", StringComparison.Ordinal)))
+            .Select(x => x.type.Name)];
+
+        // Assert
+        sliding.ShouldBeEmpty();
+    }
+
+    [TestMethod]
+    public async Task CachedCollections_ChangedByTheCaller_AreNotChangedInTheCache()
+    {
+        // Arrange
+        this.handler.ListBody = """{"business_categories":["a"],"income_categories":[{"nominal_code":"001"}],"users":[{"role":"Employee","hidden":false}]}""";
+
+        // Act
+        (await this.freeAgentClient.Company.GetBusinessCategoriesAsync()).Clear();
+        (await this.freeAgentClient.Categories.GetAllGroupedAsync()).IncomeCategories.Clear();
+        (await this.freeAgentClient.Users.GetAllActiveEmployeesAsync()).Clear();
+
+        // Assert
+        (await this.freeAgentClient.Company.GetBusinessCategoriesAsync()).Count.ShouldBe(1);
+        (await this.freeAgentClient.Categories.GetAllGroupedAsync()).IncomeCategories.Count.ShouldBe(1);
+        (await this.freeAgentClient.Users.GetAllActiveEmployeesAsync()).Count.ShouldBe(1);
+        this.handler.ListRequests.ShouldBe(3);
     }
 }

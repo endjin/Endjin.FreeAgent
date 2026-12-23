@@ -22,7 +22,7 @@ namespace Endjin.FreeAgent.Client;
 /// </para>
 /// <para>
 /// A read captures the generation with <see cref="Capture"/> before it sends its request, and passes that
-/// token to <see cref="Set{T}(string, T, CancellationToken, TimeSpan?, TimeSpan?)"/> when it caches the
+/// token to <see cref="Set{T}(string, T, CancellationToken, TimeSpan?)"/> when it caches the
 /// result. If a write invalidated the cache while the read was in flight, the captured generation is
 /// already cancelled and the result, which may predate the write, is not cached.
 /// </para>
@@ -76,6 +76,11 @@ internal sealed class CacheGeneration
     /// it is not an entry in the cache, so eviction or compaction cannot drop it.
     /// </summary>
     private static readonly ConditionalWeakTable<IMemoryCache, CacheGenerations> GenerationsByCache = new();
+
+    /// <summary>
+    /// How long an entry lives if its resource class does not say.
+    /// </summary>
+    internal static readonly TimeSpan DefaultExpiration = TimeSpan.FromMinutes(5);
 
     private readonly IMemoryCache cache;
     private readonly string keyPrefix;
@@ -166,7 +171,7 @@ internal sealed class CacheGeneration
     }
 
     /// <summary>
-    /// Gets a value cached by <see cref="Set{T}(string, T, CancellationToken, TimeSpan?, TimeSpan?)"/>,
+    /// Gets a value cached by <see cref="Set{T}(string, T, CancellationToken, TimeSpan?)"/>,
     /// if it is still current.
     /// </summary>
     /// <typeparam name="T">The type of the value.</typeparam>
@@ -197,8 +202,10 @@ internal sealed class CacheGeneration
     /// <param name="key">The cache key.</param>
     /// <param name="value">The value. Nothing is cached if it is <see langword="null"/>.</param>
     /// <param name="generation">The token <see cref="Capture"/> returned before the value was fetched.</param>
-    /// <param name="slidingExpiration">How long the entry may go unread before it expires.</param>
-    /// <param name="absoluteExpirationRelativeToNow">How long the entry may live, however often it is read.</param>
+    /// <param name="absoluteExpirationRelativeToNow">
+    /// How long the entry may live, however often it is read. The default is <see cref="DefaultExpiration"/>. There is no
+    /// sliding expiration: with one, a caller that polls would never see a change made outside this client.
+    /// </param>
     /// <remarks>
     /// <para>
     /// Nothing is cached if <paramref name="value"/> is <see langword="null"/>. A null value means the
@@ -215,7 +222,6 @@ internal sealed class CacheGeneration
         string key,
         T value,
         CancellationToken generation,
-        TimeSpan? slidingExpiration = null,
         TimeSpan? absoluteExpirationRelativeToNow = null)
     {
         if (value is null || generation.IsCancellationRequested)
@@ -225,8 +231,7 @@ internal sealed class CacheGeneration
 
         MemoryCacheEntryOptions options = new()
         {
-            SlidingExpiration = slidingExpiration,
-            AbsoluteExpirationRelativeToNow = absoluteExpirationRelativeToNow,
+            AbsoluteExpirationRelativeToNow = absoluteExpirationRelativeToNow ?? DefaultExpiration,
         };
         options.AddExpirationToken(new CancellationChangeToken(generation));
 
@@ -242,12 +247,11 @@ internal sealed class CacheGeneration
     /// <param name="value">The value. Nothing is cached if it is <see langword="null"/>.</param>
     /// <param name="generation">The token <see cref="Capture"/> returned before the value was fetched.</param>
     /// <param name="expiration">
-    /// Options whose <see cref="MemoryCacheEntryOptions.SlidingExpiration"/> and
-    /// <see cref="MemoryCacheEntryOptions.AbsoluteExpirationRelativeToNow"/> are copied to the entry.
+    /// Options whose <see cref="MemoryCacheEntryOptions.AbsoluteExpirationRelativeToNow"/> is copied to the entry.
     /// The options themselves are not changed.
     /// </param>
     internal void Set<T>(string key, T value, CancellationToken generation, MemoryCacheEntryOptions expiration)
-        => this.Set(key, value, generation, expiration.SlidingExpiration, expiration.AbsoluteExpirationRelativeToNow);
+        => this.Set(key, value, generation, expiration.AbsoluteExpirationRelativeToNow);
 
     /// <summary>
     /// Expires every entry added under the current generation, and starts a new one.
