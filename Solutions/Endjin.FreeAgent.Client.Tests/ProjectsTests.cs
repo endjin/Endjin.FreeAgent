@@ -767,4 +767,42 @@ public class ProjectsTests
         this.messageHandler.CallCount.ShouldBe(requestsAfterCreate + requestsForFirstReport);
         this.messageHandler.ReceivedRequests.Count(x => x.RequestUri!.AbsolutePath == "/v2/projects").ShouldBe(2);
     }
+
+    [TestMethod]
+    [DataRow("active")]
+    [DataRow("completed")]
+    [DataRow("cancelled")]
+    [DataRow("hidden")]
+    [DataRow("all")]
+    public async Task ProjectLists_WithNestedContacts_FillTheContactAndItsUrl(string list)
+    {
+        // Arrange: with nested=true, FreeAgent returns the contact object in place of its URL.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """
+                {"projects":[{"url":"https://api.freeagent.com/v2/projects/1","name":"Website","status":"Active","currency":"GBP","budget_units":"Hours",
+                  "contact":{"url":"https://api.freeagent.com/v2/contacts/2","organisation_name":"Acme Ltd"}}]}
+                """,
+                Encoding.UTF8,
+                "application/json"),
+        };
+
+        // Act
+        Project project = (list switch
+        {
+            "active" => await this.projects.GetAllActiveAsync(null, nested: true),
+            "completed" => await this.projects.GetAllCompletedAsync(null, nested: true),
+            "cancelled" => await this.projects.GetAllCancelledAsync(null, nested: true),
+            "hidden" => await this.projects.GetAllHiddenAsync(null, nested: true),
+            _ => await this.projects.GetAllAsync(null, nested: true),
+        }).ShouldHaveSingleItem();
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldContain("nested=true");
+        project.Name.ShouldBe("Website");
+        project.Contact.ShouldBe(new Uri("https://api.freeagent.com/v2/contacts/2"));
+        project.ContactEntry.ShouldNotBeNull().OrganisationName.ShouldBe("Acme Ltd");
+    }
 }

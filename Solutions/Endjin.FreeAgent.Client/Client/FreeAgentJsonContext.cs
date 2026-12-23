@@ -273,6 +273,7 @@ namespace Endjin.FreeAgent.Client;
 [JsonSerializable(typeof(Domain.Timer))]
 [JsonSerializable(typeof(Transaction))]
 [JsonSerializable(typeof(ForeignCurrencyData))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonObject))]
 [JsonSerializable(typeof(List<Transaction>))]
 [JsonSerializable(typeof(User))]
 [JsonSerializable(typeof(UserPayrollProfile))]

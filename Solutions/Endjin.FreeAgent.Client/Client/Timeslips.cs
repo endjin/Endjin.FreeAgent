@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 using Endjin.FreeAgent.Domain;
 
@@ -217,12 +218,11 @@ public class Timeslips
 
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Timeslip>? results))
         {
-            List<TimeslipsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(
-                new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
-                cancellationToken)
-                .ConfigureAwait(false);
+            Uri uri = new(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}");
 
-            results = [.. response.SelectMany(x => x.Timeslips)];
+            results = nested == true
+                ? [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<JsonObject>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(NestedResources.Timeslips)]
+                : [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(x => x.Timeslips)];
             this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
         }
 
@@ -282,12 +282,11 @@ public class Timeslips
     {
         string queryString = ListQuery(fromDate, toDate, updatedSince, view, nested, user, task, project);
 
-        return await this.freeAgentClient.ExecutePageRequestAsync<TimeslipsRoot, Timeslip>(
-            new Uri(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}"),
-            page,
-            perPage,
-            root => root.Timeslips,
-            cancellationToken).ConfigureAwait(false);
+        Uri uri = new(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}");
+
+        return nested == true
+            ? await this.freeAgentClient.ExecutePageRequestAsync<JsonObject, Timeslip>(uri, page, perPage, NestedResources.Timeslips, cancellationToken).ConfigureAwait(false)
+            : await this.freeAgentClient.ExecutePageRequestAsync<TimeslipsRoot, Timeslip>(uri, page, perPage, root => root.Timeslips, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
