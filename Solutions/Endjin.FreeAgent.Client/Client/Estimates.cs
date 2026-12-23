@@ -8,9 +8,6 @@ using System.Text.RegularExpressions;
 
 using Endjin.FreeAgent.Domain;
 
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-
 namespace Endjin.FreeAgent.Client;
 
 /// <summary>
@@ -37,7 +34,6 @@ public partial class Estimates
     private readonly FreeAgentClient freeAgentClient;
     private readonly CacheGeneration cacheGeneration;
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
-    private readonly ILogger<Estimates> logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Estimates"/> class.
@@ -48,7 +44,6 @@ public partial class Estimates
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Estimates>(cache);
-        this.logger = freeAgentClient?.CreateLogger<Estimates>() ?? NullLogger<Estimates>.Instance;
         this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
     }
 
@@ -789,151 +784,93 @@ public partial class Estimates
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
     /// <para>
-    /// This method analyzes estimate line items to project revenue by month. It extracts dates from
-    /// estimate item descriptions using a regex pattern that matches month and year (e.g., "January 2024").
-    /// The method aggregates data from approved and draft estimates, active projects, and contacts.
+    /// The month comes from the description of each estimate item, such as "January 2024", "Jan 2024" or "Sept 2024". Items
+    /// without a month, and estimates without an active project, are left out.
     /// </para>
     /// <para>
-    /// Results are cached for 5 minutes. The calculation involves multiple API calls to retrieve
-    /// contacts, projects, and estimates, which are executed in parallel for performance.
+    /// The price is the quantity times the price, less the discount of the estimate. Items with a negative price reduce the
+    /// revenue. The amounts are not converted: <see cref="Project.Currency"/> of each returned project is the currency of
+    /// the estimate, so do not add amounts whose currencies differ.
     /// </para>
     /// <para>
-    /// Every approved and draft estimate contributes to the projection, including several estimates
-    /// for the same project. If an individual estimate cannot be loaded because its request fails or times out,
-    /// the failure is logged at <see cref="LogLevel.Error"/> and that estimate is left out of the
-    /// projection; the remaining estimates are still processed.
+    /// Results are cached for 5 minutes. If a request fails, the method throws and caches nothing, so a result is never
+    /// missing estimates without a sign.
     /// </para>
     /// </remarks>
     public async Task<Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>>> GetProjectedMonthlyRevenue(CancellationToken cancellationToken = default)
     {
-        // Local function to extract date from description string
-        static DateTime? ExtractDateFromDescription(string? description)
-        {
-            if (string.IsNullOrEmpty(description))
-            {
-                return null;
-            }
-
-            Match match = MonthYearRegex().Match(description);
-            return match.Success ? DateTime.Parse(match.Value, CultureInfo.InvariantCulture) : null;
-        }
-
         string cacheKey = "GetProjectedMonthlyRevenue";
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
         if (!this.cacheGeneration.TryGet(cacheKey, out Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>>? results))
         {
-            Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts?.GetAllWithActiveProjectsAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Contact>());
-            Task<IEnumerable<Project>> projectsTask = this.freeAgentClient.Projects?.GetAllActiveAsync(cancellationToken) ?? Task.FromResult(Enumerable.Empty<Project>());
-            Task<IEnumerable<Estimate>> approvedEstimatesTask = this.freeAgentClient.Estimates?.GetAllByStatusAsync("approved", cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<Estimate>());
-            Task<IEnumerable<Estimate>> draftEstimatesTask = this.freeAgentClient.Estimates?.GetAllByStatusAsync("draft", cancellationToken: cancellationToken) ?? Task.FromResult(Enumerable.Empty<Estimate>());
+            Task<IEnumerable<Contact>> contactsTask = this.freeAgentClient.Contacts.GetAllWithActiveProjectsAsync(cancellationToken);
+            Task<IEnumerable<Project>> projectsTask = this.freeAgentClient.Projects.GetAllActiveAsync(cancellationToken);
+            Task<IEnumerable<Estimate>> approvedEstimatesTask = this.GetAllByStatusAsync("approved", nestedEstimateItems: true, cancellationToken: cancellationToken);
+            Task<IEnumerable<Estimate>> draftEstimatesTask = this.GetAllByStatusAsync("draft", nestedEstimateItems: true, cancellationToken: cancellationToken);
 
             await Task.WhenAll(contactsTask, projectsTask, approvedEstimatesTask, draftEstimatesTask).ConfigureAwait(false);
 
             List<Contact> contacts = [.. await contactsTask.ConfigureAwait(false)];
             List<Project> projects = [.. await projectsTask.ConfigureAwait(false)];
-            List<Estimate> estimates = [.. await approvedEstimatesTask.ConfigureAwait(false)];
+            IEnumerable<Estimate> estimates = [.. await approvedEstimatesTask.ConfigureAwait(false), .. await draftEstimatesTask.ConfigureAwait(false)];
 
-            estimates.AddRange([.. await draftEstimatesTask.ConfigureAwait(false)]);
-
-            Dictionary<Project, List<(DateTime? Date, decimal Price)>> estimateLineItems = [];
+            results = [];
 
             foreach (Estimate estimate in estimates)
             {
-                try
+                Project? project = projects.FirstOrDefault(x => x.Url is not null && x.Url == estimate.Project);
+
+                if (project is null)
                 {
-                    List<(DateTime? Date, decimal Price)> entries = [];
-                    Estimate currentEstimate = await (this.freeAgentClient.Estimates?.GetByIdAsync(estimate.Url?.Segments?.Last() ?? string.Empty, cancellationToken) ?? Task.FromResult<Estimate>(new Estimate())).ConfigureAwait(false);
-                    Contact? contact = contacts.FirstOrDefault(x => x.Url == currentEstimate.Contact);
-                    Project? project = projects.FirstOrDefault(x => x.Url == currentEstimate.Project);
-
-                    // Update project with contact and estimate status using immutable pattern
-                    if (project != null)
-                    {
-                        project = project with
-                        {
-                            ContactEntry = contact,
-                            IsEstimate = string.Equals(estimate.Status, "Draft", StringComparison.OrdinalIgnoreCase)
-                        };
-                    }
-
-                    foreach (EstimateItem item in currentEstimate.EstimateItems.Where(x => x.Price > 0))
-                    {
-                        DateTime? date = ExtractDateFromDescription(item.Description);
-                        decimal price = (item.Price ?? 0m) * (item.Quantity ?? 0m);
-
-                        if (date != null)
-                        {
-                            entries.Add((date, price));
-                        }
-                    }
-
-                    if (project != null)
-                    {
-                        // Project is a record, so every estimate for the same project (with the same
-                        // IsEstimate value) produces an equal key. Append to the existing entry rather
-                        // than Add, which throws on a duplicate key and would drop this estimate.
-                        if (estimateLineItems.TryGetValue(project, out List<(DateTime? Date, decimal Price)>? existingEntries))
-                        {
-                            existingEntries.AddRange(entries);
-                        }
-                        else
-                        {
-                            estimateLineItems.Add(project, entries);
-                        }
-                    }
+                    continue;
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+
+                Contact? contact = contacts.FirstOrDefault(x => x.Url == estimate.Contact);
+                project = project with
                 {
-                    // One estimate failing to load, whether the request fails or times out, should not
-                    // lose the whole projection, but the failure must be visible. HttpClient reports a
-                    // timeout as a TaskCanceledException wrapping a TimeoutException. Anything else,
-                    // including an explicit cancellation, is allowed to propagate.
-                    this.logger.LogError(ex, "Failed to load estimate {EstimateReference}; it is excluded from the projected monthly revenue.", estimate.Reference ?? estimate.Url?.ToString() ?? "unknown");
+                    ContactEntry = contact,
+                    Currency = estimate.Currency ?? project.Currency,
+                    IsEstimate = string.Equals(estimate.Status, "Draft", StringComparison.OrdinalIgnoreCase),
+                };
+
+                decimal discount = 1m - ((estimate.DiscountPercent ?? 0m) / 100m);
+
+                foreach (EstimateItem item in estimate.EstimateItems)
+                {
+                    decimal price = (item.Price ?? 0m) * (item.Quantity ?? 0m) * discount;
+
+                    if (price == 0m || GetMonth(item.Description) is not DateTime month)
+                    {
+                        continue;
+                    }
+
+                    if (!results.TryGetValue(month, out List<(Contact contact, Project project, decimal price)>? entries))
+                    {
+                        results[month] = entries = [];
+                    }
+
+                    entries.Add((contact!, project, price));
                 }
             }
 
-            Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>> revenueByMonth = [];
-
-            List<DateTime> dateRange = [.. (from key in estimateLineItems.Keys
-                             from lineItem in estimateLineItems[key]
-                             where lineItem.Date.HasValue
-                             group lineItem by lineItem.Date!.Value into itemGroup
-                             select itemGroup.Key)];
-
-            foreach (DateTime month in dateRange)
-            {
-                foreach (Project key in estimateLineItems.Keys)
-                {
-                    if (estimateLineItems[key].Any(x => x.Date == month))
-                    {
-                        foreach ((DateTime? Date, decimal Price) in estimateLineItems[key].Where(x => x.Date == month))
-                        {
-                            List<(Contact contact, Project project, decimal price)> entries = [];
-
-                            if (Date.HasValue && revenueByMonth.TryGetValue(Date.Value, out List<(Contact contact, Project project, decimal price)>? value))
-                            {
-                                entries = value;
-                                entries.Add((key.ContactEntry!, key, Price));
-                            }
-                            else if (Date.HasValue)
-                            {
-                                entries.Add((key.ContactEntry!, key, Price));
-                                revenueByMonth.Add(Date.Value, entries);
-                            }
-                        }
-                    }
-                }
-            }
-
-            results = revenueByMonth;
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
         return results ?? [];
     }
 
-    [GeneratedRegex(@"(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|Jun(e)?|Jul(y)?|Aug(ust)?|Sep(tember)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)\s+\d{4}")]
+    private static DateTime? GetMonth(string? description)
+    {
+        Match match = MonthYearRegex().Match(description ?? string.Empty);
+
+        // The first three letters identify the month in every form that the expression accepts, "Sept" included.
+        return match.Success
+            ? DateTime.ParseExact($"{match.Groups["month"].Value[..3]} {match.Groups["year"].Value}", "MMM yyyy", CultureInfo.InvariantCulture)
+            : null;
+    }
+
+    [GeneratedRegex(@"\b(?<month>Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|Jun(e)?|Jul(y)?|Aug(ust)?|Sep(t(ember)?)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)\s+(?<year>[1-9]\d{3})\b", RegexOptions.CultureInvariant)]
     private static partial Regex MonthYearRegex();
 }

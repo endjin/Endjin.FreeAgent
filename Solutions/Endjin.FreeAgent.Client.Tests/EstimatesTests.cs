@@ -983,138 +983,49 @@ public class EstimatesTests
     }
 
     [TestMethod]
-    public async Task GetProjectedMonthlyRevenue_LogsAndSkipsAnEstimateThatFailsToLoad()
+    public async Task GetProjectedMonthlyRevenue_ARequestFails_ThrowsAndCachesNothing()
     {
-        // Arrange: the second estimate's detail request fails. It must be logged as an error and
-        // excluded, while the first estimate still contributes to the projection.
-        ILogger logger = Substitute.For<ILogger>();
-        this.loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-        Estimates estimatesWithLogger = new(this.freeAgentClient, this.cache);
+        // Arrange
+        this.SetupRevenue("""{"url":"https://api.freeagent.com/v2/estimates/1","status":"Approved","project":"https://api.freeagent.com/v2/projects/1","estimate_items":[{"description":"May 2026","price":"10","quantity":"1"}]}""");
+        this.messageHandler.SetupResponseSequence("v2/estimates?view=draft", new HttpResponseMessage(HttpStatusCode.InternalServerError), JsonResponse(new EstimatesRoot { Estimates = [] }));
 
-        Uri contactUrl = new("https://api.freeagent.com/v2/contacts/1");
-        Uri projectUrl = new("https://api.freeagent.com/v2/projects/1");
-        Contact contact = new() { Url = contactUrl, OrganisationName = "Acme Ltd" };
-        Project project = new() { Url = projectUrl, Name = "Platform build", Contact = contactUrl, Status = "Active", Currency = "GBP", BudgetUnits = "Hours" };
-
-        Estimate loads = new()
-        {
-            Url = new Uri("https://api.freeagent.com/v2/estimates/201"),
-            Reference = "EST201",
-            Status = "Approved",
-            Contact = contactUrl,
-            Project = projectUrl,
-            EstimateItems = [new() { Description = "Discovery - March 2026", Price = 750m, Quantity = 1m }]
-        };
-
-        Estimate fails = new()
-        {
-            Url = new Uri("https://api.freeagent.com/v2/estimates/202"),
-            Reference = "EST202",
-            Status = "Approved",
-            Contact = contactUrl,
-            Project = projectUrl
-        };
-
-        this.messageHandler.SetupResponse("v2/contacts?view=active_projects", JsonResponse(new ContactsRoot { Contacts = [contact] }));
-        this.messageHandler.SetupResponse("v2/projects?view=active", JsonResponse(new ProjectsRoot { Projects = [project] }));
-        this.messageHandler.SetupResponse("v2/estimates?view=approved", JsonResponse(new EstimatesRoot { Estimates = [loads, fails] }));
-        this.messageHandler.SetupResponse("v2/estimates?view=draft", JsonResponse(new EstimatesRoot { Estimates = [] }));
-        this.messageHandler.SetupResponse("v2/estimates/201", JsonResponse(new EstimateRoot { Estimate = loads }));
-        this.messageHandler.SetupResponse("v2/estimates/202", new HttpResponseMessage(HttpStatusCode.InternalServerError));
-
-        // Act
-        Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>> revenue = await estimatesWithLogger.GetProjectedMonthlyRevenue();
-
-        // Assert
-        revenue.Keys.ShouldBe([new DateTime(2026, 3, 1)]);
-        revenue[new DateTime(2026, 3, 1)].Single().price.ShouldBe(750m);
-
-        bool loggedTheFailure = logger.ReceivedCalls().Any(call =>
-            call.GetMethodInfo().Name == nameof(ILogger.Log)
-            && (LogLevel)call.GetArguments()[0]! == LogLevel.Error
-            && call.GetArguments()[3] is HttpRequestException);
-
-        loggedTheFailure.ShouldBeTrue("Expected the failed estimate request to be logged at Error level with the HttpRequestException.");
+        // Act and assert
+        await Should.ThrowAsync<FreeAgentApiException>(() => this.estimates.GetProjectedMonthlyRevenue());
+        (await this.estimates.GetProjectedMonthlyRevenue()).ShouldHaveSingleItem();
     }
 
     [TestMethod]
-    public async Task GetProjectedMonthlyRevenue_LogsAndSkipsAnEstimateWhoseRequestTimesOut()
+    public async Task GetProjectedMonthlyRevenue_AppliesDiscountsCreditsAndCurrency()
     {
-        // Arrange: a real HttpClient timeout, which surfaces as a TaskCanceledException wrapping a
-        // TimeoutException rather than an HttpRequestException. The timed-out estimate must be
-        // logged and excluded, and the other estimate still contributes.
-        ILogger logger = Substitute.For<ILogger>();
-        this.loggerFactory.CreateLogger(Arg.Any<string>()).Returns(logger);
-
-        HangingRequestHandler hangingHandler = new("v2/estimates/302") { InnerHandler = this.messageHandler };
-        using HttpClient timingOutClient = new(hangingHandler) { Timeout = TimeSpan.FromMilliseconds(100) };
-        IHttpClientFactory timingOutFactory = Substitute.For<IHttpClientFactory>();
-        timingOutFactory.CreateClient(Arg.Any<string>()).Returns(timingOutClient);
-
-        FreeAgentClient client = new(new FreeAgentOptionsBuilder().Build(), this.cache, timingOutFactory, this.loggerFactory);
-        await TestHelper.SetupForTestingAsync(client, timingOutFactory);
-        Estimates estimatesWithTimeout = new(client, this.cache);
-
-        Uri contactUrl = new("https://api.freeagent.com/v2/contacts/1");
-        Uri projectUrl = new("https://api.freeagent.com/v2/projects/1");
-        Contact contact = new() { Url = contactUrl, OrganisationName = "Acme Ltd" };
-        Project project = new() { Url = projectUrl, Name = "Platform build", Contact = contactUrl, Status = "Active", Currency = "GBP", BudgetUnits = "Hours" };
-
-        Estimate loads = new()
-        {
-            Url = new Uri("https://api.freeagent.com/v2/estimates/301"),
-            Reference = "EST301",
-            Status = "Approved",
-            Contact = contactUrl,
-            Project = projectUrl,
-            EstimateItems = [new() { Description = "Discovery - April 2026", Price = 900m, Quantity = 1m }]
-        };
-
-        Estimate timesOut = new()
-        {
-            Url = new Uri("https://api.freeagent.com/v2/estimates/302"),
-            Reference = "EST302",
-            Status = "Approved",
-            Contact = contactUrl,
-            Project = projectUrl
-        };
-
-        this.messageHandler.SetupResponse("v2/contacts?view=active_projects", JsonResponse(new ContactsRoot { Contacts = [contact] }));
-        this.messageHandler.SetupResponse("v2/projects?view=active", JsonResponse(new ProjectsRoot { Projects = [project] }));
-        this.messageHandler.SetupResponse("v2/estimates?view=approved", JsonResponse(new EstimatesRoot { Estimates = [loads, timesOut] }));
-        this.messageHandler.SetupResponse("v2/estimates?view=draft", JsonResponse(new EstimatesRoot { Estimates = [] }));
-        this.messageHandler.SetupResponse("v2/estimates/301", JsonResponse(new EstimateRoot { Estimate = loads }));
+        // Arrange
+        this.SetupRevenue("""
+            {"url":"https://api.freeagent.com/v2/estimates/1","status":"Approved","currency":"USD","discount_percent":"10","project":"https://api.freeagent.com/v2/projects/1",
+             "estimate_items":[{"description":"Build, Sept 2026","price":"100","quantity":"10"},{"description":"Credit, September 2026","price":"-200","quantity":"1"},{"description":"No month","price":"5","quantity":"1"}]}
+            """);
 
         // Act
-        Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>> revenue = await estimatesWithTimeout.GetProjectedMonthlyRevenue();
+        Dictionary<DateTime, List<(Contact contact, Project project, decimal price)>> revenue = await this.estimates.GetProjectedMonthlyRevenue();
 
         // Assert
-        revenue.Keys.ShouldBe([new DateTime(2026, 4, 1)]);
-        revenue[new DateTime(2026, 4, 1)].Single().price.ShouldBe(900m);
+        KeyValuePair<DateTime, List<(Contact contact, Project project, decimal price)>> month = revenue.ShouldHaveSingleItem();
+        month.Key.ShouldBe(new DateTime(2026, 9, 1));
+        month.Value.Select(x => x.price).ShouldBe([900m, -180m]);
+        month.Value.ShouldAllBe(x => x.project.Currency == "USD");
 
-        bool loggedTheTimeout = logger.ReceivedCalls().Any(call =>
-            call.GetMethodInfo().Name == nameof(ILogger.Log)
-            && (LogLevel)call.GetArguments()[0]! == LogLevel.Error
-            && call.GetArguments()[3] is TaskCanceledException { InnerException: TimeoutException });
-
-        loggedTheTimeout.ShouldBeTrue("Expected the timed-out estimate request to be logged at Error level with the timeout exception.");
+        // One request each for contacts, projects, approved estimates and draft estimates.
+        this.messageHandler.ShouldHaveBeenCalledTimes(4);
+        this.messageHandler.ReceivedRequests.Count(r => r.RequestUri!.Query.Contains("nested_estimate_items=true")).ShouldBe(2);
     }
 
-    /// <summary>
-    /// Never answers requests whose URI contains the given fragment, so that the HttpClient's own
-    /// timeout fires; every other request is passed to the inner handler.
-    /// </summary>
-    private sealed class HangingRequestHandler(string uriFragment) : DelegatingHandler
+    private void SetupRevenue(string approvedEstimate)
     {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        this.messageHandler.SetupResponse("v2/contacts?view=active_projects", JsonResponse(new ContactsRoot { Contacts = [] }));
+        this.messageHandler.SetupResponse("v2/projects?view=active", JsonResponse(new ProjectsRoot { Projects = [new() { Url = new Uri("https://api.freeagent.com/v2/projects/1"), Name = "Build", Contact = new Uri("https://api.freeagent.com/v2/contacts/1"), Status = "Active", Currency = "GBP", BudgetUnits = "Hours" }] }));
+        this.messageHandler.SetupResponse("v2/estimates?view=draft", JsonResponse(new EstimatesRoot { Estimates = [] }));
+        this.messageHandler.SetupResponse("v2/estimates?view=approved", new HttpResponseMessage(HttpStatusCode.OK)
         {
-            if (request.RequestUri?.ToString().Contains(uriFragment) == true)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-
-            return await base.SendAsync(request, cancellationToken);
-        }
+            Content = new StringContent($$"""{"estimates":[{{approvedEstimate}}]}""", Encoding.UTF8, "application/json"),
+        });
     }
 
     private static HttpResponseMessage JsonResponse<T>(T body)
