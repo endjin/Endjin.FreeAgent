@@ -79,7 +79,8 @@ public class BankStatementUploadsTests
         // Mock Verification
         this.messageHandler.ShouldHaveBeenCalledOnce();
         this.messageHandler.ShouldHaveBeenPostRequest();
-        this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/bank_transactions/statement");
+        this.messageHandler.LastRequest!.RequestUri!.PathAndQuery.ShouldBe(
+            "/v2/bank_transactions/statement?bank_account=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fbank_accounts%2F123");
     }
 
     [TestMethod]
@@ -105,8 +106,38 @@ public class BankStatementUploadsTests
         this.messageHandler.ShouldHaveBeenCalledTimes(2);
         string firstBody = await this.messageHandler.GetRequest(0)!.Content!.ReadAsStringAsync();
         string secondBody = await this.messageHandler.GetRequest(1)!.Content!.ReadAsStringAsync();
-        firstBody.ShouldContain(statementData);
-        secondBody.ShouldBe(firstBody);
-        this.messageHandler.GetRequest(1)!.Content!.Headers.ContentType!.MediaType.ShouldBe("application/json");
+        firstBody.ShouldContain("OFX,DATA,HERE");
+        secondBody.ShouldContain("OFX,DATA,HERE");
+        this.messageHandler.GetRequest(1)!.Content!.Headers.ContentType!.MediaType.ShouldBe("multipart/form-data");
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(" ")]
+    public async Task UploadStatementAsync_ResponseHasNoBody_Succeeds(string body)
+    {
+        // Arrange: FreeAgent documents only a status code.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+
+        // Act
+        BankStatementUploadResponse result = await this.bankStatementUploads.UploadCsvStatementAsync(
+            new Uri("https://api.freeagent.com/v2/bank_accounts/123"), "01/02/2024,-10.00,Coffee");
+
+        // Assert
+        result.ImportedTransactionCount.ShouldBeNull();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+        string request = await this.messageHandler.LastRequest!.Content!.ReadAsStringAsync();
+        request.ShouldContain("name=statement");
+        request.ShouldContain("filename=statement.csv");
+        request.ShouldContain("01/02/2024,-10.00,Coffee");
+    }
+
+    [TestMethod]
+    public async Task UploadStatementAsync_DataIsNotBase64_ThrowsBeforeSending()
+    {
+        // Act and assert
+        await Should.ThrowAsync<ArgumentException>(() => this.bankStatementUploads.UploadStatementAsync(
+            new Uri("https://api.freeagent.com/v2/bank_accounts/123"), "date,amount", "csv"));
+        this.messageHandler.CallCount.ShouldBe(0);
     }
 }
