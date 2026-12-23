@@ -333,8 +333,9 @@ public class BankTransactions
     /// <param name="fileName">The name of the statement file (e.g., "statement.ofx", "statement.csv").</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
-    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
-    /// <see cref="BankTransaction"/> objects created from the uploaded statement.
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
+    /// <see cref="BankTransaction"/> objects in the response. This is empty if the response has none, as in FreeAgent's
+    /// documentation, so an empty result does not mean that the upload failed.
     /// </returns>
     /// <exception cref="FreeAgentApiException">
     /// Thrown when the API request fails. Possible error responses include:
@@ -345,6 +346,10 @@ public class BankTransactions
     /// </list>
     /// </exception>
     /// <remarks>
+    /// <para>
+    /// A successful response means that FreeAgent received the statement, not that it imported it. To see what was
+    /// imported, list the bank transactions with <c>lastUploaded: true</c>.
+    /// </para>
     /// This method calls POST /v2/bank_transactions/statement?bank_account={bankAccountUri} using multipart/form-data
     /// to upload and parse a bank statement file. The API automatically creates bank transactions from the statement data.
     /// Supported file formats include OFX, QBO, QIF, or supported CSV file.
@@ -368,7 +373,7 @@ public class BankTransactions
             },
             cancellationToken)).ConfigureAwait(false);
 
-        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BankTransactionsRoot? results = await response.Content.ReadOptionalJsonAsync<BankTransactionsRoot>(cancellationToken).ConfigureAwait(false);
 
         return results?.BankTransactions ?? [];
     }
@@ -380,8 +385,9 @@ public class BankTransactions
     /// <param name="transactions">The collection of transactions to upload.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
-    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
-    /// <see cref="BankTransaction"/> objects created from the uploaded transactions.
+    /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing the
+    /// <see cref="BankTransaction"/> objects in the response. This is empty if the response has none, as in FreeAgent's
+    /// documentation, so an empty result does not mean that the upload failed.
     /// </returns>
     /// <exception cref="FreeAgentApiException">
     /// Thrown when the API request fails. Possible error responses include:
@@ -392,6 +398,10 @@ public class BankTransactions
     /// </list>
     /// </exception>
     /// <remarks>
+    /// <para>
+    /// A successful response means that FreeAgent received the transactions, not that it imported them. To see what was
+    /// imported, list the bank transactions with <c>lastUploaded: true</c>.
+    /// </para>
     /// <para>
     /// This method calls POST /v2/bank_transactions/statement?bank_account={bankAccountUri} using application/json
     /// to upload an array of transaction objects. The API automatically creates bank transactions and performs
@@ -419,7 +429,7 @@ public class BankTransactions
         using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.freeAgentClient.PostJsonAsync(
             new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}/statement{queryString}"), uploadRoot, cancellationToken)).ConfigureAwait(false);
 
-        BankTransactionsRoot? results = await response.Content.ReadFromJsonAsync<BankTransactionsRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BankTransactionsRoot? results = await response.Content.ReadOptionalJsonAsync<BankTransactionsRoot>(cancellationToken).ConfigureAwait(false);
 
         return results?.BankTransactions ?? [];
     }

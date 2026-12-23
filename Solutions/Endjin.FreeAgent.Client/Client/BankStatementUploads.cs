@@ -62,13 +62,15 @@ public class BankStatementUploads
     /// <param name="statementData">The statement file content as a base64-encoded string.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="statementData"/> is null, empty, or whitespace, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary if FreeAgent sends one; otherwise all its properties are <see langword="null"/>.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="statementData"/> is empty or is not base64-encoded, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
-    /// This method posts the statement to the FreeAgent API endpoint /v2/bank_transactions/statement.
+    /// This method posts the statement as a file to /v2/bank_transactions/statement?bank_account={bankAccountUrl}, like
+    /// <see cref="BankTransactions.UploadStatementAsync"/>. A successful response means that FreeAgent received the
+    /// statement, not that it imported it. To see what was imported, list the bank transactions of the account with
+    /// <c>lastUploaded: true</c>.
     /// The statement data should be base64-encoded before passing it to this method. Once the upload
     /// completes, whether it succeeds or fails, all cached resource data that writes can change is expired,
     /// so later queries fetch fresh data.
@@ -88,23 +90,27 @@ public class BankStatementUploads
             throw new ArgumentException("File type must be 'ofx', 'qif', or 'csv'", nameof(fileType));
         }
 
-        BankStatementUpload upload = new()
+        ArgumentNullException.ThrowIfNull(bankAccountUrl);
+
+        byte[] statementBytes;
+        try
         {
-            BankAccount = bankAccountUrl,
-            Statement = statementData,
-            FileType = normalizedFileType
-        };
+            statementBytes = Convert.FromBase64String(statementData);
+        }
+        catch (FormatException ex)
+        {
+            throw new ArgumentException("Statement data must be base64-encoded", nameof(statementData), ex);
+        }
 
-        BankStatementUploadRoot root = new() { Statement = upload };
-
-        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostJsonAsync(
-            new Uri(this.client.ApiBaseUrl, "/v2/bank_transactions/statement"),
-            root,
+        using HttpResponseMessage response = await this.cacheGeneration.InvalidateAfterAsync(this.client.PostAsync(
+            new Uri(this.client.ApiBaseUrl, $"/v2/bank_transactions/statement?bank_account={QueryValue.AbsoluteUri(bankAccountUrl)}"),
+            () => new MultipartFormDataContent { { new ByteArrayContent(statementBytes), "statement", $"statement.{normalizedFileType}" } },
             cancellationToken)).ConfigureAwait(false);
 
-        BankStatementUploadResponseRoot? result = await response.Content.ReadFromJsonAsync<BankStatementUploadResponseRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
+        BankStatementUploadResponseRoot? result = await response.Content.ReadOptionalJsonAsync<BankStatementUploadResponseRoot>(cancellationToken).ConfigureAwait(false);
 
-        return result?.ImportSummary ?? throw new InvalidOperationException("Failed to upload bank statement");
+        // FreeAgent documents a status code only, which says that the statement was received, not that it was imported.
+        return result?.ImportSummary ?? new BankStatementUploadResponse();
     }
 
     /// <summary>
@@ -113,10 +119,9 @@ public class BankStatementUploads
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="filePath">The full path to the statement file. Must have an .ofx, .qif, or .csv extension.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary if FreeAgent sends one; otherwise all its properties are <see langword="null"/>.</returns>
     /// <exception cref="FileNotFoundException">Thrown when the file specified by <paramref name="filePath"/> does not exist.</exception>
     /// <exception cref="ArgumentException">Thrown when the file does not have a supported extension (.ofx, .qif, or .csv).</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
@@ -150,9 +155,8 @@ public class BankStatementUploads
     /// <param name="statementBytes">The statement file content as a byte array.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary if FreeAgent sends one; otherwise all its properties are <see langword="null"/>.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementBytes"/> is null or empty, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
@@ -178,9 +182,8 @@ public class BankStatementUploads
     /// <param name="statementStream">The statement file content as a readable stream.</param>
     /// <param name="fileType">The file type: "ofx", "qif", or "csv" (case-insensitive).</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary if FreeAgent sends one; otherwise all its properties are <see langword="null"/>.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="statementStream"/> is null or not readable, or when <paramref name="fileType"/> is not one of the supported formats.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>
@@ -208,9 +211,8 @@ public class BankStatementUploads
     /// <param name="bankAccountUrl">The URL of the bank account to associate the statement with.</param>
     /// <param name="csvContent">The CSV content as a string with transaction data.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary with details about imported transactions.</returns>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the import summary if FreeAgent sends one; otherwise all its properties are <see langword="null"/>.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="csvContent"/> is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized or the upload fails.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <exception cref="HttpRequestException">Thrown when the request cannot be sent, for example because of a network failure.</exception>
     /// <remarks>

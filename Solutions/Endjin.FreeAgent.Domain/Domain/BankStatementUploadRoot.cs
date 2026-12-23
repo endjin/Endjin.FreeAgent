@@ -9,6 +9,9 @@ namespace Endjin.FreeAgent.Domain;
 /// </summary>
 /// <remarks>
 /// <para>
+/// The client no longer uses this type: FreeAgent expects the statement as a file, and the bank account in the query string.
+/// </para>
+/// <para>
 /// This wrapper type is used for JSON serialization when posting bank statement uploads to the FreeAgent API.
 /// The API requires the bank statement upload data to be wrapped in a "statement" property at the root level.
 /// </para>

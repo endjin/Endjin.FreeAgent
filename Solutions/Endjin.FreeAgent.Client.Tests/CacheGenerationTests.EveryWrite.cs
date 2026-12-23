@@ -49,7 +49,7 @@ public partial class CacheGenerationTests
     private static Dictionary<string, Func<FreeAgentClient, Task>> EveryWriteOverrides { get; } = new(StringComparer.Ordinal)
     {
         ["BankStatementUploads.UploadStatementAsync(Uri, String, String, CancellationToken)"] =
-            c => c.BankStatementUploads.UploadStatementAsync(BankAccount, "date,amount", "csv"),
+            c => c.BankStatementUploads.UploadStatementAsync(BankAccount, Convert.ToBase64String([1, 2, 3]), "csv"),
         ["BankStatementUploads.UploadStatementFromBytesAsync(Uri, Byte[], String, CancellationToken)"] =
             c => c.BankStatementUploads.UploadStatementFromBytesAsync(BankAccount, [1, 2, 3], "csv"),
         ["BankStatementUploads.UploadStatementFromStreamAsync(Uri, Stream, String, CancellationToken)"] =

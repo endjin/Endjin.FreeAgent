@@ -9,6 +9,9 @@ namespace Endjin.FreeAgent.Domain;
 /// </summary>
 /// <remarks>
 /// <para>
+/// The client no longer uses this type: FreeAgent expects the statement as a file, and the bank account in the query string.
+/// </para>
+/// <para>
 /// Bank statement uploads allow businesses to import transactions directly from bank statement files rather than
 /// manually entering each transaction. This automation saves time and reduces data entry errors.
 /// </para>

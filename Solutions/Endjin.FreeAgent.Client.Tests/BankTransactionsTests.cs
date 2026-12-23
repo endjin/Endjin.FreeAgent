@@ -845,4 +845,23 @@ public class BankTransactionsTests
         ex.ParamName.ShouldBe("bankAccountUri");
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task UploadStatement_ResponseHasNoBody_ReturnsNoTransactions(bool asFile)
+    {
+        // Arrange: FreeAgent documents only a status code.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(string.Empty) };
+        Uri bankAccount = new("https://api.freeagent.com/v2/bank_accounts/123");
+
+        // Act
+        IEnumerable<BankTransaction> result = asFile
+            ? await this.bankTransactions.UploadStatementAsync(bankAccount, [1, 2, 3], "statement.ofx")
+            : await this.bankTransactions.UploadStatementAsJsonAsync(bankAccount, [new BankTransactionUpload { DatedOn = new DateOnly(2024, 2, 1), Amount = -10m }]);
+
+        // Assert
+        result.ShouldBeEmpty();
+        this.messageHandler.ShouldHaveBeenCalledOnce();
+    }
 }

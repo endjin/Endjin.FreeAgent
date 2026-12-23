@@ -57,7 +57,7 @@ public partial class CacheGenerationTests
     {
         [nameof(Attachments)] = (c, m) => c.Attachments.DeleteAsync("1"),
         [nameof(BankAccounts)] = (c, m) => c.BankAccounts.DeleteAsync("1"),
-        [nameof(BankStatementUploads)] = (c, m) => c.BankStatementUploads.UploadStatementAsync(new Uri(c.ApiBaseUrl, "v2/bank_accounts/1"), "date,amount", "csv"),
+        [nameof(BankStatementUploads)] = (c, m) => c.BankStatementUploads.UploadStatementAsync(new Uri(c.ApiBaseUrl, "v2/bank_accounts/1"), Convert.ToBase64String([1, 2, 3]), "csv"),
         [nameof(BankTransactionExplanations)] = (c, m) => c.BankTransactionExplanations.DeleteAsync("1"),
         [nameof(BankTransactions)] = (c, m) => c.BankTransactions.DeleteAsync("1"),
         [nameof(Bills)] = (c, m) => c.Bills.DeleteAsync("1"),

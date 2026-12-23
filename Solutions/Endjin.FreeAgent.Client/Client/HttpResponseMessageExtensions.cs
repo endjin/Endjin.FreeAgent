@@ -64,7 +64,8 @@ public static class HttpResponseMessageExtensions
     {
         byte[] body = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
 
-        return body.Length == 0 ? null : JsonSerializer.Deserialize<T>(body, SharedJsonOptions.SourceGenOptions);
+        // Some web frameworks send a single space for a response that has no body.
+        return body.AsSpan().Trim(" \t\r\n"u8).IsEmpty ? null : JsonSerializer.Deserialize<T>(body, SharedJsonOptions.SourceGenOptions);
     }
 
     /// <summary>
