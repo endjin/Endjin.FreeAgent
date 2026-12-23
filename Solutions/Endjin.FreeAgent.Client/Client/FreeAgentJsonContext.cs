@@ -59,6 +59,7 @@ namespace Endjin.FreeAgent.Client;
 [JsonSerializable(typeof(BankFeedsRoot))]
 [JsonSerializable(typeof(BankStatementUploadRoot))]
 [JsonSerializable(typeof(BankStatementUploadResponseRoot))]
+[JsonSerializable(typeof(AttachmentsRoot))]
 [JsonSerializable(typeof(BankTransactionExplanationRoot))]
 [JsonSerializable(typeof(BankTransactionExplanationsRoot))]
 [JsonSerializable(typeof(BankTransactionRoot))]

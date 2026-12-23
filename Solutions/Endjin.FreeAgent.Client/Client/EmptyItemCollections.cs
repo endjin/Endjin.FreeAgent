@@ -43,6 +43,8 @@ internal static class EmptyItemCollections
     /// </summary>
     internal static IReadOnlySet<(Type DeclaringType, string JsonName)> Properties { get; } = new HashSet<(Type, string)>
     {
+        (typeof(AttachmentsRoot), "attachments"),
+        (typeof(BankTransactionExplanation), "attachments"),
         (typeof(Bill), "bill_items"),
         (typeof(CreditNote), "credit_note_items"),
         (typeof(Estimate), "estimate_items"),
