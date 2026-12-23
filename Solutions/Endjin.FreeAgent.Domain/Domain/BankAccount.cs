@@ -14,7 +14,7 @@ using System.Text.Json.Serialization;
 /// <remarks>
 /// <para>
 /// Bank accounts track financial transactions and balances for business and personal accounts.
-/// FreeAgent supports three types of accounts: Standard Bank Accounts, PayPal Accounts, and Credit Card Accounts.
+/// An application can create standard bank accounts, credit card accounts and e-commerce accounts.
 /// Each type has specific properties and behaviors suited to its purpose.
 /// </para>
 /// <para>
@@ -52,8 +52,8 @@ public record BankAccount
     /// Gets the type of bank account.
     /// </summary>
     /// <value>
-    /// One of "StandardBankAccount" (default), "PaypalAccount", or "CreditCardAccount".
-    /// This field is required when creating a bank account.
+    /// "StandardBankAccount" (the default), "CreditCardAccount" or "EcommerceAccount" when creating an account. FreeAgent can
+    /// also return other types that an application cannot set, such as "PaypalClassicAccount" or "StripeBankAccount".
     /// </value>
     [JsonPropertyName("type")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -144,7 +144,7 @@ public record BankAccount
     /// Gets the opening balance when the account was added to FreeAgent.
     /// </summary>
     /// <value>
-    /// The initial account balance. Use zero for accounts opened after the FreeAgent start date.
+    /// The initial account balance. This field is required when creating a bank account. Use zero for accounts opened after the FreeAgent start date.
     /// </value>
     [JsonPropertyName("opening_balance")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -174,7 +174,7 @@ public record BankAccount
     /// Gets the name of the financial institution.
     /// </summary>
     /// <value>
-    /// The bank or financial institution name. This field is required when creating a bank account.
+    /// The bank or financial institution name. This field is optional.
     /// </value>
     [JsonPropertyName("bank_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

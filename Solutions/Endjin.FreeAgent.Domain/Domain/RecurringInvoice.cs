@@ -369,7 +369,7 @@ public record RecurringInvoice
     /// Gets the CIS deduction rate percentage for invoices generated from this profile.
     /// </summary>
     /// <value>
-    /// The percentage rate at which CIS deductions are calculated as a decimal (e.g., 20 for 20%, 30 for 30%).
+    /// The percentage rate at which CIS deductions are calculated, as a percentage (e.g., 20 for 20%, 30 for 30%).
     /// Used in Construction Industry Scheme tax calculations.
     /// </value>
     [JsonPropertyName("cis_deduction_rate")]

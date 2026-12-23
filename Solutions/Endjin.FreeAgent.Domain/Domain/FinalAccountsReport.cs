@@ -98,7 +98,7 @@ public record FinalAccountsReport
     /// Gets the reference number for this filed Final Accounts report.
     /// </summary>
     /// <value>
-    /// The submission reference number from Companies House for this filed report.
+    /// The reference number that was sent with the submission.
     /// Read-only, set automatically when filed online.
     /// </value>
     [JsonPropertyName("filed_reference")]

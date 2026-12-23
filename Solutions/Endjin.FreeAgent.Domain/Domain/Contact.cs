@@ -44,8 +44,8 @@ public record Contact
     /// Gets the first name of the individual contact.
     /// </summary>
     /// <value>
-    /// The first name of the contact person. At least one of <see cref="FirstName"/>, <see cref="LastName"/>,
-    /// or <see cref="OrganisationName"/> must be specified when creating a contact.
+    /// The first name of the contact person. When it is created, a contact needs either <see cref="OrganisationName"/>, or both <see cref="FirstName"/> and
+    /// <see cref="LastName"/>.
     /// </value>
     [JsonPropertyName("first_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -55,8 +55,8 @@ public record Contact
     /// Gets the last name of the individual contact.
     /// </summary>
     /// <value>
-    /// The last name of the contact person. At least one of <see cref="FirstName"/>, <see cref="LastName"/>,
-    /// or <see cref="OrganisationName"/> must be specified when creating a contact.
+    /// The last name of the contact person. When it is created, a contact needs either <see cref="OrganisationName"/>, or both <see cref="FirstName"/> and
+    /// <see cref="LastName"/>.
     /// </value>
     [JsonPropertyName("last_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -66,8 +66,8 @@ public record Contact
     /// Gets the organisation or company name for this contact.
     /// </summary>
     /// <value>
-    /// The name of the organisation or business entity. At least one of <see cref="FirstName"/>, <see cref="LastName"/>,
-    /// or <see cref="OrganisationName"/> must be specified when creating a contact.
+    /// The name of the organisation or business entity. When it is created, a contact needs either <see cref="OrganisationName"/>, or both <see cref="FirstName"/> and
+    /// <see cref="LastName"/>.
     /// </value>
     [JsonPropertyName("organisation_name")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

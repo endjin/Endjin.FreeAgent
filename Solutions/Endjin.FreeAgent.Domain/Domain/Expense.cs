@@ -96,7 +96,7 @@ public record Expense
     /// Gets the sales tax rate applied to this expense.
     /// </summary>
     /// <value>
-    /// The VAT/GST rate as a decimal (e.g., 0.20 for 20% tax).
+    /// The VAT/GST rate as a percentage (e.g., 20.0 for 20% tax).
     /// </value>
     [JsonPropertyName("sales_tax_rate")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -351,10 +351,10 @@ public record Expense
     public RebillType? RebillType { get; init; }
 
     /// <summary>
-    /// Gets the initial rate mileage for calculation purposes.
+    /// Gets the rate at which mileage is reclaimed below the HMRC threshold.
     /// </summary>
     /// <value>
-    /// The starting mileage value used for mileage expense calculations.
+    /// The rate for each mile that is under the HMRC mileage threshold. It is not a number of miles.
     /// </value>
     [JsonPropertyName("initial_rate_mileage")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -408,7 +408,8 @@ public record Expense
     /// Gets the rebilling factor for markup or pricing calculations.
     /// </summary>
     /// <value>
-    /// The multiplier or percentage used in conjunction with <see cref="RebillType"/> to calculate the rebill amount.
+    /// For a markup, the markup as a fraction (0.25 adds 25%). For a price, the amount to charge (20 charges 20.00).
+    /// Required for both, and not used when rebilling at cost.
     /// </value>
     /// <seealso cref="RebillType"/>
     [JsonPropertyName("rebill_factor")]
@@ -447,8 +448,8 @@ public record Expense
     /// Gets the engine size category for the vehicle.
     /// </summary>
     /// <value>
-    /// The engine displacement category (e.g., "Up to 1400cc", "1401cc to 2000cc", "Over 2000cc").
-    /// Required for car mileage expenses with combustion engines.
+    /// One of the sizes that the mileage settings list for the <see cref="EngineType"/>, such as "1401-2000cc" or
+    /// "Over 2000cc". Used for cars and motorcycles. FreeAgent uses the first size in the list if this is not set.
     /// </value>
     [JsonPropertyName("engine_size")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

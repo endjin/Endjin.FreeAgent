@@ -503,7 +503,7 @@ public record Invoice
     /// Gets the CIS deduction rate percentage for this invoice.
     /// </summary>
     /// <value>
-    /// The percentage rate at which CIS deductions are calculated as a decimal (e.g., 20 for 20%, 30 for 30%).
+    /// The percentage rate at which CIS deductions are calculated, as a percentage (e.g., 20 for 20%, 30 for 30%).
     /// Used in Construction Industry Scheme tax calculations.
     /// </value>
     [JsonPropertyName("cis_deduction_rate")]
@@ -577,19 +577,19 @@ public record Invoice
     /// Gets the place of supply for EC VAT MOSS (Mini One Stop Shop) purposes.
     /// </summary>
     /// <value>
-    /// The country or jurisdiction code determining where VAT is due for digital services
-    /// sold to EU customers under the MOSS scheme.
+    /// The English name of the EU country where VAT is due, such as "Austria", and not a country code. FreeAgent accepts
+    /// only the names in its list of EU members. Used when the EC status is "EC VAT MOSS".
     /// </value>
     [JsonPropertyName("place_of_supply")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PlaceOfSupply { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether this invoice uses interim UK VAT accounting.
+    /// Gets a value indicating whether the company was waiting for its VAT registration when this invoice was dated.
     /// </summary>
     /// <value>
-    /// <see langword="true"/> if using provisional VAT registration where VAT is accounted for when cash
-    /// is received rather than when invoiced; otherwise, <see langword="false"/>.
+    /// <see langword="true"/> if the VAT status of the company was "Registration Applied For" on the date of the invoice;
+    /// otherwise, <see langword="false"/>.
     /// </value>
     [JsonPropertyName("is_interim_uk_vat")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

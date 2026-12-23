@@ -14,8 +14,8 @@ namespace Endjin.FreeAgent.Domain;
 /// a <see cref="Domain.Project"/> for rebilling to clients.
 /// </para>
 /// <para>
-/// Bills support various statuses including Draft, Open, Overdue, Paid, and Part Paid.
-/// They can be categorized, support multi-currency transactions, and allow for rebilling
+/// The status of a bill is Zero Value, Open, Paid, Overdue or Refunded.
+/// Bills can be categorized, support multi-currency transactions, and allow for rebilling
 /// to clients with different pricing methods (cost, markup, or fixed price).
 /// </para>
 /// <para>
@@ -162,7 +162,8 @@ public record Bill
     /// Gets the outstanding amount in the company's native currency.
     /// </summary>
     /// <value>
-    /// The remaining unpaid amount converted to the company's base currency using <see cref="ExchangeRate"/>.
+    /// The remaining unpaid amount in the company's native currency. For a bill that is not fully paid, FreeAgent uses
+    /// today's exchange rate and not <see cref="ExchangeRate"/>, so the value can change from day to day.
     /// This is a read-only field calculated by the system.
     /// </value>
     [JsonPropertyName("native_due_value")]
@@ -261,7 +262,8 @@ public record Bill
     /// Gets the rebilling factor for markup or pricing calculations.
     /// </summary>
     /// <value>
-    /// The multiplier or percentage used with <see cref="RebillType"/> to calculate the rebill amount.
+    /// For a markup, the markup as a fraction (0.25 adds 25%). For a price, the amount to charge (20 charges 20.00).
+    /// Required for both, and not used when rebilling at cost.
     /// </value>
     [JsonPropertyName("rebill_factor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

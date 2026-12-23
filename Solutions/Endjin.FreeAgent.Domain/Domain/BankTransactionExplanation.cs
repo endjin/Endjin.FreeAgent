@@ -114,7 +114,7 @@ public record BankTransactionExplanation
     /// Gets the sales tax rate applied to this explanation.
     /// </summary>
     /// <value>
-    /// The VAT/GST rate as a decimal (e.g., 0.20 for 20% tax). Used to calculate the net and tax
+    /// The VAT/GST rate as a percentage (e.g., 20.0 for 20% tax). Used to calculate the net and tax
     /// components of <see cref="GrossValue"/>.
     /// </value>
     [JsonPropertyName("sales_tax_rate")]
@@ -170,7 +170,7 @@ public record BankTransactionExplanation
     /// Gets the rebilling method when rebilling this expense to a client.
     /// </summary>
     /// <value>
-    /// One of "Cost" (at actual cost), "Markup" (with percentage markup), or "Price" (fixed rebill price).
+    /// One of "cost" (at actual cost), "markup" (with percentage markup), or "price" (fixed rebill price), in lowercase.
     /// </value>
     /// <seealso cref="RebillFactor"/>
     [JsonPropertyName("rebill_type")]
@@ -181,7 +181,8 @@ public record BankTransactionExplanation
     /// Gets the rebilling factor for markup or pricing calculations.
     /// </summary>
     /// <value>
-    /// The multiplier or percentage used with <see cref="RebillType"/> to calculate the rebill amount.
+    /// For a markup, the markup as a fraction (0.25 adds 25%). For a price, the amount to charge (20 charges 20.00).
+    /// Required for both, and not used when rebilling at cost.
     /// </value>
     [JsonPropertyName("rebill_factor")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -278,8 +279,8 @@ public record BankTransactionExplanation
     /// Gets the place of supply for EC VAT MOSS (Mini One Stop Shop) purposes.
     /// </summary>
     /// <value>
-    /// The country or jurisdiction code determining where VAT is due for digital services
-    /// sold to EU customers under the MOSS scheme.
+    /// The English name of the EU country where VAT is due, such as "Austria", and not a country code. FreeAgent accepts
+    /// only the names in its list of EU members. Used when the EC status is "EC VAT MOSS".
     /// </value>
     [JsonPropertyName("place_of_supply")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -289,7 +290,7 @@ public record BankTransactionExplanation
     /// Gets the second sales tax rate for universal accounts.
     /// </summary>
     /// <value>
-    /// An additional tax rate as a decimal for jurisdictions requiring multiple tax calculations.
+    /// An additional tax rate as a percentage (e.g., 5.0 for 5% tax) for jurisdictions requiring multiple tax calculations.
     /// Only applicable to universal accounts.
     /// </value>
     [JsonPropertyName("second_sales_tax_rate")]
