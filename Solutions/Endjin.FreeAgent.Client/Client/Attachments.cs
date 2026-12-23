@@ -38,6 +38,7 @@ public class Attachments
     private const string AttachmentsEndPoint = "v2/attachments";
     private readonly FreeAgentClient freeAgentClient;
     private readonly CacheGeneration cacheGeneration;
+    private static readonly TimeSpan ExpiryMargin = TimeSpan.FromSeconds(30);
     private readonly MemoryCacheEntryOptions cacheEntryOptions = new();
 
     /// <summary>
@@ -49,7 +50,7 @@ public class Attachments
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Attachments>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
@@ -65,7 +66,8 @@ public class Attachments
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the attachment is not found or cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls GET /v2/attachments/{id} and caches the result for 5 minutes.
+    /// This method calls GET /v2/attachments/{id} and caches the result for 5 minutes, or until shortly before its download URLs
+    /// expire if that is sooner.
     /// </remarks>
     public async Task<Attachment> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
@@ -83,7 +85,19 @@ public class Attachments
             AttachmentRoot? root = await response.Content.ReadFromJsonAsync<AttachmentRoot>(SharedJsonOptions.SourceGenOptions, cancellationToken).ConfigureAwait(false);
 
             results = root?.Attachment;
-            this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
+
+            // The download URLs in the attachment stop working at ExpiresAt, so stop serving it a little earlier.
+            TimeSpan expiration = this.cacheEntryOptions.AbsoluteExpirationRelativeToNow!.Value;
+
+            if (results?.ExpiresAt - DateTimeOffset.UtcNow - ExpiryMargin is TimeSpan remaining && remaining < expiration)
+            {
+                expiration = remaining;
+            }
+
+            if (expiration > TimeSpan.Zero)
+            {
+                this.cacheGeneration.Set(cacheKey, results, generation, expiration);
+            }
         }
 
         return results ?? throw new InvalidOperationException($"Attachment with ID {id} not found.");

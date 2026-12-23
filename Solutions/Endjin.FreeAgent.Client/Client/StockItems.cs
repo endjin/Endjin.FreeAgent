@@ -40,7 +40,7 @@ public class StockItems
     {
         this.freeAgentClient = freeAgentClient ?? throw new ArgumentNullException(nameof(freeAgentClient));
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<StockItems>(cache ?? throw new ArgumentNullException(nameof(cache)));
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>

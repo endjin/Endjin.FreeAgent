@@ -255,4 +255,24 @@ public class AttachmentsTests
         this.messageHandler.ShouldHaveBeenGetRequest();
         this.messageHandler.ShouldHaveBeenCalledWithUri("/v2/attachments/70");
     }
+
+    [TestMethod]
+    [DataRow(10, 2)]
+    [DataRow(3600, 1)]
+    public async Task GetByIdAsync_IsNotCachedPastTheExpiryOfItsUrls(int secondsToExpiry, int expectedRequests)
+    {
+        // Arrange
+        AttachmentRoot root = new() { Attachment = new() { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(secondsToExpiry) } };
+        this.messageHandler.SetupResponse("/v2/attachments/1", new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(root, SharedJsonOptions.Instance), Encoding.UTF8, "application/json"),
+        });
+
+        // Act
+        await this.attachments.GetByIdAsync("1");
+        await this.attachments.GetByIdAsync("1");
+
+        // Assert
+        this.messageHandler.ShouldHaveBeenCalledTimes(expectedRequests);
+    }
 }

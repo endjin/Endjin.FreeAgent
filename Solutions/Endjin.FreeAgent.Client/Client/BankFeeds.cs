@@ -36,7 +36,7 @@ public class BankFeeds
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<BankFeeds>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>

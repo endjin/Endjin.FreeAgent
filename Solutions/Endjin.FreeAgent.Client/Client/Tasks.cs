@@ -113,7 +113,7 @@ public class Tasks
             throw new InvalidOperationException($"Task {id} not found");
         }
 
-        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, item, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -190,7 +190,7 @@ public class Tasks
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -222,7 +222,7 @@ public class Tasks
             List<TasksRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TasksRoot>(new Uri(this.freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Tasks ?? Enumerable.Empty<TaskItem>())];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];

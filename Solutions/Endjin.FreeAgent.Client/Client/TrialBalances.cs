@@ -51,7 +51,7 @@ public class TrialBalances
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.cacheGeneration = this.client.GetCacheGeneration<TrialBalances>(cache ?? throw new ArgumentNullException(nameof(cache)));
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(15));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(15));
     }
 
     /// <summary>

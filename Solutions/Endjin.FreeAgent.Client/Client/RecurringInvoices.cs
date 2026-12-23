@@ -42,7 +42,7 @@ public class RecurringInvoices
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.cacheGeneration = this.client.GetCacheGeneration<RecurringInvoices>(cache ?? throw new ArgumentNullException(nameof(cache)));
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>

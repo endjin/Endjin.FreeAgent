@@ -90,7 +90,7 @@ public class Contacts
         if (!this.cacheGeneration.TryGet(cacheKey, out IEnumerable<Contact>? results))
         {
             results = await this.GetAllAsync("active_projects", cancellationToken: cancellationToken).ConfigureAwait(false);
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -179,7 +179,7 @@ public class Contacts
                 .ConfigureAwait(false);
 
             results = [.. response.SelectMany(x => x.Contacts)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
@@ -216,7 +216,7 @@ public class Contacts
 
             // Throw before caching, so a response without a contact is not served from the cache.
             results = root?.Contact ?? throw new InvalidOperationException($"Contact with ID {id} not found.");
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results;
@@ -251,7 +251,7 @@ public class Contacts
 
             if (results != null)
             {
-                this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+                this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
             }
         }
 

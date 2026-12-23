@@ -44,7 +44,7 @@ public partial class Estimates
     {
         this.freeAgentClient = freeAgentClient;
         this.cacheGeneration = this.freeAgentClient.GetCacheGeneration<Estimates>(cache);
-        this.cacheEntryOptions.SetSlidingExpiration(TimeSpan.FromMinutes(5));
+        this.cacheEntryOptions.SetAbsoluteExpiration(TimeSpan.FromMinutes(5));
     }
 
     /// <summary>
@@ -858,7 +858,8 @@ public partial class Estimates
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
 
-        return results ?? [];
+        // A copy, so that a caller that changes it does not change what is cached.
+        return results?.ToDictionary(x => x.Key, x => x.Value.ToList()) ?? [];
     }
 
     private static DateTime? GetMonth(string? description)

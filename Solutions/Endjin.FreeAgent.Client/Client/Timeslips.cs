@@ -166,7 +166,7 @@ public class Timeslips
             throw new InvalidOperationException($"Timeslip {id} not found");
         }
 
-        this.cacheGeneration.Set(cacheKey, item, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+        this.cacheGeneration.Set(cacheKey, item, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
 
         return item;
     }
@@ -223,7 +223,7 @@ public class Timeslips
             results = nested == true
                 ? [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<JsonObject>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(NestedResources.Timeslips)]
                 : [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<TimeslipsRoot>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(x => x.Timeslips)];
-            this.cacheGeneration.Set(cacheKey, results, generation, slidingExpiration: TimeSpan.FromMinutes(5));
+            this.cacheGeneration.Set(cacheKey, results, generation, absoluteExpirationRelativeToNow: TimeSpan.FromMinutes(5));
         }
 
         return results ?? [];
