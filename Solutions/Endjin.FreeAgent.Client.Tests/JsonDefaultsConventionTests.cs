@@ -29,8 +29,6 @@ public class JsonDefaultsConventionTests
     private const string SourceGen = nameof(SharedJsonOptions.SourceGenOptions);
     private const string Reflection = nameof(SharedJsonOptions.Instance);
 
-    private static readonly NullabilityInfoContext Nullability = new();
-
     [TestMethod]
     [DataRow(SourceGen)]
     [DataRow(Reflection)]
@@ -212,7 +210,7 @@ public class JsonDefaultsConventionTests
 
             if (propertyType == typeof(string)
                 || !typeof(IEnumerable).IsAssignableFrom(propertyType)
-                || Nullability.Create(property).ReadState != NullabilityState.NotNull)
+                || new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull)
             {
                 continue;
             }

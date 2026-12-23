@@ -274,68 +274,7 @@ public class OAuth2Service : IOAuth2Service
             // its refresh token is neither used for later refreshes nor reported.
             string newAccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response");
 
-            // Update the refresh token if a new one was provided
-            // Create a new options instance with the updated token to maintain immutability
-            if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
-            {
-                options = options with { RefreshToken = tokenResponse.RefreshToken };
-
-                if (!string.Equals(tokenResponse.RefreshToken, tokenToUse, StringComparison.Ordinal))
-                {
-                    this.logger.LogInformation("The authorization server issued a new refresh token");
-                    this.unreportedRefreshToken = tokenResponse.RefreshToken;
-                }
-            }
-
-            // Calculate expiration time
-            DateTime expiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn > 0 ? tokenResponse.ExpiresIn : 3600);
-
-            // Cache the new token
-            TokenInfo tokenInfo = new()
-            {
-                AccessToken = newAccessToken,
-                RefreshToken = tokenResponse.RefreshToken ?? options.RefreshToken,
-                ExpiresAt = expiresAt,
-                TokenType = tokenResponse.TokenType ?? "Bearer"
-            };
-
-            MemoryCacheEntryOptions cacheOptions = new()
-            {
-                AbsoluteExpiration = expiresAt
-            };
-
-            cache.Set(tokenCacheKey, tokenInfo, cacheOptions);
-
-            this.logger.LogInformation("Access token refreshed successfully, expires at {ExpiresAt}", expiresAt);
-
-            accessToken = tokenInfo.AccessToken;
-
-            // Notify under the lock, so that no other refresh can rotate the refresh token again, and report its
-            // token, until this callback has returned. Otherwise a slow callback could store its token after a
-            // later one, leaving storage with a refresh token the server no longer accepts. A token request from
-            // the callback does not wait for the lock: see rotationCallbackInFlow.
-            if (this.unreportedRefreshToken is string newRefreshToken && options.OnRefreshTokenRotated is { } onRefreshTokenRotated)
-            {
-                // The AsyncLocal value flows into the callback and anything it starts, and is restored for the
-                // caller when this method returns. The scope stops matching once the callback has returned.
-                RotationCallbackScope scope = new(accessToken);
-                this.rotationCallbackInFlow.Value = scope;
-                try
-                {
-                    await RefreshTokenCallback.InvokeAsync(onRefreshTokenRotated, newRefreshToken, RefreshTokenCallback.DefaultTimeout).ConfigureAwait(false);
-                    this.unreportedRefreshToken = null;
-                }
-                catch (Exception ex)
-                {
-                    // The caller may no longer be waiting for this exception.
-                    this.logger.LogError(ex, "OnRefreshTokenRotated failed. The new refresh token will be reported again after the next refresh");
-                    throw;
-                }
-                finally
-                {
-                    scope.End();
-                }
-            }
+            accessToken = await this.AdoptAndReportAsync(tokenResponse, newAccessToken, tokenToUse).ConfigureAwait(false);
         }
         finally
         {
@@ -343,6 +282,76 @@ public class OAuth2Service : IOAuth2Service
         }
 
         return accessToken;
+    }
+
+    /// <summary>
+    /// Uses the tokens in a response from now on, and reports the refresh token if it is new.
+    /// </summary>
+    /// <remarks>Must be called with <see cref="tokenRefreshSemaphore"/> held.</remarks>
+    private async Task<string> AdoptAndReportAsync(TokenResponse tokenResponse, string newAccessToken, string? previousRefreshToken)
+    {
+        // Update the refresh token if a new one was provided
+        // Create a new options instance with the updated token to maintain immutability
+        if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
+        {
+            options = options with { RefreshToken = tokenResponse.RefreshToken };
+
+            if (!string.Equals(tokenResponse.RefreshToken, previousRefreshToken, StringComparison.Ordinal))
+            {
+                this.logger.LogInformation("The authorization server issued a new refresh token");
+                this.unreportedRefreshToken = tokenResponse.RefreshToken;
+            }
+        }
+
+        // Calculate expiration time
+        DateTime expiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn > 0 ? tokenResponse.ExpiresIn : 3600);
+
+        // Cache the new token
+        TokenInfo tokenInfo = new()
+        {
+            AccessToken = newAccessToken,
+            RefreshToken = tokenResponse.RefreshToken ?? options.RefreshToken ?? string.Empty,
+            ExpiresAt = expiresAt,
+            TokenType = tokenResponse.TokenType ?? "Bearer"
+        };
+
+        MemoryCacheEntryOptions cacheOptions = new()
+        {
+            AbsoluteExpiration = expiresAt
+        };
+
+        cache.Set(tokenCacheKey, tokenInfo, cacheOptions);
+
+        this.logger.LogInformation("Access token refreshed successfully, expires at {ExpiresAt}", expiresAt);
+
+        // Notify under the lock, so that no other refresh can rotate the refresh token again, and report its
+        // token, until this callback has returned. Otherwise a slow callback could store its token after a
+        // later one, leaving storage with a refresh token the server no longer accepts. A token request from
+        // the callback does not wait for the lock: see rotationCallbackInFlow.
+        if (this.unreportedRefreshToken is string newRefreshToken && options.OnRefreshTokenRotated is { } onRefreshTokenRotated)
+        {
+            // The AsyncLocal value flows into the callback and anything it starts, and is restored for the
+            // caller when this method returns. The scope stops matching once the callback has returned.
+            RotationCallbackScope scope = new(newAccessToken);
+            this.rotationCallbackInFlow.Value = scope;
+            try
+            {
+                await RefreshTokenCallback.InvokeAsync(onRefreshTokenRotated, newRefreshToken, RefreshTokenCallback.DefaultTimeout).ConfigureAwait(false);
+                this.unreportedRefreshToken = null;
+            }
+            catch (Exception ex)
+            {
+                // The caller may no longer be waiting for this exception.
+                this.logger.LogError(ex, "OnRefreshTokenRotated failed. The new refresh token will be reported again after the next refresh");
+                throw;
+            }
+            finally
+            {
+                scope.End();
+            }
+        }
+
+        return newAccessToken;
     }
 
     private static FreeAgentTokenRefreshException CreateRefreshException(TokenResponse tokenResponse)
@@ -386,8 +395,8 @@ public class OAuth2Service : IOAuth2Service
     /// is redirected back to your application with an authorization code.
     /// </para>
     /// <para>
-    /// The method automatically caches the received tokens and updates the internal refresh token
-    /// for subsequent token refresh operations.
+    /// The method caches the received tokens, uses the refresh token for later refreshes, and reports it to
+    /// <see cref="OAuth2Options.OnRefreshTokenRotated"/>. It waits for a token refresh that is in progress.
     /// </para>
     /// </remarks>
     public async Task<TokenResponse> ExchangeAuthorizationCodeAsync(
@@ -395,70 +404,59 @@ public class OAuth2Service : IOAuth2Service
         string? codeVerifier = null,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Exchanging authorization code for tokens");
-
-        TokenClient tokenClient = new(httpClient, new TokenClientOptions
+        if (this.rotationCallbackInFlow.Value is { IsRunning: true })
         {
-            Address = options.TokenEndpoint.ToString(),
-            ClientId = options.ClientId,
-            ClientSecret = options.ClientSecret,
-        });
-
-        Dictionary<string, string> parameters = [];
-
-        if (!string.IsNullOrEmpty(codeVerifier))
-        {
-            parameters["code_verifier"] = codeVerifier;
+            // The refresh that runs the callback holds the lock until the callback returns.
+            throw new InvalidOperationException("Cannot exchange an authorization code inside OnRefreshTokenRotated.");
         }
 
-        if (!string.IsNullOrEmpty(options.RedirectUri))
+        await tokenRefreshSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        // The server accepts a code once. After the request is sent, finish and store the tokens, and only let the
+        // caller stop waiting.
+        return await RefreshTokenCallback.WaitForAsync(this.ExchangeAndReleaseLockAsync(code, codeVerifier), cancellationToken).ConfigureAwait(false);
+    }
+
+    // Must be called with tokenRefreshSemaphore held, which it releases. HttpClient.Timeout limits the request.
+    private async Task<TokenResponse> ExchangeAndReleaseLockAsync(string code, string? codeVerifier)
+    {
+        try
         {
-            parameters["redirect_uri"] = options.RedirectUri;
+            logger.LogInformation("Exchanging authorization code for tokens");
+
+            TokenClient tokenClient = new(httpClient, new TokenClientOptions
+            {
+                Address = options.TokenEndpoint.ToString(),
+                ClientId = options.ClientId,
+                ClientSecret = options.ClientSecret,
+            });
+
+            TokenResponse tokenResponse = await tokenClient.RequestAuthorizationCodeTokenAsync(
+                code,
+                options.RedirectUri ?? string.Empty,
+                codeVerifier: codeVerifier,
+                cancellationToken: CancellationToken.None).ConfigureAwait(false);
+
+            if (tokenResponse.IsError)
+            {
+                this.logger.LogError("Authorization code exchange failed: {Error} - {ErrorDescription}", tokenResponse.Error, tokenResponse.ErrorDescription);
+                throw new InvalidOperationException($"Failed to exchange authorization code: {tokenResponse.Error} - {tokenResponse.ErrorDescription}");
+            }
+
+            // A response without an access token is unusable. Check it before adopting anything from it, so that
+            // its refresh token is not used for later refreshes.
+            string newAccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response");
+
+            await this.AdoptAndReportAsync(tokenResponse, newAccessToken, options.RefreshToken).ConfigureAwait(false);
+
+            logger.LogInformation("Authorization code exchanged successfully");
+
+            return tokenResponse;
         }
-
-        TokenResponse tokenResponse = await tokenClient.RequestAuthorizationCodeTokenAsync(
-            code,
-            options.RedirectUri ?? string.Empty,
-            codeVerifier: codeVerifier,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        if (tokenResponse.IsError)
+        finally
         {
-            this.logger.LogError("Authorization code exchange failed: {Error} - {ErrorDescription}", tokenResponse.Error, tokenResponse.ErrorDescription);
-            throw new InvalidOperationException($"Failed to exchange authorization code: {tokenResponse.Error} - {tokenResponse.ErrorDescription}");
+            tokenRefreshSemaphore.Release();
         }
-
-        // A response without an access token is unusable. Check it before adopting anything from it, so that
-        // its refresh token is not used for later refreshes.
-        string newAccessToken = tokenResponse.AccessToken ?? throw new InvalidOperationException("No access token in response");
-
-        // Store the refresh token
-        // Create a new options instance with the updated token to maintain immutability
-        if (!string.IsNullOrEmpty(tokenResponse.RefreshToken))
-        {
-            options = options with { RefreshToken = tokenResponse.RefreshToken };
-        }
-
-        // Cache the token
-        DateTime expiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn > 0 ? tokenResponse.ExpiresIn : 3600);
-
-        TokenInfo tokenInfo = new()
-        {
-            AccessToken = newAccessToken,
-            RefreshToken = tokenResponse.RefreshToken ?? string.Empty,
-            ExpiresAt = expiresAt,
-            TokenType = tokenResponse.TokenType ?? "Bearer"
-        };
-
-        MemoryCacheEntryOptions cacheOptions = new()
-        {
-            AbsoluteExpiration = expiresAt
-        };
-        cache.Set(tokenCacheKey, tokenInfo, cacheOptions);
-
-        logger.LogInformation("Authorization code exchanged successfully");
-
-        return tokenResponse;
     }
 
     /// <summary>

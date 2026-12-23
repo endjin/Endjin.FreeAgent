@@ -652,4 +652,13 @@ public class ContactsTests
         // Assert
         this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?view=active&updated_since=2025-03-15T09%3A30%3A00.000Z&per_page=100");
     }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(" ")]
+    public async Task GetByOrganisationNameAsync_WithoutAName_Throws(string? name)
+    {
+        await Should.ThrowAsync<ArgumentException>(() => this.contacts.GetByOrganisationNameAsync(name!));
+        this.messageHandler.ShouldNotHaveBeenCalled();
+    }
 }
