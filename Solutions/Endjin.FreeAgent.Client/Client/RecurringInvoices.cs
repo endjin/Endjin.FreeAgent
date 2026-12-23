@@ -48,22 +48,21 @@ public class RecurringInvoices
     /// <summary>
     /// Retrieves recurring invoices from FreeAgent filtered by view.
     /// </summary>
-    /// <param name="view">The view filter to apply. Valid values are "active", "draft", or "inactive". Defaults to "active".</param>
+    /// <param name="view">The recurring invoices to get: "active", "draft" or "inactive". By default, FreeAgent returns all of them.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// A <see cref="Task{TResult}"/> representing the asynchronous operation, containing a collection of
     /// <see cref="RecurringInvoice"/> objects matching the specified view.
     /// </returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
     /// <exception cref="FreeAgentApiException">Thrown when the API returns a status code that does not indicate success.</exception>
     /// <remarks>
-    /// This method calls GET /v2/recurring_invoices?view={view} and caches the result for 5 minutes.
+    /// This method calls GET /v2/recurring_invoices and caches the result for 5 minutes. Before version 2.3.0, it returned only
+    /// active recurring invoices by default.
     /// </remarks>
-    public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string view = "active", CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<RecurringInvoice>> GetAllAsync(string? view = null, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(view);
-
-        string cacheKey = $"recurring_invoices_{view}";
+        string url = string.IsNullOrWhiteSpace(view) ? RecurringInvoicesEndPoint : $"{RecurringInvoicesEndPoint}?view={Uri.EscapeDataString(view)}";
+        string cacheKey = url;
 
         CancellationToken generation = this.cacheGeneration.Capture();
 
@@ -73,7 +72,7 @@ public class RecurringInvoices
         }
 
         List<RecurringInvoicesRoot> pages = await this.client.ExecuteRequestAndFollowLinksAsync<RecurringInvoicesRoot>(
-            new Uri(this.client.ApiBaseUrl, $"{RecurringInvoicesEndPoint}?view={Uri.EscapeDataString(view)}"),
+            new Uri(this.client.ApiBaseUrl, url),
             cancellationToken).ConfigureAwait(false);
 
         IEnumerable<RecurringInvoice> invoices = [.. pages.SelectMany(page => page.RecurringInvoices ?? [])];
