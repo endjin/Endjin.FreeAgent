@@ -970,4 +970,39 @@ public class TimeslipsTests
         ex.ParamName.ShouldBe(expectedParamName);
         this.messageHandler.ShouldNotHaveBeenCalled();
     }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task TimeslipLists_WithNestedResources_FillTheResourcesAndTheirUrls(bool singlePage)
+    {
+        // Arrange: with nested=true, FreeAgent returns the related objects in place of their URLs.
+        this.messageHandler.Response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """
+                {"timeslips":[{"url":"https://api.freeagent.com/v2/timeslips/1","dated_on":"2024-01-15","hours":"1.5",
+                  "user":{"url":"https://api.freeagent.com/v2/users/2","first_name":"Ada","last_name":"Lovelace","role":"Director"},
+                  "project":{"url":"https://api.freeagent.com/v2/projects/3","name":"Website","status":"Active","currency":"GBP","budget_units":"Hours",
+                    "contact":"https://api.freeagent.com/v2/contacts/5"},
+                  "task":{"url":"https://api.freeagent.com/v2/tasks/4","name":"Design","is_billable":true,"status":"Active"}}]}
+                """,
+                Encoding.UTF8,
+                "application/json"),
+        };
+
+        // Act
+        Timeslip timeslip = singlePage
+            ? (await this.timeslips.GetPageAsync(1, 25, nested: true)).Items.ShouldHaveSingleItem()
+            : (await this.timeslips.GetAllAsync(nested: true)).ShouldHaveSingleItem();
+
+        // Assert
+        timeslip.Hours.ShouldBe(1.5m);
+        timeslip.User.ShouldBe(new Uri("https://api.freeagent.com/v2/users/2"));
+        timeslip.UserEntry.ShouldNotBeNull().FirstName.ShouldBe("Ada");
+        timeslip.Project.ShouldBe(new Uri("https://api.freeagent.com/v2/projects/3"));
+        timeslip.ProjectEntry.ShouldNotBeNull().Contact.ShouldBe(new Uri("https://api.freeagent.com/v2/contacts/5"));
+        timeslip.Task.ShouldBe(new Uri("https://api.freeagent.com/v2/tasks/4"));
+        timeslip.TaskEntry.ShouldNotBeNull().Name.ShouldBe("Design");
+    }
 }

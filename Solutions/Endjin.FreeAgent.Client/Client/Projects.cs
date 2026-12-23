@@ -8,6 +8,7 @@ using NodaTime;
 using NodaTime.Calendars;
 
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 
 namespace Endjin.FreeAgent.Client;
 
@@ -234,9 +235,7 @@ public class Projects
             }
             else
             {
-                // When nested is true, the API returns contacts inline
-                List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-                results = [.. response.SelectMany(x => x.Projects)];
+                results = await this.ReadProjectsAsync(urlSegment, nested, cancellationToken).ConfigureAwait(false);
             }
 
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
@@ -303,9 +302,7 @@ public class Projects
 
         if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Projects)];
+            results = await this.ReadProjectsAsync(urlSegment, nested, cancellationToken).ConfigureAwait(false);
 
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
@@ -371,9 +368,7 @@ public class Projects
 
         if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Projects)];
+            results = await this.ReadProjectsAsync(urlSegment, nested, cancellationToken).ConfigureAwait(false);
 
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
@@ -439,9 +434,7 @@ public class Projects
 
         if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Projects)];
+            results = await this.ReadProjectsAsync(urlSegment, nested, cancellationToken).ConfigureAwait(false);
 
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
@@ -508,9 +501,7 @@ public class Projects
 
         if (!this.cacheGeneration.TryGet(cacheKey, out List<Project>? results))
         {
-            List<ProjectsRoot> response = await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(new Uri(freeAgentClient.ApiBaseUrl, urlSegment), cancellationToken).ConfigureAwait(false);
-
-            results = [.. response.SelectMany(x => x.Projects)];
+            results = await this.ReadProjectsAsync(urlSegment, nested, cancellationToken).ConfigureAwait(false);
 
             this.cacheGeneration.Set(cacheKey, results, generation, this.cacheEntryOptions);
         }
@@ -698,5 +689,14 @@ public class Projects
         }
 
         return results ?? [];
+    }
+
+    private async Task<List<Project>> ReadProjectsAsync(string urlSegment, bool? nested, CancellationToken cancellationToken)
+    {
+        Uri uri = new(this.freeAgentClient.ApiBaseUrl, urlSegment);
+
+        return nested == true
+            ? [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<JsonObject>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(NestedResources.Projects)]
+            : [.. (await this.freeAgentClient.ExecuteRequestAndFollowLinksAsync<ProjectsRoot>(uri, cancellationToken).ConfigureAwait(false)).SelectMany(x => x.Projects)];
     }
 }
