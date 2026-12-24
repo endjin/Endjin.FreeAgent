@@ -19,7 +19,7 @@ namespace Endjin.FreeAgent.Client;
 /// related to project work or contact relationships.
 /// </para>
 /// <para>
-/// Results are cached without expiration to improve performance. Cache entries are stored per parent URL.
+/// Results are cached for 5 minutes to improve performance. Cache entries are stored per parent URL.
 /// </para>
 /// <para>
 /// Minimum Access Level: Contacts and Projects
@@ -57,7 +57,7 @@ public class Notes
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/notes?project={projectUrl}, handles pagination automatically, and caches the
-    /// result indefinitely. The cache is keyed by the full URL including the project parameter.
+    /// result for 5 minutes. The cache is keyed by the full URL including the project parameter.
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByProjectUrlAsync(Uri projectUrl, CancellationToken cancellationToken = default)
     {
@@ -89,7 +89,7 @@ public class Notes
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <remarks>
     /// This method calls GET /v2/notes?contact={contactUrl}, handles pagination automatically, and caches the
-    /// result indefinitely. The cache is keyed by the full URL including the contact parameter.
+    /// result for 5 minutes. The cache is keyed by the full URL including the contact parameter.
     /// </remarks>
     public async Task<IEnumerable<NoteItem>> GetAllByContactUrlAsync(Uri contactUrl, CancellationToken cancellationToken = default)
     {
@@ -122,7 +122,7 @@ public class Notes
     /// <exception cref="FreeAgentApiException">Thrown when the API request fails.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the API response cannot be deserialized.</exception>
     /// <remarks>
-    /// This method calls GET /v2/notes/{id} and caches the result indefinitely.
+    /// This method calls GET /v2/notes/{id} and caches the result for 5 minutes.
     /// </remarks>
     public async Task<NoteItem> GetByIdAsync(string id, CancellationToken cancellationToken = default)
     {
