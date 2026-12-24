@@ -204,8 +204,55 @@ public class Expenses
     }
 
     /// <summary>
-    /// Builds the path and query string of a request for the expenses list, shared by <see cref="GetAllAsync"/>
-    /// and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// Retrieves all expenses from FreeAgent with optional filters, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="view">Optional view filter: "recent" for recent expenses or "recurring" for recurring expenses.</param>
+    /// <param name="fromDate">Optional start date to filter expenses from this date onwards (YYYY-MM-DD).</param>
+    /// <param name="toDate">Optional end date to filter expenses up to this date (YYYY-MM-DD).</param>
+    /// <param name="updatedSince">Optional filter for expenses updated since the specified date-time (ISO 8601).</param>
+    /// <param name="project">Optional project URI to filter expenses associated with a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="Expense"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="project"/> is relative or has a query string or fragment.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/expenses with the same filter parameters as <see cref="GetAllAsync"/>.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// expenses already yielded stay yielded.
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<Expense> GetAllAsyncEnumerable(
+        string? view = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string url = ListUrl(view, fromDate, toDate, updatedSince, project);
+
+        return this.client.ExecuteListRequestAsyncEnumerable<ExpensesRoot, Expense>(
+            new Uri(this.client.ApiBaseUrl, url),
+            root => root.Expenses,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Builds the path and query string of a request for the expenses list, shared by <see cref="GetAllAsync"/>,
+    /// <see cref="GetPageAsync"/> and <see cref="GetAllAsyncEnumerable"/> so that all send the same filters.
     /// </summary>
     private static string ListUrl(
         string? view,

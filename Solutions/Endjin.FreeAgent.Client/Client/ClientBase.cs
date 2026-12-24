@@ -1100,6 +1100,36 @@ public abstract class ClientBase
     }
 
     /// <summary>
+    /// Requests a list and yields its items one at a time, requesting each page only when the caller asks for an item on it.
+    /// </summary>
+    /// <typeparam name="TRoot">The type of the response body, such as <c>ExpensesRoot</c>.</typeparam>
+    /// <typeparam name="T">The type of the items in the list.</typeparam>
+    /// <param name="uri">The absolute URI of the list, with any filter parameters in its query string.</param>
+    /// <param name="selectItems">
+    /// Gets the items from the response body, such as <c>root =&gt; root.Expenses</c>. If it returns
+    /// <see langword="null"/>, the page has no items.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>An asynchronous stream of the items on every page.</returns>
+    /// <remarks>
+    /// The pages come from <see cref="ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/>, which describes how
+    /// they are requested and what is thrown.
+    /// </remarks>
+    internal async IAsyncEnumerable<T> ExecuteListRequestAsyncEnumerable<TRoot, T>(
+        Uri uri,
+        Func<TRoot, IEnumerable<T>?> selectItems,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (TRoot page in this.ExecuteRequestAndFollowLinksAsyncEnumerable<TRoot>(uri, cancellationToken).ConfigureAwait(false))
+        {
+            foreach (T item in selectItems(page) ?? [])
+            {
+                yield return item;
+            }
+        }
+    }
+
+    /// <summary>
     /// Executes one HTTP GET request for a single page of a list, without following pagination links.
     /// </summary>
     /// <typeparam name="TRoot">The type of the response body, such as <c>ExpensesRoot</c>.</typeparam>

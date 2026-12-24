@@ -194,8 +194,78 @@ public class Bills
     }
 
     /// <summary>
+    /// Retrieves all bills from FreeAgent with optional filtering, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="view">
+    /// The view filter to apply. Valid values: "all" (default), "open", "overdue", "open_or_overdue",
+    /// "open_or_overdue_payments", "open_or_overdue_refunds", "paid", "recurring", "hire_purchase", "cis".
+    /// </param>
+    /// <param name="nestedBillItems">If true, includes bill line items in the response. Defaults to false.</param>
+    /// <param name="updatedSince">Optional filter to retrieve only bills updated after this timestamp (ISO 8601 format).</param>
+    /// <param name="fromDate">Optional start date to filter bills dated on or after this date.</param>
+    /// <param name="toDate">Optional end date to filter bills dated on or before this date.</param>
+    /// <param name="contact">
+    /// Optional URI of a contact, to get only the bills from that contact: the <c>contact</c> parameter that
+    /// <see cref="GetAllByContactAsync"/> sends. It cannot be combined with <paramref name="project"/>.
+    /// </param>
+    /// <param name="project">
+    /// Optional URI of a project, to get only the bills related to that project: the <c>project</c> parameter
+    /// that <see cref="GetAllByProjectAsync"/> sends. It cannot be combined with <paramref name="contact"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="Bill"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when both <paramref name="contact"/> and <paramref name="project"/> are given, or when either is
+    /// relative or has a query string or fragment.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/bills with the same filter parameters as <see cref="GetAllAsync"/>, then
+    /// <c>contact</c> or <c>project</c> if given.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// bills already yielded stay yielded.
+    /// </para>
+    /// <para>
+    /// FreeAgent documents listing the bills of a contact and of a project as separate requests, so this method
+    /// refuses to send both, as <see cref="GetPageAsync"/> does.
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<Bill> GetAllAsyncEnumerable(
+        string view = "all",
+        bool nestedBillItems = false,
+        DateTimeOffset? updatedSince = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        Uri? contact = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(view, nestedBillItems, updatedSince, fromDate, toDate, contact, project);
+
+        return this.freeAgentClient.ExecuteListRequestAsyncEnumerable<BillsRoot, Bill>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BillsEndPoint}?{queryString}"),
+            root => root.Bills,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the query string, without its leading <c>?</c>, of a request for the bills list, shared by
-    /// <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// <see cref="GetAllAsync"/>, <see cref="GetPageAsync"/> and <see cref="GetAllAsyncEnumerable"/> so that all
+    /// send the same filters.
     /// </summary>
     private static string ListQuery(
         string view,
