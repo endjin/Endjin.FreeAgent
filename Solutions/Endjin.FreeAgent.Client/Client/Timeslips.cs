@@ -290,9 +290,69 @@ public class Timeslips
     }
 
     /// <summary>
+    /// Retrieves all timeslips from FreeAgent with optional filtering, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="fromDate">Optional start date filter (format: yyyy-MM-dd).</param>
+    /// <param name="toDate">Optional end date filter (format: yyyy-MM-dd).</param>
+    /// <param name="updatedSince">Optional filter to retrieve only timeslips updated after this timestamp.</param>
+    /// <param name="view">
+    /// Optional view filter. Valid values are:
+    /// "all" (default - all timeslips), "unbilled" (unbilled timeslips only), "running" (timeslips with running timers).
+    /// </param>
+    /// <param name="nested">Optional flag to return associated resources as nested objects instead of URL references.</param>
+    /// <param name="user">Optional filter to retrieve only timeslips for a specific user.</param>
+    /// <param name="task">Optional filter to retrieve only timeslips for a specific task.</param>
+    /// <param name="project">Optional filter to retrieve only timeslips for a specific project.</param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="Timeslip"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown when a URI filter is relative or has a query string or fragment.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/timeslips with the same filter parameters as <see cref="GetAllAsync"/>.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// timeslips already yielded stay yielded.
+    /// </para>
+    /// <para>
+    /// Minimum Access Level: Time
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<Timeslip> GetAllAsyncEnumerable(
+        string? fromDate = null,
+        string? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        string? view = null,
+        bool? nested = null,
+        Uri? user = null,
+        Uri? task = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(fromDate, toDate, updatedSince, view, nested, user, task, project);
+
+        Uri uri = new(this.freeAgentClient.ApiBaseUrl, $"{TimeslipsEndPoint}{queryString}");
+
+        return nested == true
+            ? this.freeAgentClient.ExecuteListRequestAsyncEnumerable<JsonObject, Timeslip>(uri, NestedResources.Timeslips, cancellationToken)
+            : this.freeAgentClient.ExecuteListRequestAsyncEnumerable<TimeslipsRoot, Timeslip>(uri, root => root.Timeslips, cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the query string, with its leading <c>?</c> when it has any parameters, of a request for the
-    /// timeslips list, shared by <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the
-    /// same filters.
+    /// timeslips list, shared by <see cref="GetAllAsync"/>, <see cref="GetPageAsync"/> and
+    /// <see cref="GetAllAsyncEnumerable"/> so that all send the same filters.
     /// </summary>
     private static string ListQuery(
         string? fromDate,

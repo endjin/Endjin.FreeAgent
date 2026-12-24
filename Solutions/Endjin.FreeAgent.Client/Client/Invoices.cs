@@ -201,8 +201,73 @@ public class Invoices
     }
 
     /// <summary>
+    /// Retrieves all invoices from FreeAgent with optional filtering, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="view">The view filter to apply, as for <see cref="GetAllAsync"/>. Defaults to "all".</param>
+    /// <param name="updatedSince">Optional filter to retrieve only invoices updated after this timestamp (ISO 8601 format).</param>
+    /// <param name="sort">Optional sort parameter. Use "created_at", "-created_at", "updated_at", or "-updated_at" (prefix with '-' for descending).</param>
+    /// <param name="nestedInvoiceItems">If true, includes invoice line items in the response. Defaults to false.</param>
+    /// <param name="contact">
+    /// Optional URI of a contact, to get only the invoices for that contact: the <c>contact</c> parameter that
+    /// <see cref="GetAllByContactAsync"/> sends. It cannot be combined with <paramref name="project"/>.
+    /// </param>
+    /// <param name="project">
+    /// Optional URI of a project, to get only the invoices related to that project: the <c>project</c>
+    /// parameter that <see cref="GetAllByProjectAsync"/> sends. It cannot be combined with <paramref name="contact"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="Invoice"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when both <paramref name="contact"/> and <paramref name="project"/> are given, or when either is
+    /// relative or has a query string or fragment.
+    /// </exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/invoices with the same filter parameters as <see cref="GetAllAsync"/>, then
+    /// <c>contact</c> or <c>project</c> if given.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// invoices already yielded stay yielded.
+    /// </para>
+    /// <para>
+    /// FreeAgent documents listing the invoices of a contact and of a project as separate requests, so this method
+    /// refuses to send both, as <see cref="GetPageAsync"/> does.
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<Invoice> GetAllAsyncEnumerable(
+        string view = "all",
+        DateTimeOffset? updatedSince = null,
+        string? sort = null,
+        bool nestedInvoiceItems = false,
+        Uri? contact = null,
+        Uri? project = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(view, updatedSince, sort, nestedInvoiceItems, contact, project);
+
+        return this.freeAgentClient.ExecuteListRequestAsyncEnumerable<InvoicesRoot, Invoice>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{InvoicesEndPoint}?{queryString}"),
+            root => root.Invoices,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the query string, without its leading <c>?</c>, of a request for the invoices list, shared by
-    /// <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// <see cref="GetAllAsync"/>, <see cref="GetPageAsync"/> and <see cref="GetAllAsyncEnumerable"/> so that all
+    /// send the same filters.
     /// </summary>
     private static string ListQuery(
         string view,

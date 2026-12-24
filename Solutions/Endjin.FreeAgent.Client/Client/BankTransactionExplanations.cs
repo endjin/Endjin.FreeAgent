@@ -174,9 +174,56 @@ public class BankTransactionExplanations
     }
 
     /// <summary>
+    /// Retrieves all bank transaction explanations from FreeAgent, optionally filtered, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="bankAccountUri">Optional URI of the bank account to filter explanations by. Per API docs, this is a required parameter for the API.</param>
+    /// <param name="bankTransactionUri">Optional URI of the bank transaction to filter explanations by.</param>
+    /// <param name="fromDate">Optional start date to filter explanations by transaction date (inclusive).</param>
+    /// <param name="toDate">Optional end date to filter explanations by transaction date (inclusive).</param>
+    /// <param name="updatedSince">Optional timestamp to retrieve only explanations modified after this date and time.</param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="BankTransactionExplanation"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown when a URI filter is relative or has a query string or fragment.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/bank_transaction_explanations with the same filter parameters as <see cref="GetAllAsync"/>.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// explanations already yielded stay yielded.
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<BankTransactionExplanation> GetAllAsyncEnumerable(
+        Uri? bankAccountUri = null,
+        Uri? bankTransactionUri = null,
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(bankAccountUri, bankTransactionUri, fromDate, toDate, updatedSince);
+
+        return this.freeAgentClient.ExecuteListRequestAsyncEnumerable<BankTransactionExplanationsRoot, BankTransactionExplanation>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionExplanationsEndPoint}{queryString}"),
+            root => root.BankTransactionExplanations,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the query string, with its leading <c>?</c> when it has any parameters, of a request for the bank
-    /// transaction explanations list, shared by <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that
-    /// both send the same filters.
+    /// transaction explanations list, shared by <see cref="GetAllAsync"/>, <see cref="GetPageAsync"/> and
+    /// <see cref="GetAllAsyncEnumerable"/> so that all send the same filters.
     /// </summary>
     private static string ListQuery(
         Uri? bankAccountUri,

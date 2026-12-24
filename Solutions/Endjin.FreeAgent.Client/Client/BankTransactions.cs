@@ -145,8 +145,59 @@ public class BankTransactions
     }
 
     /// <summary>
+    /// Retrieves all bank transactions from FreeAgent for a bank account, as an asynchronous stream
+    /// that requests each page only when it is needed.
+    /// </summary>
+    /// <param name="bankAccountUri">The URI of the bank account to retrieve transactions for. This parameter is required per the FreeAgent API specification.</param>
+    /// <param name="view">The view filter to apply (e.g., "all", "explained", "unexplained"). Defaults to "all".</param>
+    /// <param name="fromDate">Optional start date to filter transactions from (inclusive). Format: YYYY-MM-DD.</param>
+    /// <param name="toDate">Optional end date to filter transactions to (inclusive). Format: YYYY-MM-DD.</param>
+    /// <param name="updatedSince">Optional timestamp to filter transactions updated since this date/time (ISO 8601 format).</param>
+    /// <param name="lastUploadedOnly">If true, returns only transactions from the most recent statement upload.</param>
+    /// <param name="cancellationToken">A token to cancel the enumeration.</param>
+    /// <returns>
+    /// An asynchronous stream of the <see cref="BankTransaction"/> objects on every page.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="bankAccountUri"/> or <paramref name="view"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="bankAccountUri"/> is relative or has a query string or fragment.</exception>
+    /// <exception cref="FreeAgentApiException">Thrown during the enumeration when the API returns a status code that does not indicate success.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown during the enumeration when a response cannot be deserialized, or when a next-page link is one that
+    /// <see cref="ClientBase.ExecuteRequestAndFollowLinksAsyncEnumerable{T}"/> does not follow.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// This method calls GET /v2/bank_transactions with the same filter parameters as <see cref="GetAllAsync"/>.
+    /// It requests a page only when the enumeration reaches it, so stopping early sends no more requests, and
+    /// it holds one page in memory instead of the whole list. The arguments are checked when the method is
+    /// called; the first request is sent when the enumeration starts.
+    /// </para>
+    /// <para>
+    /// The result is not cached, so every enumeration sends its own requests. If a later page fails, the
+    /// transactions already yielded stay yielded.
+    /// </para>
+    /// </remarks>
+    public IAsyncEnumerable<BankTransaction> GetAllAsyncEnumerable(
+        Uri bankAccountUri,
+        string view = "all",
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        DateTimeOffset? updatedSince = null,
+        bool lastUploadedOnly = false,
+        CancellationToken cancellationToken = default)
+    {
+        string queryString = ListQuery(bankAccountUri, view, fromDate, toDate, updatedSince, lastUploadedOnly);
+
+        return this.freeAgentClient.ExecuteListRequestAsyncEnumerable<BankTransactionsRoot, BankTransaction>(
+            new Uri(this.freeAgentClient.ApiBaseUrl, $"{BankTransactionsEndPoint}{queryString}"),
+            root => root.BankTransactions,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Builds the query string, with its leading <c>?</c>, of a request for the bank transactions list, shared
-    /// by <see cref="GetAllAsync"/> and <see cref="GetPageAsync"/> so that both send the same filters.
+    /// by <see cref="GetAllAsync"/>, <see cref="GetPageAsync"/> and <see cref="GetAllAsyncEnumerable"/> so that
+    /// all send the same filters.
     /// </summary>
     private static string ListQuery(
         Uri bankAccountUri,

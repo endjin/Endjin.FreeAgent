@@ -30,6 +30,8 @@ public partial class CacheGenerationTests
         ["DELETE /v2/tasks/1"] = "DELETE /v2/users/:id",
     };
 
+    private static readonly MethodInfo EnumerateMethod = typeof(CacheGenerationTests).GetMethod(nameof(EnumerateAsync), BindingFlags.Static | BindingFlags.NonPublic)!;
+
     private static readonly Lazy<(string Method, string[] Path, string Page)[]> DocumentedRequests = new(ReadDocumentedRequests);
 
     /// <summary>
@@ -73,11 +75,22 @@ public partial class CacheGenerationTests
         this.cache.Compact(1);
         try
         {
-            return (Task)method.Invoke(resource, [.. method.GetParameters().Select(p => Argument(p, withOptional))])!;
+            object result = method.Invoke(resource, [.. method.GetParameters().Select(p => Argument(p, withOptional))])!;
+            return result as Task ?? (Task)EnumerateMethod.MakeGenericMethod(method.ReturnType.GetGenericArguments()).Invoke(null, [result])!;
         }
         catch (TargetInvocationException ex)
         {
             return Task.FromException(ex.InnerException!);
+        }
+    }
+
+    /// <summary>
+    /// Reads a stream to its end, because a method that returns one sends no request until it is enumerated.
+    /// </summary>
+    private static async Task EnumerateAsync<T>(IAsyncEnumerable<T> items)
+    {
+        await foreach (T item in items)
+        {
         }
     }
 
@@ -89,7 +102,7 @@ public partial class CacheGenerationTests
             "period" when parameter.ParameterType == typeof(int) => 1,
 
             // The lists that filter by a contact or a project accept only one of them. Other methods filter by project.
-            "project" when parameter.Member.Name == "GetPageAsync" && ((MethodInfo)parameter.Member).GetParameters().Any(p => p.Name == "contact") => null,
+            "project" when parameter.Member.Name is "GetPageAsync" or "GetAllAsyncEnumerable" && ((MethodInfo)parameter.Member).GetParameters().Any(p => p.Name == "contact") => null,
             "range" => new DateInterval(new LocalDate(2024, 3, 1), new LocalDate(2024, 3, 31)),
             "perPage" => 100,
             "status" => "draft",
@@ -100,7 +113,8 @@ public partial class CacheGenerationTests
 
     private static IEnumerable<MethodInfo> EveryMethod() => ClientIl.ResourceTypes
         .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-        .Where(m => typeof(Task).IsAssignableFrom(m.ReturnType))
+        .Where(m => typeof(Task).IsAssignableFrom(m.ReturnType)
+            || (m.ReturnType.IsGenericType && m.ReturnType.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>)))
         .OrderBy(Signature, StringComparer.Ordinal);
 
     private static string? Undocumented((string Method, Uri Uri) request)
