@@ -25,7 +25,6 @@ namespace Endjin.FreeAgent.Domain;
 /// Minimum Access Level: Read Only
 /// </para>
 /// </remarks>
-/// <seealso cref="SalesTaxRate"/>
 public record EcMossSalesTaxRate
 {
     /// <summary>

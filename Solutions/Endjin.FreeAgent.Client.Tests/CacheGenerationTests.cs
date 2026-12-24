@@ -78,9 +78,7 @@ public partial class CacheGenerationTests
         [nameof(Invoices)] = (c, m) => c.Invoices.MarkAsSentAsync("1"),
         [nameof(InvoiceSettings)] = (c, m) => c.InvoiceSettings.DeleteDefaultAdditionalTextAsync(),
         [nameof(JournalSets)] = (c, m) => c.JournalSets.DeleteAsync("1"),
-        [nameof(Mileages)] = (c, m) => c.Mileages.DeleteAsync("1"),
         [nameof(Notes)] = (c, m) => c.Notes.DeleteAsync("1"),
-        [nameof(OpeningBalances)] = (c, m) => c.OpeningBalances.UpdateAsync(new OpeningBalance()),
         [nameof(Payroll)] = (c, m) => c.Payroll.MarkPaymentAsPaidAsync(2024, "2024-04-30"),
         [nameof(PriceListItems)] = (c, m) => c.PriceListItems.DeleteAsync("1"),
         [nameof(Projects)] = (c, m) => c.Projects.DeleteAsync("1"),
@@ -91,7 +89,6 @@ public partial class CacheGenerationTests
         [nameof(Timeslips)] = (c, m) => c.Timeslips.StopTimerAsync("1"),
         [nameof(Users)] = (c, m) => c.Users.DeleteAsync("1"),
         [nameof(VatReturns)] = (c, m) => c.VatReturns.MarkAsFiledAsync("2024-03-31"),
-        [nameof(Webhooks)] = (c, m) => c.Webhooks.DeleteAsync("1"),
     };
 
     /// <summary>
@@ -118,9 +115,7 @@ public partial class CacheGenerationTests
         [nameof(FinalAccountsReports)] = new((c, m) => c.FinalAccountsReports.GetAllAsync(), """{"final_accounts_reports":[]}"""),
         [nameof(Invoices)] = new((c, m) => c.Invoices.GetAllAsync(), """{"invoices":[]}"""),
         [nameof(InvoiceSettings)] = new((c, m) => c.InvoiceSettings.GetDefaultAdditionalTextAsync(), "{}"),
-        [nameof(Mileages)] = new((c, m) => c.Mileages.GetAllAsync(), """{"mileages":[]}"""),
         [nameof(Notes)] = new((c, m) => c.Notes.GetAllByProjectUrlAsync(new Uri(c.ApiBaseUrl, "v2/projects/1")), """{"notes":[]}"""),
-        [nameof(OpeningBalances)] = new((c, m) => c.OpeningBalances.GetAsync(), """{"opening_balance":{}}"""),
         [nameof(Payroll)] = new((c, m) => c.Payroll.GetPayrollYearAsync(2024), "{}"),
         [nameof(PriceListItems)] = new((c, m) => c.PriceListItems.GetAllAsync("-code"), """{"price_list_items":[]}"""),
         [nameof(Projects)] = new((c, m) => c.Projects.GetAllAsync(), """{"projects":[]}"""),
@@ -131,7 +126,6 @@ public partial class CacheGenerationTests
         [nameof(TrialBalances)] = new((c, m) => c.TrialBalances.GetSummaryAsync(), """{"trial_balance_summary":[]}"""),
         [nameof(Users)] = new((c, m) => c.Users.GetAllUsersAsync(), """{"users":[]}"""),
         [nameof(VatReturns)] = new((c, m) => c.VatReturns.GetAllAsync(), """{"vat_returns":[]}"""),
-        [nameof(Webhooks)] = new((c, m) => c.Webhooks.GetAllAsync(), """{"webhooks":[]}"""),
     };
 
     /// <summary>
@@ -766,7 +760,7 @@ public partial class CacheGenerationTests
     {
         // Arrange: a write through a class unrelated to the reader.
         ReadCase read = ReadCases[readerName];
-        string writer = readerName == nameof(Notes) ? nameof(Webhooks) : nameof(Notes);
+        string writer = readerName == nameof(Notes) ? nameof(Contacts) : nameof(Notes);
         this.handler.ListBody = read.Body;
         await read.ReadAsync(this.freeAgentClient, this.cache);
 

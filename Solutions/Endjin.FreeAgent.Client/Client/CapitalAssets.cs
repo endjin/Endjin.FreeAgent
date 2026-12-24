@@ -27,7 +27,7 @@ namespace Endjin.FreeAgent.Client;
 /// </remarks>
 /// <seealso cref="CapitalAsset"/>
 /// <seealso cref="CapitalAssetType"/>
-/// <seealso cref="DepreciationProfile"/>
+/// <seealso cref="CapitalAssetDepreciationSettings"/>
 public class CapitalAssets
 {
     private readonly FreeAgentClient client;

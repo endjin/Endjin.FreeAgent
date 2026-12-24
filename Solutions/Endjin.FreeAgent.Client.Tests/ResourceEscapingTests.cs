@@ -270,25 +270,6 @@ public class ResourceEscapingTests
         this.ShouldHaveOnlyListQueryParameter("view", HostileQueryValue);
     }
 
-    [TestMethod]
-    public async Task MileagesGetAllAsync_UserWithReservedCharacters_SendsOneEscapedUserParameter()
-    {
-        await this.freeAgentClient.Mileages.GetAllAsync(userId: HostileQueryValue);
-
-        this.ShouldHaveOnlyListQueryParameter("user", HostileQueryValue);
-    }
-
-    [TestMethod]
-    public async Task MileagesGetAllAsync_UserUrl_SendsTheUrlAsOneEscapedValue()
-    {
-        const string user = "https://api.freeagent.com/v2/users/1";
-
-        await this.freeAgentClient.Mileages.GetAllAsync(userId: user);
-
-        this.messageHandler.LastRequest!.RequestUri!.Query.ShouldBe("?user=https%3A%2F%2Fapi.freeagent.com%2Fv2%2Fusers%2F1&per_page=100");
-        this.ShouldHaveOnlyListQueryParameter("user", user);
-    }
-
     public static IEnumerable<object[]> UrlFilterCalls =>
     [
         UrlRow("Notes.GetAllByProjectUrlAsync", (c, u) => c.Notes.GetAllByProjectUrlAsync(u), "project"),
@@ -351,7 +332,6 @@ public class ResourceEscapingTests
         Row("HirePurchases", (c, s) => c.HirePurchases.GetByIdAsync(s), "/v2/hire_purchases/{0}"),
         Row("Invoices", (c, s) => c.Invoices.GetByIdAsync(s), "/v2/invoices/{0}"),
         Row("JournalSets", (c, s) => c.JournalSets.GetByIdAsync(s), "/v2/journal_sets/{0}"),
-        Row("Mileages", (c, s) => c.Mileages.GetByIdAsync(s), "/v2/mileages/{0}"),
         Row("Notes", (c, s) => c.Notes.GetByIdAsync(s), "/v2/notes/{0}"),
         Row("Payroll", (c, s) => c.Payroll.MarkPaymentAsPaidAsync(2024, s), "/v2/payroll/2024/payments/{0}/mark_as_paid", "paymentDate"),
         Row("PriceListItems", (c, s) => c.PriceListItems.GetByIdAsync(s), "/v2/price_list_items/{0}"),
@@ -367,7 +347,6 @@ public class ResourceEscapingTests
         Row("Users", (c, s) => c.Users.GetByIdAsync(s), "/v2/users/{0}", "userId"),
         Row("VatReturns.GetByIdAsync", (c, s) => c.VatReturns.GetByIdAsync(s), "/v2/vat_returns/{0}"),
         Row("VatReturns.MarkPaymentAsPaidAsync", (c, s) => c.VatReturns.MarkPaymentAsPaidAsync(s, s), "/v2/vat_returns/{0}/payments/{0}/mark_as_paid", "periodEndsOn"),
-        Row("Webhooks", (c, s) => c.Webhooks.GetByIdAsync(s), "/v2/webhooks/{0}"),
     ];
 
     [TestMethod]

@@ -26,7 +26,6 @@ namespace Endjin.FreeAgent.Domain;
 /// Minimum Access Level: Time
 /// </para>
 /// </remarks>
-/// <seealso cref="SalesTaxRate"/>
 public record Company
 {
     /// <summary>

@@ -360,7 +360,6 @@ public class FreeAgentClient : ClientBase
         this.CisSettings = new CisSettings(this, cache);
         this.IncomeTaxReturns = new IncomeTaxReturns(this, cache);
         this.TrackingGroups = new TrackingGroups(this);
-        this.AgedDebtorsAndCreditors = new AgedDebtorsAndCreditors(this, cache);
         this.Attachments = new Attachments(this, cache);
         this.BalanceSheetReports = new BalanceSheetReports(this, cache);
         this.BankAccounts = new BankAccounts(this, cache);
@@ -380,7 +379,6 @@ public class FreeAgentClient : ClientBase
         this.CorporationTaxReturns = new CorporationTaxReturns(this, cache);
         this.CreditNoteReconciliations = new CreditNoteReconciliations(this, cache);
         this.CreditNotes = new CreditNotes(this, cache);
-        this.DepreciationProfiles = new DepreciationProfiles(this, cache);
         this.EcMossSalesTaxRates = new EcMossSalesTaxRates(this, cache);
         this.Estimates = new Estimates(this, cache);
         this.EstimateItems = new EstimateItems(this, cache);
@@ -391,9 +389,7 @@ public class FreeAgentClient : ClientBase
         this.Invoices = new Invoices(this, cache);
         this.InvoiceSettings = new InvoiceSettings(this, cache);
         this.JournalSets = new JournalSets(this);
-        this.Mileages = new Mileages(this, cache);
         this.Notes = new Notes(this, cache);
-        this.OpeningBalances = new OpeningBalances(this, cache);
         this.Payroll = new Payroll(this, cache);
         this.PayrollProfiles = new PayrollProfiles(this, cache);
         this.PriceListItems = new PriceListItems(this, cache);
@@ -401,7 +397,6 @@ public class FreeAgentClient : ClientBase
         this.Projects = new Projects(this, cache);
         this.Properties = new Properties(this, cache);
         this.RecurringInvoices = new RecurringInvoices(this, cache);
-        this.SalesTaxRates = new SalesTaxRates(this, cache);
         this.SalesTaxPeriods = new SalesTaxPeriods(this);
         this.SelfAssessmentReturns = new SelfAssessmentReturns(this, cache);
         this.StockItems = new StockItems(this, cache);
@@ -411,16 +406,9 @@ public class FreeAgentClient : ClientBase
         this.TrialBalances = new TrialBalances(this, cache);
         this.Users = new Users(this, cache);
         this.VatReturns = new VatReturns(this, cache);
-        this.Webhooks = new Webhooks(this, cache);
     }
 
     // API Service Properties - All properties are initialized in InitializeServices which is called from all constructors
-
-    /// <summary>
-    /// Gets the service for accessing aged debtors and creditors reports.
-    /// </summary>
-    /// <value>The <see cref="AgedDebtorsAndCreditors"/> service instance.</value>
-    public AgedDebtorsAndCreditors AgedDebtorsAndCreditors { get; private set; }
 
     /// <summary>
     /// Gets the service for managing file attachments.
@@ -537,12 +525,6 @@ public class FreeAgentClient : ClientBase
     public CreditNotes CreditNotes { get; private set; }
 
     /// <summary>
-    /// Gets the service for managing depreciation profiles for capital assets.
-    /// </summary>
-    /// <value>The <see cref="DepreciationProfiles"/> service instance.</value>
-    public DepreciationProfiles DepreciationProfiles { get; private set; }
-
-    /// <summary>
     /// Gets the service for accessing EC MOSS (Mini One Stop Shop) sales tax rates for EU member states.
     /// </summary>
     /// <value>The <see cref="EcMossSalesTaxRates"/> service instance.</value>
@@ -606,22 +588,10 @@ public class FreeAgentClient : ClientBase
     public JournalSets JournalSets { get; private set; }
 
     /// <summary>
-    /// Gets the service for managing mileage expenses.
-    /// </summary>
-    /// <value>The <see cref="Mileages"/> service instance.</value>
-    public Mileages Mileages { get; private set; }
-
-    /// <summary>
     /// Gets the service for managing notes attached to various entities.
     /// </summary>
     /// <value>The <see cref="Notes"/> service instance.</value>
     public Notes Notes { get; private set; }
-
-    /// <summary>
-    /// Gets the service for managing opening balances.
-    /// </summary>
-    /// <value>The <see cref="OpeningBalances"/> service instance.</value>
-    public OpeningBalances OpeningBalances { get; private set; }
 
     /// <summary>
     /// Gets the service for accessing UK RTI payroll data.
@@ -667,12 +637,6 @@ public class FreeAgentClient : ClientBase
     /// </summary>
     /// <value>The <see cref="RecurringInvoices"/> service instance.</value>
     public RecurringInvoices RecurringInvoices { get; private set; }
-
-    /// <summary>
-    /// Gets the service for accessing sales tax rates.
-    /// </summary>
-    /// <value>The <see cref="SalesTaxRates"/> service instance.</value>
-    public SalesTaxRates SalesTaxRates { get; private set; }
 
     /// <summary>
     /// Gets the service for managing sales tax periods.
@@ -727,12 +691,6 @@ public class FreeAgentClient : ClientBase
     /// </summary>
     /// <value>The <see cref="VatReturns"/> service instance.</value>
     public VatReturns VatReturns { get; private set; }
-
-    /// <summary>
-    /// Gets the service for managing webhooks for API event notifications.
-    /// </summary>
-    /// <value>The <see cref="Webhooks"/> service instance.</value>
-    public Webhooks Webhooks { get; private set; }
 
     /// <summary>
     /// Gets the service for the Accountancy Practice API.
